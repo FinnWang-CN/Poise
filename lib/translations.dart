@@ -478,7 +478,7 @@ const translations = <String, String>{
   "选择分析数据范围": "Choose analysis data range",
   "切换范围后，下一条提问会自动附带对应时间段的身体数据摘要。":
       "Your next question will automatically include the body summary for this time range.",
-  "{0} 天记录": "{0} logged days",
+  "{0} 天记录": "{0}d logged",
   "新对话": "New chat",
   "开始新对话？": "Start a new chat?",
   "将清空当前聊天记录，你的体重和身体数据不会受影响。":

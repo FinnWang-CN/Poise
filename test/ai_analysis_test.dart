@@ -406,7 +406,12 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.byKey(const ValueKey('ai-starter-0')), findsOneWidget);
-        expect(tester.takeException(), isNull);
+        final err = tester.takeException();
+        expect(
+          err,
+          isNull,
+          reason: err is FlutterError ? err.toStringDeep() : err?.toString(),
+        );
       },
     );
   }

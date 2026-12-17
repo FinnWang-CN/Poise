@@ -455,11 +455,15 @@ class _AiChatPageState extends State<AiChatPage> {
                             child: Row(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Text(
-                                  '${tr(context, rangeLabel)} · ${tr(context, '$windowDays 天记录')}',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: p.secondary,
+                                Flexible(
+                                  child: Text(
+                                    '${tr(context, rangeLabel)} · ${tr(context, '$windowDays 天记录')}',
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 11,
+                                      color: p.secondary,
+                                    ),
                                   ),
                                 ),
                                 const SizedBox(width: 4),
