@@ -7,13 +7,18 @@ import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'model.dart';
 
-const defaultGeminiModel = 'gemini-2.5-flash';
+const defaultGeminiModel = 'gemini-4-hydrogen';
 const defaultGeminiBaseUrl = 'https://generativelanguage.googleapis.com';
 const presetGeminiModels = [
+  'gemini-4-hydrogen',
+  'gemini-4-carbon',
+  'gemini-4-neon',
+];
+const _deprecatedPresetModels = {
   'gemini-2.5-flash',
   'gemini-2.5-pro',
   'gemini-2.5-flash-lite',
-];
+};
 
 class AiException implements Exception {
   final String message;
@@ -133,7 +138,11 @@ class AiConfig {
     final rawModel = j['model'];
     if (rawModel is String) {
       try {
-        model = normalizeGeminiModel(rawModel);
+        final normalized = normalizeGeminiModel(rawModel);
+        model =
+            _deprecatedPresetModels.contains(normalized)
+                ? defaultGeminiModel
+                : normalized;
       } catch (_) {}
     }
     var baseUrl = defaultGeminiBaseUrl;
@@ -774,14 +783,19 @@ class GeminiBodyService {
       }
     } catch (_) {}
 
+    String withDetail(String base) {
+      if (apiMessage == null || apiMessage.length > 160) return base;
+      return '$base（$apiMessage）';
+    }
+
     if (statusCode == 400 || statusCode == 401 || statusCode == 403) {
-      return const AiException('Gemini API Key 无效或无权限，请检查后重试。');
+      return AiException(withDetail('Gemini API Key 无效或无权限，请检查后重试。'));
     }
     if (statusCode == 404) {
-      return const AiException('所选模型不可用，请检查模型名称是否正确。');
+      return AiException(withDetail('所选模型不可用，请检查模型名称是否正确。'));
     }
     if (statusCode == 429) {
-      return const AiException('请求过于频繁或 API 额度不足，请稍后重试。');
+      return AiException(withDetail('请求过于频繁或 API 额度不足，请稍后重试。'));
     }
     if (statusCode >= 500) {
       return const AiException('Gemini 服务暂时繁忙，请稍后重试。');

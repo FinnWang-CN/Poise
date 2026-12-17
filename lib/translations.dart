@@ -146,7 +146,7 @@ const translations = <String, String>{
   "演示数据 · 第二次测量": "Demo data · Second measurement",
   "轻衡": "Poise",
   "轻衡 · 身体记录": "Poise · Body Journal",
-  "轻衡 0.8.8 · 身体记录": "Poise 0.8.8 · Body Journal",
+  "轻衡 0.8.9 · 身体记录": "Poise 0.8.9 · Body Journal",
   "日历": "Calendar",
   "趋势": "Trends",
   "设置": "Settings",
@@ -445,7 +445,7 @@ const translations = <String, String>{
       "Stored encrypted on this device only and excluded from JSON backups. Obtain a free or pay-as-you-go key in Google AI Studio.",
   "模型": "Model",
   "自定义": "Custom",
-  "输入模型名称，例如 gemini-2.5-flash": "Enter a model name, e.g. gemini-2.5-flash",
+  "输入模型名称，例如 gemini-4-hydrogen": "Enter a model name, e.g. gemini-4-hydrogen",
   "接口地址（选填）": "Endpoint URL (optional)",
   "个人补充说明（选填）": "Personal context (optional)",
   "例如：28 岁男性、每周跑步 3 次、希望稳步减脂":
@@ -484,10 +484,16 @@ const translations = <String, String>{
       "Gemini did not return a valid analysis. Please try again.",
   "Gemini API Key 无效或无权限，请检查后重试。":
       "Invalid Gemini API Key or insufficient permissions. Please check and retry.",
+  "Gemini API Key 无效或无权限，请检查后重试。（{0}）":
+      "Invalid Gemini API Key or insufficient permissions. ({0})",
   "所选模型不可用，请检查模型名称是否正确。":
       "Selected model is unavailable. Check the model name.",
+  "所选模型不可用，请检查模型名称是否正确。（{0}）":
+      "Selected model is unavailable. Check the model name. ({0})",
   "请求过于频繁或 API 额度不足，请稍后重试。":
       "Too many requests or insufficient API quota. Please try again later.",
+  "请求过于频繁或 API 额度不足，请稍后重试。（{0}）":
+      "Too many requests or insufficient API quota. ({0})",
   "Gemini 服务暂时繁忙，请稍后重试。":
       "Gemini is temporarily busy. Please try again later.",
   "请求失败（HTTP {0}）：{1}": "Request failed (HTTP {0}): {1}",

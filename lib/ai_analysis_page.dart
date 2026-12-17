@@ -292,7 +292,7 @@ class _AiAnalysisPageState extends State<AiAnalysisPage> {
                           enableSuggestions: false,
                           onChanged: (_) => refresh(() {}),
                           decoration: InputDecoration(
-                            hintText: 'AIza...',
+                            hintText: 'AQ... / AIza...',
                             suffixIcon: IconButton(
                               tooltip: tr(c, obscureKey ? '显示 Key' : '隐藏 Key'),
                               onPressed:
@@ -354,7 +354,7 @@ class _AiAnalysisPageState extends State<AiAnalysisPage> {
                             controller: customModelController,
                             autocorrect: false,
                             decoration: InputDecoration(
-                              hintText: tr(c, '输入模型名称，例如 gemini-2.5-flash'),
+                              hintText: tr(c, '输入模型名称，例如 gemini-4-hydrogen'),
                             ),
                           ),
                         ],

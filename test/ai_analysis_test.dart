@@ -115,12 +115,30 @@ void main() {
   );
 
   test(
+    'AiConfig.fromJson migrates deprecated 2.5 presets to gemini-4-hydrogen and keeps custom models',
+    () {
+      expect(
+        AiConfig.fromJson(const {'model': 'gemini-2.5-flash'}).model,
+        'gemini-4-hydrogen',
+      );
+      expect(
+        AiConfig.fromJson(const {'model': 'gemini-2.5-pro'}).model,
+        'gemini-4-hydrogen',
+      );
+      expect(
+        AiConfig.fromJson(const {'model': 'gemini-3-flash'}).model,
+        'gemini-3-flash',
+      );
+    },
+  );
+
+  test(
     'GeminiBodyService.testConnection sends x-goog-api-key header and maps HTTP errors',
     () async {
       Uri? capturedUri;
       Map<String, String>? capturedHeaders;
       var status = 200;
-      var body = jsonEncode({'displayName': 'Gemini 2.5 Flash'});
+      var body = jsonEncode({'displayName': 'Gemini 4 Hydrogen'});
 
       final client = MockClient((request) async {
         capturedUri = request.url;
@@ -133,19 +151,26 @@ void main() {
         vault: FakeAiKeyVault(),
       );
       final name = await service.testConnection(
-        apiKey: 'AIzaTestKey12345',
+        apiKey: 'AQ.TestKey12345',
         config: const AiConfig(),
       );
-      expect(name, 'Gemini 2.5 Flash');
-      expect(capturedUri.toString(), 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash');
+      expect(name, 'Gemini 4 Hydrogen');
+      expect(
+        capturedUri.toString(),
+        'https://generativelanguage.googleapis.com/v1beta/models/gemini-4-hydrogen',
+      );
       expect(capturedUri!.queryParameters.containsKey('key'), isFalse);
-      expect(capturedHeaders!['x-goog-api-key'], 'AIzaTestKey12345');
+      expect(capturedHeaders!['x-goog-api-key'], 'AQ.TestKey12345');
 
       status = 401;
       body = jsonEncode({'error': {'message': 'API key not valid'}});
       await expectLater(
         () => service.testConnection(apiKey: 'bad', config: const AiConfig()),
-        throwsA(isA<AiException>().having((e) => e.message, 'message', contains('无效或无权限'))),
+        throwsA(
+          isA<AiException>()
+              .having((e) => e.message, 'message', contains('无效或无权限'))
+              .having((e) => e.message, 'message', contains('API key not valid')),
+        ),
       );
 
       status = 404;
@@ -168,10 +193,10 @@ void main() {
     'GeminiBodyService.analyze skips thought parts, persists report, and rejects invalid baseUrl',
     () async {
       SharedPreferences.setMockInitialValues({});
-      final vault = FakeAiKeyVault('AIzaValidSecret999');
+      final vault = FakeAiKeyVault('AQ.ValidSecret999');
       final client = MockClient((request) async {
-        expect(request.headers['x-goog-api-key'], 'AIzaValidSecret999');
-        expect(request.url.path, '/v1beta/models/gemini-2.5-flash:generateContent');
+        expect(request.headers['x-goog-api-key'], 'AQ.ValidSecret999');
+        expect(request.url.path, '/v1beta/models/gemini-4-hydrogen:generateContent');
         return http.Response(
           jsonEncode({
             'candidates': [
