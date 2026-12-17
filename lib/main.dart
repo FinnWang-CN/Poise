@@ -1,3 +1,5 @@
+import 'ai_analysis_page.dart';
+import 'ai_service.dart';
 import 'calendar_month_transition.dart';
 import 'comparison_page.dart';
 import 'support_author.dart';
@@ -29,7 +31,8 @@ void main() {
 
 class BodyApp extends StatefulWidget {
   final HealthService? healthService;
-  const BodyApp({super.key, this.healthService});
+  final GeminiBodyService? aiService;
+  const BodyApp({super.key, this.healthService, this.aiService});
   @override
   State<BodyApp> createState() => _BodyAppState();
 }
@@ -111,6 +114,7 @@ class _BodyAppState extends State<BodyApp> {
         ready
             ? Home(
               healthService: widget.healthService,
+              aiService: widget.aiService,
               appearanceMode: mode,
               onAppearanceChanged: changeAppearance,
               language: language,
@@ -122,6 +126,7 @@ class _BodyAppState extends State<BodyApp> {
 
 class Home extends StatefulWidget {
   final HealthService? healthService;
+  final GeminiBodyService? aiService;
   final AppLanguage language;
   final Future<bool> Function(AppLanguage)? onLanguageChanged;
   final ThemeMode appearanceMode;
@@ -129,6 +134,7 @@ class Home extends StatefulWidget {
   const Home({
     super.key,
     this.healthService,
+    this.aiService,
     this.language = AppLanguage.zh,
     this.onLanguageChanged,
     this.appearanceMode = ThemeMode.system,
@@ -562,6 +568,19 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => ComparisonPage(data: data, initialDay: selected),
+      ),
+    );
+  }
+
+  void openAiAnalysis() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder:
+            (_) => AiAnalysisPage(
+              data: data,
+              initialRange: range,
+              service: widget.aiService,
+            ),
       ),
     );
   }
@@ -1091,10 +1110,22 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       children: [
         Align(
           alignment: Alignment.centerRight,
-          child: TextButton.icon(
-            onPressed: openComparison,
-            icon: Icon(CupertinoIcons.arrow_right_arrow_left, size: 16),
-            label: Text(tr(context, '数据对比')),
+          child: Wrap(
+            alignment: WrapAlignment.end,
+            spacing: 4,
+            runSpacing: 4,
+            children: [
+              TextButton.icon(
+                onPressed: openAiAnalysis,
+                icon: Icon(CupertinoIcons.sparkles, size: 16),
+                label: Text(tr(context, 'AI 分析')),
+              ),
+              TextButton.icon(
+                onPressed: openComparison,
+                icon: Icon(CupertinoIcons.arrow_right_arrow_left, size: 16),
+                label: Text(tr(context, '数据对比')),
+              ),
+            ],
           ),
         ),
         sectionHeading('变化趋势', '关注长期变化，也接纳日常波动。'),
@@ -1561,6 +1592,23 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           onChanged: saving ? null : (v) => save(data.copyWith(jin: v)),
         ),
       ]),
+      settingGroup('智能分析', [
+        ListTile(
+          contentPadding: EdgeInsets.zero,
+          leading: settingIcon(
+            CupertinoIcons.sparkles,
+            paletteOf(context).accentColor,
+          ),
+          title: Text(tr(context, 'AI 身体分析')),
+          subtitle: Text(tr(context, '接入 Gemini API Key，生成趋势解读与建议')),
+          trailing: Icon(
+            CupertinoIcons.chevron_forward,
+            size: 15,
+            color: paletteOf(context).secondary,
+          ),
+          onTap: openAiAnalysis,
+        ),
+      ]),
       settingGroup('数据备份', [
         ListTile(
           contentPadding: EdgeInsets.zero,
@@ -1623,6 +1671,17 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             SizedBox(height: 10),
             Text(
               tr(context, '体脂率需来自测量或手动填写；BMI 和趋势用于个人记录，不作诊断依据。'),
+              style: TextStyle(
+                fontSize: 12,
+                color: paletteOf(context).secondary,
+              ),
+            ),
+            SizedBox(height: 10),
+            Text(
+              tr(
+                context,
+                'AI 身体分析为可选功能，仅在你点击分析时向你配置的 Gemini 接口发送汇总后的身体数据；Gemini API Key 仅加密保存在本机，不进入 JSON 备份。',
+              ),
               style: TextStyle(
                 fontSize: 12,
                 color: paletteOf(context).secondary,
