@@ -308,18 +308,31 @@ void main() {
         );
         await tester.tap(find.byKey(const ValueKey('ai-config-save')));
         await tester.pumpAndSettle();
-        await tester.pump(const Duration(seconds: 1));
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
 
         expect(await vault.read(), 'AIzaWidgetTestKey1234');
 
-        await tester.tap(find.byKey(const ValueKey('ai-analyze-button')));
+        final analyzeButton = find.byKey(const ValueKey('ai-analyze-button'));
+        await tester.ensureVisible(analyzeButton);
+        await tester.tap(analyzeButton);
         await tester.pumpAndSettle();
 
-        expect(find.text('Steady progress toward your goal.'), findsOneWidget);
-        expect(find.text('Weight decreased by 0.5 kg'), findsOneWidget);
-        expect(find.text('Keep protein intake consistent'), findsOneWidget);
-        expect(find.text('Add two brisk walks'), findsOneWidget);
-        expect(find.text('Weigh at the same time daily'), findsOneWidget);
+        for (final expected in const [
+          'Steady progress toward your goal.',
+          'Weight decreased by 0.5 kg',
+          'Keep protein intake consistent',
+          'Add two brisk walks',
+          'Weigh at the same time daily',
+        ]) {
+          final finder = find.text(expected);
+          await tester.scrollUntilVisible(
+            finder,
+            160,
+            scrollable: find.byType(Scrollable).first,
+          );
+          expect(finder, findsOneWidget);
+        }
         expect(tester.takeException(), isNull);
       },
     );
@@ -358,7 +371,13 @@ void main() {
 
       await tester.tap(find.text('设置'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('AI 身体分析'));
+      final aiTile = find.text('AI 身体分析');
+      await tester.scrollUntilVisible(
+        aiTile,
+        160,
+        scrollable: find.byType(Scrollable).last,
+      );
+      await tester.tap(aiTile);
       await tester.pumpAndSettle();
       expect(find.text('配置你的 Gemini API Key'), findsOneWidget);
       expect(tester.takeException(), isNull);
