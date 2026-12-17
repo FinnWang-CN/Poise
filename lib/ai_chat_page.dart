@@ -371,7 +371,10 @@ class _AiChatPageState extends State<AiChatPage> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(tr(context, 'AI 身体助手')),
+        title: FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(tr(context, 'AI 身体助手')),
+        ),
         actions: [
           if (_messages.isNotEmpty)
             IconButton(

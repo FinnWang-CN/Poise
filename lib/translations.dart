@@ -432,7 +432,7 @@ const translations = <String, String>{
       "AI Body Assistant is optional and sends summarized body data to your configured AI endpoint only when you send a message. API keys are encrypted per provider on this device; chat history and keys are excluded from JSON backups.",
   "服务商": "Provider",
   "通义千问": "Qwen",
-  "自定义 (OpenAI 兼容)": "Custom (OpenAI-compatible)",
+  "自定义 (OpenAI 兼容)": "Custom (OpenAI)",
   "按服务商分别加密保存在本机，不进入 JSON 备份。":
       "Encrypted per provider on this device only and excluded from JSON backups.",
   "输入模型名称，例如 gpt-5.4 / deepseek-flash":

@@ -288,7 +288,10 @@ Future<AiConfigResult?> showAiConfigSheet(
                           for (final p in aiProviders)
                             ChoiceChip(
                               key: ValueKey('ai-provider-${p.provider.name}'),
-                              label: Text(tr(c, p.label)),
+                              label: Text(
+                                tr(c, p.label),
+                                overflow: TextOverflow.ellipsis,
+                              ),
                               selected: activeProvider == p.provider,
                               onSelected: (_) => switchProvider(p.provider),
                             ),
@@ -374,7 +377,10 @@ Future<AiConfigResult?> showAiConfigSheet(
                           children: [
                             for (final model in meta.presetModels)
                               ChoiceChip(
-                                label: Text(model),
+                                label: Text(
+                                  model,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                                 selected: selectedPreset == model,
                                 onSelected:
                                     (_) => refresh(() {
