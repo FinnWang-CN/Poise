@@ -474,7 +474,8 @@ void main() {
       await tester.pumpAndSettle();
 
       // Still on Settings, subtitle updated
-      expect(find.text('个人设置'), findsOneWidget);
+      expect(find.byKey(const ValueKey('settings-ai-config')), findsOneWidget);
+      expect(find.text('AI 身体助手'), findsNothing);
       expect(find.text('已配置 · DeepSeek · deepseek-flash'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },

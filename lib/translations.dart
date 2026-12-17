@@ -425,7 +425,7 @@ const translations = <String, String>{
   "已配置": "Configured",
   "支持 Gemini / GPT / DeepSeek 等常见模型":
       "Supports Gemini, GPT, DeepSeek and more",
-  "配置 AI 模型与 API Key": "Configure AI Model & API Key",
+  "配置 AI 模型与 API Key": "Configure AI & API Key",
   "支持 Gemini、GPT、DeepSeek、通义千问及自定义接口。Key 仅加密保存在当前设备，不进入 JSON 备份。":
       "Supports Gemini, GPT, DeepSeek, Qwen, and custom OpenAI-compatible endpoints. Keys are stored encrypted on this device and excluded from JSON backups.",
   "AI 身体助手为可选功能，仅在你发送提问时向你配置的 AI 接口发送汇总后的身体数据；API Key 按服务商加密保存在本机，对话记录与 Key 均不进入 JSON 备份。":

@@ -420,11 +420,13 @@ class _AiChatPageState extends State<AiChatPage> {
                               color: p.accentColor,
                             ),
                             const SizedBox(width: 6),
-                            Flexible(
+                            ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 180),
                               child: Text(
                                 hasKey
                                     ? '${tr(context, _config.meta.label)} · ${_config.model}'
                                     : tr(context, '未配置 API Key'),
+                                maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   fontSize: 12,
@@ -549,7 +551,13 @@ class _AiChatPageState extends State<AiChatPage> {
                     key: const ValueKey('ai-configure-btn'),
                     onPressed: () => _openConfig(),
                     icon: const Icon(CupertinoIcons.sparkles, size: 17),
-                    label: Text(tr(context, '配置 AI 模型与 API Key')),
+                    label: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        tr(context, '配置 AI 模型与 API Key'),
+                        maxLines: 1,
+                      ),
+                    ),
                   ),
                 ),
               ],
