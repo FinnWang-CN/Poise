@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:math' as math;
 import 'package:flutter/cupertino.dart';
@@ -16,18 +17,41 @@ class AiFloatingButton extends StatefulWidget {
 
 class _AiFloatingButtonState extends State<AiFloatingButton> {
   static const _prefKey = 'poise.ai.fab_pos.v1';
-  static const _pillHeight = 40.0;
-  static const _dragWidthEstimate = 104.0;
-  static const _edgeMargin = 14.0;
+  static const _ballSize = 46.0;
+  static const _edgeMargin = 12.0;
 
-  double _yFraction = 0.92;
+  double? _yFraction;
   bool _dockRight = true;
   Offset? _dragOffset;
+  bool _active = false;
+  Timer? _idleTimer;
 
   @override
   void initState() {
     super.initState();
     _loadPosition();
+  }
+
+  @override
+  void dispose() {
+    _idleTimer?.cancel();
+    super.dispose();
+  }
+
+  void _wake() {
+    _idleTimer?.cancel();
+    if (!_active && mounted) {
+      setState(() => _active = true);
+    }
+  }
+
+  void _scheduleIdle() {
+    _idleTimer?.cancel();
+    _idleTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted) {
+        setState(() => _active = false);
+      }
+    });
   }
 
   Future<void> _loadPosition() async {
@@ -48,6 +72,7 @@ class _AiFloatingButtonState extends State<AiFloatingButton> {
   }
 
   Future<void> _savePosition() async {
+    if (_yFraction == null) return;
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString(
@@ -64,101 +89,108 @@ class _AiFloatingButtonState extends State<AiFloatingButton> {
       builder: (context, constraints) {
         final maxW = constraints.maxWidth;
         final maxH = constraints.maxHeight;
-        final minTop = 76.0;
-        final maxTop = math.max(minTop, maxH - 172.0);
+        const minTop = 12.0;
+        final maxTop = math.max(minTop, maxH - _ballSize - 12.0);
         final maxLeft = math.max(
           _edgeMargin,
-          maxW - _dragWidthEstimate - _edgeMargin,
-        );
-        final defaultTop = minTop + (maxTop - minTop) * _yFraction;
-
-        final pill = Material(
-          key: const ValueKey('calendar-ai-fab'),
-          color: p.accentColor,
-          elevation: 4,
-          shadowColor: Colors.black.withValues(alpha: .22),
-          borderRadius: BorderRadius.circular(20),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(20),
-            onTap: widget.onTap,
-            child: SizedBox(
-              height: _pillHeight,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      CupertinoIcons.sparkles,
-                      size: 16,
-                      color: p.onAccent,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      tr(context, 'AI 助手'),
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: p.onAccent,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          ),
+          maxW - _ballSize - _edgeMargin,
         );
 
-        final draggable = GestureDetector(
-          onPanStart: (_) {
-            setState(() {
-              _dragOffset = Offset(
-                _dockRight ? maxLeft : _edgeMargin,
-                defaultTop,
-              );
-            });
-          },
-          onPanUpdate: (details) {
-            setState(() {
-              final base =
-                  _dragOffset ??
-                  Offset(_dockRight ? maxLeft : _edgeMargin, defaultTop);
-              _dragOffset = Offset(
-                (base.dx + details.delta.dx).clamp(_edgeMargin, maxLeft),
-                (base.dy + details.delta.dy).clamp(minTop, maxTop),
-              );
-            });
-          },
-          onPanEnd: (_) {
-            final pos = _dragOffset;
-            if (pos == null) return;
-            final centerX = pos.dx + _dragWidthEstimate / 2;
-            final span = math.max(1.0, maxTop - minTop);
-            setState(() {
-              _dockRight = centerX >= maxW / 2;
-              _yFraction = ((pos.dy - minTop) / span).clamp(0.0, 1.0);
-              _dragOffset = null;
-            });
-            _savePosition();
-          },
-          child: pill,
+        final defaultLeft = _dockRight ? maxLeft : _edgeMargin;
+        final defaultTop =
+            _yFraction == null
+                ? (maxH - 180.0).clamp(minTop, maxTop)
+                : minTop + (maxTop - minTop) * _yFraction!;
+        final currentLeft = (_dragOffset?.dx ?? defaultLeft).clamp(
+          _edgeMargin,
+          maxLeft,
+        );
+        final currentTop = (_dragOffset?.dy ?? defaultTop).clamp(
+          minTop,
+          maxTop,
         );
 
         return Stack(
           children: [
-            if (_dragOffset != null)
-              Positioned(
-                left: _dragOffset!.dx.clamp(_edgeMargin, maxLeft),
-                top: _dragOffset!.dy.clamp(minTop, maxTop),
-                child: draggable,
-              )
-            else
-              Positioned(
-                left: _dockRight ? null : _edgeMargin,
-                right: _dockRight ? _edgeMargin : null,
-                top: defaultTop.clamp(minTop, maxTop),
-                child: draggable,
+            AnimatedPositioned(
+              duration:
+                  _dragOffset != null
+                      ? Duration.zero
+                      : const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+              left: currentLeft,
+              top: currentTop,
+              child: AnimatedOpacity(
+                duration: const Duration(milliseconds: 260),
+                opacity: _active ? 1.0 : 0.84,
+                child: GestureDetector(
+                  onPanStart: (_) {
+                    _wake();
+                    setState(() {
+                      _dragOffset = Offset(defaultLeft, defaultTop);
+                    });
+                  },
+                  onPanUpdate: (details) {
+                    setState(() {
+                      final base =
+                          _dragOffset ?? Offset(defaultLeft, defaultTop);
+                      _dragOffset = Offset(
+                        (base.dx + details.delta.dx).clamp(
+                          _edgeMargin,
+                          maxLeft,
+                        ),
+                        (base.dy + details.delta.dy).clamp(minTop, maxTop),
+                      );
+                    });
+                  },
+                  onPanEnd: (_) {
+                    final pos = _dragOffset;
+                    if (pos == null) return;
+                    final centerX = pos.dx + _ballSize / 2;
+                    final span = math.max(1.0, maxTop - minTop);
+                    setState(() {
+                      _dockRight = centerX >= maxW / 2;
+                      _yFraction = ((pos.dy - minTop) / span).clamp(0.0, 1.0);
+                      _dragOffset = null;
+                    });
+                    _savePosition();
+                    _scheduleIdle();
+                  },
+                  onPanCancel: () {
+                    setState(() => _dragOffset = null);
+                    _scheduleIdle();
+                  },
+                  child: Tooltip(
+                    message: tr(context, '轻衡 AI'),
+                    child: Material(
+                      key: const ValueKey('calendar-ai-fab'),
+                      color: p.accentColor,
+                      elevation: 4,
+                      shadowColor: Colors.black.withValues(alpha: .24),
+                      shape: const CircleBorder(),
+                      child: InkWell(
+                        customBorder: const CircleBorder(),
+                        onTapDown: (_) => _wake(),
+                        onTapCancel: _scheduleIdle,
+                        onTap: () {
+                          _scheduleIdle();
+                          widget.onTap();
+                        },
+                        child: SizedBox(
+                          width: _ballSize,
+                          height: _ballSize,
+                          child: Icon(
+                            CupertinoIcons.sparkles,
+                            size: 21,
+                            color: p.onAccent,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               ),
+            ),
           ],
         );
       },

@@ -441,16 +441,16 @@ void main() {
       expect(fab, findsOneWidget);
       await tester.tap(fab);
       await tester.pumpAndSettle();
-      expect(find.text('AI 身体助手'), findsOneWidget);
+      expect(find.text('轻衡 AI'), findsOneWidget);
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
 
       // 2. Trends button enters AiChatPage
       await tester.tap(find.text('趋势'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('AI 分析'));
+      await tester.tap(find.text('轻衡 AI'));
       await tester.pumpAndSettle();
-      expect(find.text('AI 身体助手'), findsOneWidget);
+      expect(find.text('轻衡 AI'), findsOneWidget);
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
 
@@ -466,7 +466,7 @@ void main() {
       await tester.tap(aiTile);
       await tester.pumpAndSettle();
 
-      expect(find.text('AI 身体助手'), findsNothing);
+      expect(find.byType(AiChatPage), findsNothing);
       await tester.tap(find.byKey(const ValueKey('ai-provider-deepseek')));
       await tester.pumpAndSettle();
       await tester.enterText(
@@ -480,7 +480,7 @@ void main() {
 
       // Still on Settings, subtitle updated
       expect(find.byKey(const ValueKey('settings-ai-config')), findsOneWidget);
-      expect(find.text('AI 身体助手'), findsNothing);
+      expect(find.byType(AiChatPage), findsNothing);
       expect(find.text('已配置 · DeepSeek · deepseek-flash'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },

@@ -1,6 +1,7 @@
 import 'ai_chat_page.dart';
 import 'ai_config_sheet.dart';
 import 'ai_floating_button.dart';
+import 'ai_scheduler.dart';
 import 'ai_service.dart';
 import 'calendar_month_transition.dart';
 import 'comparison_page.dart';
@@ -34,7 +35,13 @@ void main() {
 class BodyApp extends StatefulWidget {
   final HealthService? healthService;
   final GeminiBodyService? aiService;
-  const BodyApp({super.key, this.healthService, this.aiService});
+  final AiScheduler? aiScheduler;
+  const BodyApp({
+    super.key,
+    this.healthService,
+    this.aiService,
+    this.aiScheduler,
+  });
   @override
   State<BodyApp> createState() => _BodyAppState();
 }
@@ -117,6 +124,7 @@ class _BodyAppState extends State<BodyApp> {
             ? Home(
               healthService: widget.healthService,
               aiService: widget.aiService,
+              aiScheduler: widget.aiScheduler,
               appearanceMode: mode,
               onAppearanceChanged: changeAppearance,
               language: language,
@@ -129,6 +137,7 @@ class _BodyAppState extends State<BodyApp> {
 class Home extends StatefulWidget {
   final HealthService? healthService;
   final GeminiBodyService? aiService;
+  final AiScheduler? aiScheduler;
   final AppLanguage language;
   final Future<bool> Function(AppLanguage)? onLanguageChanged;
   final ThemeMode appearanceMode;
@@ -137,6 +146,7 @@ class Home extends StatefulWidget {
     super.key,
     this.healthService,
     this.aiService,
+    this.aiScheduler,
     this.language = AppLanguage.zh,
     this.onLanguageChanged,
     this.appearanceMode = ThemeMode.system,
@@ -615,6 +625,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               data: data,
               initialRange: initialRange ?? range,
               service: aiService,
+              scheduler: widget.aiScheduler,
               onConfigUpdated: _refreshAiStatus,
             ),
       ),
@@ -1166,7 +1177,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               TextButton.icon(
                 onPressed: openAiAnalysis,
                 icon: Icon(CupertinoIcons.sparkles, size: 16),
-                label: Text(tr(context, 'AI 分析')),
+                label: Text(tr(context, '轻衡 AI')),
               ),
               TextButton.icon(
                 onPressed: openComparison,
@@ -1640,7 +1651,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           onChanged: saving ? null : (v) => save(data.copyWith(jin: v)),
         ),
       ]),
-      settingGroup('智能分析', [
+      settingGroup('轻衡 AI', [
         ListTile(
           key: const ValueKey('settings-ai-config'),
           contentPadding: EdgeInsets.zero,
@@ -1733,7 +1744,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             Text(
               tr(
                 context,
-                'AI 身体助手为可选功能，仅在你发送提问时向你配置的 AI 接口发送汇总后的身体数据；API Key 按服务商加密保存在本机，对话记录与 Key 均不进入 JSON 备份。',
+                '轻衡 AI 为可选功能，仅在你发送提问时向你配置的 AI 接口发送汇总后的身体数据；API Key 按服务商加密保存在本机，对话记录与 Key 均不进入 JSON 备份。',
               ),
               style: TextStyle(
                 fontSize: 12,

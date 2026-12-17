@@ -295,6 +295,7 @@ class AiChatMessage {
   final String model;
   final String providerName;
   final bool isError;
+  final Map<String, String> actionStatuses;
 
   const AiChatMessage({
     required this.id,
@@ -305,6 +306,7 @@ class AiChatMessage {
     required this.model,
     this.providerName = '',
     this.isError = false,
+    this.actionStatuses = const {},
   });
 
   AiChatMessage copyWith({
@@ -312,6 +314,7 @@ class AiChatMessage {
     String? model,
     String? providerName,
     bool? isError,
+    Map<String, String>? actionStatuses,
   }) => AiChatMessage(
     id: id,
     role: role,
@@ -321,6 +324,7 @@ class AiChatMessage {
     model: model ?? this.model,
     providerName: providerName ?? this.providerName,
     isError: isError ?? this.isError,
+    actionStatuses: actionStatuses ?? this.actionStatuses,
   );
 
   Map<String, dynamic> toJson() => {
@@ -332,18 +336,33 @@ class AiChatMessage {
     'model': model,
     if (providerName.isNotEmpty) 'providerName': providerName,
     if (isError) 'isError': true,
+    if (actionStatuses.isNotEmpty) 'actionStatuses': actionStatuses,
   };
 
-  factory AiChatMessage.fromJson(Map<String, dynamic> j) => AiChatMessage(
-    id: j['id'] as String? ?? '${DateTime.now().microsecondsSinceEpoch}',
-    role: j['role'] == 'user' ? 'user' : 'model',
-    text: j['text'] as String? ?? '',
-    createdAt: DateTime.parse(j['createdAt'] as String).toLocal(),
-    rangeDays: (j['rangeDays'] as num?)?.toInt() ?? 30,
-    model: j['model'] as String? ?? defaultGeminiModel,
-    providerName: j['providerName'] as String? ?? '',
-    isError: j['isError'] as bool? ?? false,
-  );
+  factory AiChatMessage.fromJson(Map<String, dynamic> j) {
+    final rawStatuses = j['actionStatuses'];
+    final statuses = <String, String>{};
+    if (rawStatuses is Map) {
+      for (final entry in rawStatuses.entries) {
+        final k = entry.key.toString();
+        final v = entry.value?.toString() ?? '';
+        if (k.isNotEmpty && v.isNotEmpty) {
+          statuses[k] = v;
+        }
+      }
+    }
+    return AiChatMessage(
+      id: j['id'] as String? ?? '${DateTime.now().microsecondsSinceEpoch}',
+      role: j['role'] == 'user' ? 'user' : 'model',
+      text: j['text'] as String? ?? '',
+      createdAt: DateTime.parse(j['createdAt'] as String).toLocal(),
+      rangeDays: (j['rangeDays'] as num?)?.toInt() ?? 30,
+      model: j['model'] as String? ?? defaultGeminiModel,
+      providerName: j['providerName'] as String? ?? '',
+      isError: j['isError'] as bool? ?? false,
+      actionStatuses: statuses,
+    );
+  }
 }
 
 class AiBodyReport {
@@ -813,14 +832,29 @@ AiPromptPayload buildBodyChatContext({
   );
   final langName = english ? 'English' : 'Simplified Chinese';
   final unit = data.jin ? '斤' : 'kg';
+  const weekdayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+  final todayIso = dateLabel(anchor);
+  final todayWeekday = weekdayNames[(anchor.weekday - 1).clamp(0, 6)];
   final systemInstruction = '''
 You are the personal body-composition and wellness assistant inside the Poise (轻衡) body journal app.
+Current local date: $todayIso ($todayWeekday, ISO weekday ${anchor.weekday} where 1=Mon..7=Sun).
 Engage in helpful, calm, objective multi-turn conversation grounded strictly in the user's provided body measurements, trends, and optional context.
 - Respond in $langName.
 - Reference weights in the user's display unit ($unit) and cite real numbers/dates from the provided snapshot when relevant.
 - Never invent missing measurements or medical history, and never diagnose medical conditions.
-- Format responses cleanly using concise Markdown (short ### headings, **bold** key numbers, and `- ` bullet lists; avoid raw JSON or giant tables).
-- End or integrate naturally without repeating lengthy disclaimers on every turn, while remaining conservative for health safety.''';
+- Format responses cleanly using concise Markdown (short ### headings, **bold** key numbers, and `- ` bullet lists; avoid giant tables).
+- End or integrate naturally without repeating lengthy disclaimers on every turn, while remaining conservative for health safety.
+
+System Calendar & Alarm Actions:
+- The Poise app can add system calendar events and system alarms ONLY AFTER the user reviews and clicks Confirm on interactive cards generated from your response.
+- Include ONE fenced code block tagged ```poise-actions at the very end of your response ONLY when:
+  1) the user asks to add/set a calendar event, schedule, reminder, or alarm; OR
+  2) you propose a concrete time-based workout schedule or sleep/weigh-in routine that the user may want to add to their calendar or clock.
+- Do NOT include ```poise-actions for general weight analysis, diet tips, or Q&A without scheduling.
+- Never claim you have already added the events or alarms; briefly let the user know they can review and confirm the schedule/alarm cards below.
+- Inside ```poise-actions, output strict JSON matching:
+  {"actions":[{"type":"calendar_event","title":"...","date":"YYYY-MM-DD","time":"HH:mm","durationMinutes":40,"repeatDays":[1,3,5],"repeatWeeks":1,"reminderMinutes":15,"note":"..."},{"type":"alarm","title":"...","time":"07:00","repeatDays":[1,2,3,4,5,6,7]}]}
+  Rules: max 10 items; "type" is "calendar_event" or "alarm"; "time" is 24-hour "HH:mm"; "date" is YYYY-MM-DD on or after $todayIso (required for one-time calendar events, optional for recurring); "repeatDays" uses ISO integers 1=Mon..7=Sun (empty or omitted for one-time); omit "repeatWeeks" for ongoing weekly schedules or set to 1 for next-week-only plans.''';
 
   return AiPromptPayload(
     systemInstruction: systemInstruction.trim(),

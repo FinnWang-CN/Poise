@@ -212,6 +212,12 @@ ThemeData appleTheme({Brightness brightness = Brightness.light}) {
         borderSide: BorderSide(color: p.accentColor, width: 1),
       ),
       labelStyle: TextStyle(fontSize: 13, color: p.secondary),
+      hintStyle: TextStyle(
+        fontSize: 14,
+        color: p.secondary.withValues(
+          alpha: brightness == Brightness.dark ? .55 : .65,
+        ),
+      ),
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(

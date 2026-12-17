@@ -1,15 +1,29 @@
 package com.qingheng.bodylog
 
+import android.Manifest
 import android.content.ActivityNotFoundException
+import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.AlarmClock
+import android.provider.CalendarContract
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.util.Calendar
+import java.util.TimeZone
 
 class MainActivity : FlutterFragmentActivity() {
+    companion object {
+        private const val CALENDAR_PERMISSION_REQUEST_CODE = 4201
+    }
+
     private val keepPackage = "com.gotokeep.keep"
+    private var pendingCalendarResult: MethodChannel.Result? = null
+    private var pendingCalendarEvents: List<Map<String, Any?>>? = null
 
     @Suppress("DEPRECATION")
     private fun keepInstalled(): Boolean = try {
@@ -49,5 +63,313 @@ class MainActivity : FlutterFragmentActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.qingheng.bodylog/scheduler")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "addCalendarEvents" -> {
+                        val rawList = call.argument<List<*>>("events").orEmpty()
+                        val events = rawList.mapNotNull { entry ->
+                            @Suppress("UNCHECKED_CAST")
+                            (entry as? Map<*, *>)?.entries?.associate { (k, v) -> k.toString() to v }
+                        }
+                        if (events.isEmpty()) {
+                            result.success(mapOf("status" to "failed", "error" to "No events provided"))
+                        } else {
+                            handleAddCalendarEvents(events, result)
+                        }
+                    }
+                    "openCalendarInsert" -> {
+                        val args = (call.arguments as? Map<*, *>)?.entries
+                            ?.associate { (k, v) -> k.toString() to v }
+                            ?: emptyMap()
+                        result.success(openCalendarInsert(args))
+                    }
+                    "setAlarm" -> {
+                        val args = (call.arguments as? Map<*, *>)?.entries
+                            ?.associate { (k, v) -> k.toString() to v }
+                            ?: emptyMap()
+                        result.success(handleSetAlarm(args))
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    private fun hasCalendarPermissions(): Boolean =
+        ContextCompat.checkSelfPermission(this, Manifest.permission.READ_CALENDAR) ==
+            PackageManager.PERMISSION_GRANTED &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.WRITE_CALENDAR) ==
+            PackageManager.PERMISSION_GRANTED
+
+    private fun handleAddCalendarEvents(
+        events: List<Map<String, Any?>>,
+        result: MethodChannel.Result,
+    ) {
+        if (hasCalendarPermissions()) {
+            result.success(insertCalendarEvents(events))
+            return
+        }
+        pendingCalendarResult?.success(mapOf("status" to "cancelled"))
+        pendingCalendarResult = result
+        pendingCalendarEvents = events
+        ActivityCompat.requestPermissions(
+            this,
+            arrayOf(
+                Manifest.permission.READ_CALENDAR,
+                Manifest.permission.WRITE_CALENDAR,
+            ),
+            CALENDAR_PERMISSION_REQUEST_CODE,
+        )
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray,
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode != CALENDAR_PERMISSION_REQUEST_CODE) return
+
+        val callback = pendingCalendarResult
+        val events = pendingCalendarEvents
+        pendingCalendarResult = null
+        pendingCalendarEvents = null
+        if (callback == null || events == null) return
+
+        val granted = grantResults.isNotEmpty() &&
+            grantResults.all { it == PackageManager.PERMISSION_GRANTED }
+        if (granted) {
+            callback.success(insertCalendarEvents(events))
+        } else if (events.size == 1) {
+            callback.success(openCalendarInsert(events.first()))
+        } else {
+            callback.success(mapOf("status" to "permission_denied"))
+        }
+    }
+
+    private fun findWritableCalendarId(): Long? {
+        val projection = arrayOf(
+            CalendarContract.Calendars._ID,
+            CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL,
+            CalendarContract.Calendars.IS_PRIMARY,
+            CalendarContract.Calendars.VISIBLE,
+        )
+        var bestId: Long? = null
+        var bestScore = -1
+        try {
+            contentResolver.query(
+                CalendarContract.Calendars.CONTENT_URI,
+                projection,
+                "${CalendarContract.Calendars.CALENDAR_ACCESS_LEVEL} >= ?",
+                arrayOf(CalendarContract.Calendars.CAL_ACCESS_CONTRIBUTOR.toString()),
+                null,
+            )?.use { cursor ->
+                val idIdx = cursor.getColumnIndex(CalendarContract.Calendars._ID)
+                val primaryIdx = cursor.getColumnIndex(CalendarContract.Calendars.IS_PRIMARY)
+                val visibleIdx = cursor.getColumnIndex(CalendarContract.Calendars.VISIBLE)
+                while (cursor.moveToNext()) {
+                    if (idIdx < 0) continue
+                    val id = cursor.getLong(idIdx)
+                    val isPrimary = if (primaryIdx >= 0) cursor.getInt(primaryIdx) == 1 else false
+                    val isVisible = if (visibleIdx >= 0) cursor.getInt(visibleIdx) == 1 else true
+                    val score = (if (isPrimary) 2 else 0) + (if (isVisible) 1 else 0)
+                    if (score > bestScore) {
+                        bestScore = score
+                        bestId = id
+                    }
+                }
+            }
+        } catch (_: SecurityException) {
+            return null
+        }
+        return bestId
+    }
+
+    private fun insertCalendarEvents(events: List<Map<String, Any?>>): Map<String, Any> {
+        val calendarId = findWritableCalendarId()
+        if (calendarId == null) {
+            return if (events.size == 1) {
+                openCalendarInsert(events.first())
+            } else {
+                mapOf("status" to "no_calendar")
+            }
+        }
+
+        val tzId = TimeZone.getDefault().id
+        var addedCount = 0
+        var failedCount = 0
+
+        for (ev in events) {
+            val title = (ev["title"] as? String)?.trim().orEmpty()
+            val description = (ev["description"] as? String)?.trim().orEmpty()
+            val startMillis = (ev["startMillis"] as? Number)?.toLong() ?: 0L
+            val endMillis = (ev["endMillis"] as? Number)?.toLong() ?: 0L
+            val durationMinutes = ((ev["durationMinutes"] as? Number)?.toInt() ?: 45).coerceIn(5, 720)
+            val reminderMinutes = ((ev["reminderMinutes"] as? Number)?.toInt() ?: 15).coerceIn(0, 1440)
+            val rrule = (ev["rrule"] as? String)?.trim().orEmpty()
+
+            if (title.isEmpty() || startMillis <= 0L) {
+                failedCount++
+                continue
+            }
+
+            val values = ContentValues().apply {
+                put(CalendarContract.Events.CALENDAR_ID, calendarId)
+                put(CalendarContract.Events.TITLE, title)
+                if (description.isNotEmpty()) {
+                    put(CalendarContract.Events.DESCRIPTION, description)
+                }
+                put(CalendarContract.Events.DTSTART, startMillis)
+                put(CalendarContract.Events.EVENT_TIMEZONE, tzId)
+                if (rrule.isNotEmpty()) {
+                    // Android CalendarContract requires DURATION instead of DTEND for recurring events.
+                    put(CalendarContract.Events.RRULE, rrule)
+                    put(CalendarContract.Events.DURATION, "P${durationMinutes}M")
+                } else {
+                    val safeEnd = if (endMillis > startMillis) {
+                        endMillis
+                    } else {
+                        startMillis + durationMinutes * 60_000L
+                    }
+                    put(CalendarContract.Events.DTEND, safeEnd)
+                }
+            }
+
+            try {
+                val uri = contentResolver.insert(CalendarContract.Events.CONTENT_URI, values)
+                val eventId = uri?.lastPathSegment?.toLongOrNull()
+                if (eventId != null) {
+                    addedCount++
+                    if (reminderMinutes > 0) {
+                        try {
+                            val reminderValues = ContentValues().apply {
+                                put(CalendarContract.Reminders.EVENT_ID, eventId)
+                                put(CalendarContract.Reminders.MINUTES, reminderMinutes)
+                                put(
+                                    CalendarContract.Reminders.METHOD,
+                                    CalendarContract.Reminders.METHOD_ALERT,
+                                )
+                            }
+                            contentResolver.insert(
+                                CalendarContract.Reminders.CONTENT_URI,
+                                reminderValues,
+                            )
+                        } catch (_: Exception) {
+                            // Keep the inserted event even if a vendor calendar ignores reminders.
+                        }
+                    }
+                } else {
+                    failedCount++
+                }
+            } catch (_: Exception) {
+                failedCount++
+            }
+        }
+
+        return if (addedCount > 0) {
+            mapOf(
+                "status" to "added",
+                "addedCount" to addedCount,
+                "failedCount" to failedCount,
+            )
+        } else {
+            mapOf("status" to "failed", "error" to "Calendar insert failed")
+        }
+    }
+
+    private fun openCalendarInsert(ev: Map<String, Any?>): Map<String, Any> {
+        val title = (ev["title"] as? String)?.trim().orEmpty()
+        val description = (ev["description"] as? String)?.trim().orEmpty()
+        val startMillis = (ev["startMillis"] as? Number)?.toLong() ?: 0L
+        val endMillis = (ev["endMillis"] as? Number)?.toLong() ?: 0L
+        val durationMinutes = ((ev["durationMinutes"] as? Number)?.toInt() ?: 45).coerceIn(5, 720)
+        val rrule = (ev["rrule"] as? String)?.trim().orEmpty()
+
+        val safeEnd = if (endMillis > startMillis) {
+            endMillis
+        } else {
+            startMillis + durationMinutes * 60_000L
+        }
+
+        val intent = Intent(Intent.ACTION_INSERT)
+            .setData(CalendarContract.Events.CONTENT_URI)
+            .putExtra(CalendarContract.Events.TITLE, title)
+            .putExtra(CalendarContract.EXTRA_EVENT_BEGIN_TIME, startMillis)
+            .putExtra(CalendarContract.EXTRA_EVENT_END_TIME, safeEnd)
+        if (description.isNotEmpty()) {
+            intent.putExtra(CalendarContract.Events.DESCRIPTION, description)
+        }
+        if (rrule.isNotEmpty()) {
+            intent.putExtra(CalendarContract.Events.RRULE, rrule)
+        }
+
+        return try {
+            startActivity(intent)
+            mapOf("status" to "opened_ui")
+        } catch (_: ActivityNotFoundException) {
+            mapOf("status" to "failed", "error" to "No calendar app found")
+        } catch (_: SecurityException) {
+            mapOf("status" to "failed", "error" to "Calendar intent denied")
+        }
+    }
+
+    private fun handleSetAlarm(args: Map<String, Any?>): Map<String, Any> {
+        val hour = (args["hour"] as? Number)?.toInt() ?: -1
+        val minute = (args["minute"] as? Number)?.toInt() ?: -1
+        if (hour !in 0..23 || minute !in 0..59) {
+            return mapOf("status" to "failed", "error" to "Invalid alarm time")
+        }
+
+        val message = (args["message"] as? String)?.trim().orEmpty()
+        val skipUi = (args["skipUi"] as? Boolean) ?: true
+        val rawDays = (args["days"] as? List<*>).orEmpty()
+        val calendarDays = ArrayList<Int>()
+        for (item in rawDays) {
+            val iso = (item as? Number)?.toInt() ?: continue
+            val mapped = when (iso) {
+                1 -> Calendar.MONDAY
+                2 -> Calendar.TUESDAY
+                3 -> Calendar.WEDNESDAY
+                4 -> Calendar.THURSDAY
+                5 -> Calendar.FRIDAY
+                6 -> Calendar.SATURDAY
+                7 -> Calendar.SUNDAY
+                else -> null
+            }
+            if (mapped != null && !calendarDays.contains(mapped)) {
+                calendarDays.add(mapped)
+            }
+        }
+
+        fun buildIntent(skip: Boolean): Intent = Intent(AlarmClock.ACTION_SET_ALARM).apply {
+            putExtra(AlarmClock.EXTRA_HOUR, hour)
+            putExtra(AlarmClock.EXTRA_MINUTES, minute)
+            putExtra(AlarmClock.EXTRA_SKIP_UI, skip)
+            if (message.isNotEmpty()) {
+                putExtra(AlarmClock.EXTRA_MESSAGE, message)
+            }
+            if (calendarDays.isNotEmpty()) {
+                putIntegerArrayListExtra(AlarmClock.EXTRA_DAYS, calendarDays)
+            }
+        }
+
+        return try {
+            startActivity(buildIntent(skipUi))
+            mapOf("status" to if (skipUi) "set" else "opened_ui")
+        } catch (_: SecurityException) {
+            if (skipUi) {
+                try {
+                    startActivity(buildIntent(false))
+                    mapOf("status" to "opened_ui")
+                } catch (_: Exception) {
+                    mapOf("status" to "failed", "error" to "Alarm permission denied")
+                }
+            } else {
+                mapOf("status" to "failed", "error" to "Alarm permission denied")
+            }
+        } catch (_: ActivityNotFoundException) {
+            mapOf("status" to "failed", "error" to "No clock app found")
+        }
     }
 }

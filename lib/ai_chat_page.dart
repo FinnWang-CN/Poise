@@ -3,7 +3,9 @@ import 'dart:math';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'ai_actions.dart';
 import 'ai_config_sheet.dart';
+import 'ai_scheduler.dart';
 import 'ai_service.dart';
 import 'design.dart';
 import 'language.dart';
@@ -13,6 +15,7 @@ class AiChatPage extends StatefulWidget {
   final BodyData data;
   final int initialRange;
   final GeminiBodyService? service;
+  final AiScheduler? scheduler;
   final VoidCallback? onConfigUpdated;
 
   const AiChatPage({
@@ -20,6 +23,7 @@ class AiChatPage extends StatefulWidget {
     required this.data,
     this.initialRange = 30,
     this.service,
+    this.scheduler,
     this.onConfigUpdated,
   });
 
@@ -36,6 +40,8 @@ class _AiChatPageState extends State<AiChatPage> {
   ];
 
   late final GeminiBodyService _service = widget.service ?? GeminiBodyService();
+  late final AiScheduler _scheduler =
+      widget.scheduler ?? const PlatformAiScheduler();
   late final bool _ownsService = widget.service == null;
   late int _range =
       const [7, 30, 90, 365].contains(widget.initialRange)
@@ -52,6 +58,9 @@ class _AiChatPageState extends State<AiChatPage> {
   List<AiChatMessage> _messages = [];
   StreamSubscription<String>? _streamSub;
   String? _pendingUserRetry;
+  final Map<String, Set<String>> _deselectedActions = {};
+  final Set<String> _busyActionKeys = {};
+  final Set<String> _calendarFallbackMessages = {};
 
   @override
   void initState() {
@@ -345,6 +354,217 @@ class _AiChatPageState extends State<AiChatPage> {
     );
   }
 
+  Future<void> _recordActionStatuses(
+    String messageId,
+    Map<String, String> additions,
+  ) async {
+    if (!mounted || additions.isEmpty) return;
+    setState(() {
+      final updated = List<AiChatMessage>.from(_messages);
+      final idx = updated.indexWhere((m) => m.id == messageId);
+      if (idx != -1) {
+        final merged = Map<String, String>.from(updated[idx].actionStatuses)
+          ..addAll(additions);
+        updated[idx] = updated[idx].copyWith(actionStatuses: merged);
+        _messages = updated;
+      }
+    });
+    await _service.saveChatHistory(_messages);
+  }
+
+  void _toggleActionSelected(String messageId, String actionId) {
+    setState(() {
+      final set = _deselectedActions.putIfAbsent(messageId, () => <String>{});
+      if (!set.add(actionId)) {
+        set.remove(actionId);
+      }
+    });
+  }
+
+  Future<void> _showIcsExportDialog(String icsContent) async {
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder:
+          (c) => AlertDialog(
+            title: Text(tr(c, '导出日程 (.ics)')),
+            content: SizedBox(
+              width: 460,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    tr(
+                      c,
+                      '当前环境不支持直接写入系统日历，可复制以下标准 .ics 内容保存为 .ics 文件后导入日历。',
+                    ),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: paletteOf(c).secondary,
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 220),
+                    child: SingleChildScrollView(
+                      child: SelectableText(
+                        icsContent,
+                        style: const TextStyle(
+                          fontSize: 11,
+                          fontFamily: 'monospace',
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(c),
+                child: Text(tr(c, '关闭')),
+              ),
+              FilledButton.icon(
+                onPressed: () async {
+                  try {
+                    await Clipboard.setData(ClipboardData(text: icsContent));
+                    if (c.mounted) Navigator.pop(c);
+                    _showMessage('已复制 .ics 日历内容');
+                  } catch (_) {
+                    _showMessage('复制失败，请稍后重试');
+                  }
+                },
+                icon: const Icon(Icons.copy, size: 15),
+                label: Text(tr(c, '复制 .ics')),
+              ),
+            ],
+          ),
+    );
+  }
+
+  Future<void> _confirmCalendarEvents(
+    AiChatMessage msg,
+    List<AiScheduleAction> events,
+  ) async {
+    if (events.isEmpty) return;
+    final busyKey = 'cal:${msg.id}';
+    if (_busyActionKeys.contains(busyKey)) return;
+    setState(() => _busyActionKeys.add(busyKey));
+    try {
+      final result = await _scheduler.addCalendarEvents(events);
+      if (!mounted) return;
+      switch (result.outcome) {
+        case AiScheduleOutcome.added:
+          await _recordActionStatuses(msg.id, {
+            for (final ev in events) ev.id: 'added',
+          });
+          _showMessage('已添加 ${result.succeededCount} 条日程到系统日历');
+          break;
+        case AiScheduleOutcome.openedSystemUi:
+          await _recordActionStatuses(msg.id, {
+            for (final ev in events) ev.id: 'opened',
+          });
+          _showMessage('已打开系统日历，请确认保存');
+          break;
+        case AiScheduleOutcome.exportedIcs:
+          await _recordActionStatuses(msg.id, {
+            for (final ev in events) ev.id: 'exported',
+          });
+          if (result.icsContent != null && result.icsContent!.isNotEmpty) {
+            await _showIcsExportDialog(result.icsContent!);
+          }
+          break;
+        case AiScheduleOutcome.permissionDenied:
+          setState(() => _calendarFallbackMessages.add(msg.id));
+          _showMessage('未授予日历权限，可点击单条「打开日历」免权限添加');
+          break;
+        case AiScheduleOutcome.noCalendarAccount:
+          setState(() => _calendarFallbackMessages.add(msg.id));
+          _showMessage('未找到可写入的本地日历账号，可点击「打开日历」手动保存');
+          break;
+        case AiScheduleOutcome.unsupportedPlatform:
+        case AiScheduleOutcome.failed:
+          setState(() => _calendarFallbackMessages.add(msg.id));
+          _showMessage('添加日程失败，请重试');
+          break;
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busyActionKeys.remove(busyKey));
+      }
+    }
+  }
+
+  Future<void> _openSingleCalendarEvent(
+    AiChatMessage msg,
+    AiScheduleAction event,
+  ) async {
+    final busyKey = 'open:${msg.id}:${event.id}';
+    if (_busyActionKeys.contains(busyKey)) return;
+    setState(() => _busyActionKeys.add(busyKey));
+    try {
+      final result = await _scheduler.openCalendarEvent(event);
+      if (!mounted) return;
+      switch (result.outcome) {
+        case AiScheduleOutcome.openedSystemUi:
+          await _recordActionStatuses(msg.id, {event.id: 'opened'});
+          _showMessage('已打开系统日历，请确认保存');
+          break;
+        case AiScheduleOutcome.added:
+          await _recordActionStatuses(msg.id, {event.id: 'added'});
+          _showMessage('已添加 1 条日程到系统日历');
+          break;
+        case AiScheduleOutcome.exportedIcs:
+          await _recordActionStatuses(msg.id, {event.id: 'exported'});
+          if (result.icsContent != null && result.icsContent!.isNotEmpty) {
+            await _showIcsExportDialog(result.icsContent!);
+          }
+          break;
+        default:
+          _showMessage('添加日程失败，请重试');
+          break;
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busyActionKeys.remove(busyKey));
+      }
+    }
+  }
+
+  Future<void> _confirmAlarm(
+    AiChatMessage msg,
+    AiScheduleAction alarm,
+  ) async {
+    final busyKey = 'alarm:${msg.id}:${alarm.id}';
+    if (_busyActionKeys.contains(busyKey)) return;
+    setState(() => _busyActionKeys.add(busyKey));
+    try {
+      final result = await _scheduler.setAlarm(alarm);
+      if (!mounted) return;
+      switch (result.outcome) {
+        case AiScheduleOutcome.added:
+          await _recordActionStatuses(msg.id, {alarm.id: 'added'});
+          _showMessage('已设置系统闹钟（${alarm.timeLabel}）');
+          break;
+        case AiScheduleOutcome.openedSystemUi:
+          await _recordActionStatuses(msg.id, {alarm.id: 'opened'});
+          _showMessage('已打开系统时钟，请确认保存闹钟');
+          break;
+        case AiScheduleOutcome.unsupportedPlatform:
+          _showMessage('当前平台不支持直接设置系统闹钟，请在 Android 手机端使用');
+          break;
+        default:
+          _showMessage('无法打开系统时钟，请检查设备闹钟应用');
+          break;
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _busyActionKeys.remove(busyKey));
+      }
+    }
+  }
+
   Future<void> _regenerateLast() async {
     if (_streaming || _messages.isEmpty) return;
     var userIdx = -1;
@@ -373,7 +593,7 @@ class _AiChatPageState extends State<AiChatPage> {
       appBar: AppBar(
         title: FittedBox(
           fit: BoxFit.scaleDown,
-          child: Text(tr(context, 'AI 身体助手')),
+          child: Text(tr(context, '轻衡 AI')),
         ),
         actions: [
           if (_messages.isNotEmpty)
@@ -657,7 +877,13 @@ class _AiChatPageState extends State<AiChatPage> {
       );
     }
 
-    final waitingFirstToken = isLast && _streaming && msg.text.trim().isEmpty;
+    final isStreamingThis = isLast && _streaming;
+    final parsed = parseAiMessageContent(msg.text, isStreaming: isStreamingThis);
+    final waitingFirstToken =
+        isStreamingThis &&
+        parsed.visibleText.isEmpty &&
+        !parsed.hasPendingActionsBlock;
+
     return Align(
       alignment: Alignment.centerLeft,
       child: Container(
@@ -696,13 +922,44 @@ class _AiChatPageState extends State<AiChatPage> {
                   ),
                 ],
               )
-            else
-              _SimpleMarkdownText(
-                text: msg.text,
-                color:
-                    msg.isError ? Theme.of(context).colorScheme.error : p.text,
-              ),
-            if (!waitingFirstToken && !(isLast && _streaming)) ...[
+            else ...[
+              if (parsed.visibleText.isNotEmpty)
+                _SimpleMarkdownText(
+                  text: parsed.visibleText,
+                  color:
+                      msg.isError
+                          ? Theme.of(context).colorScheme.error
+                          : p.text,
+                ),
+              if (isStreamingThis && parsed.hasPendingActionsBlock) ...[
+                if (parsed.visibleText.isNotEmpty) const SizedBox(height: 10),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: 12,
+                      height: 12,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 1.8,
+                        color: p.accentColor,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        tr(context, '正在整理可添加的日程与闹钟…'),
+                        style: TextStyle(fontSize: 12, color: p.secondary),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              if (!isStreamingThis && parsed.actions.isNotEmpty) ...[
+                if (parsed.visibleText.isNotEmpty) const SizedBox(height: 10),
+                _actionsConfirmationCard(p, msg, parsed.actions),
+              ],
+            ],
+            if (!waitingFirstToken && !isStreamingThis) ...[
               const SizedBox(height: 8),
               Wrap(
                 spacing: 8,
@@ -713,7 +970,11 @@ class _AiChatPageState extends State<AiChatPage> {
                     borderRadius: BorderRadius.circular(8),
                     onTap: () async {
                       try {
-                        await Clipboard.setData(ClipboardData(text: msg.text));
+                        final copyText =
+                            parsed.visibleText.isNotEmpty
+                                ? parsed.visibleText
+                                : msg.text;
+                        await Clipboard.setData(ClipboardData(text: copyText));
                         _showMessage('已复制回复');
                       } catch (_) {
                         _showMessage('复制失败，请稍后重试');
@@ -775,6 +1036,450 @@ class _AiChatPageState extends State<AiChatPage> {
     );
   }
 
+  Widget _actionsConfirmationCard(
+    AppPalette p,
+    AiChatMessage msg,
+    List<AiScheduleAction> actions,
+  ) {
+    final english = isEnglish(context);
+    final calendarEvents = actions.where((a) => a.isCalendarEvent).toList();
+    final alarms = actions.where((a) => a.isAlarm).toList();
+    final deselected = _deselectedActions[msg.id] ?? const <String>{};
+    final pendingCalendar =
+        calendarEvents
+            .where((ev) => !msg.actionStatuses.containsKey(ev.id))
+            .toList();
+    final selectedPendingCalendar =
+        pendingCalendar.where((ev) => !deselected.contains(ev.id)).toList();
+    final allDone = actions.every((a) => msg.actionStatuses.containsKey(a.id));
+    final showCalendarFallback = _calendarFallbackMessages.contains(msg.id);
+    final calendarBusy = _busyActionKeys.contains('cal:${msg.id}');
+
+    final headerTitle =
+        calendarEvents.isNotEmpty && alarms.isNotEmpty
+            ? '日程与闹钟建议'
+            : calendarEvents.isNotEmpty
+            ? '系统日历建议'
+            : '系统闹钟建议';
+
+    String statusLabel(AiScheduleAction action, String status) {
+      if (action.isAlarm) {
+        return status == 'opened' ? '已打开时钟' : '已设闹钟';
+      }
+      if (status == 'opened') return '已打开日历';
+      if (status == 'exported') return '已导出 .ics';
+      return '已加入日历';
+    }
+
+    return Container(
+      key: ValueKey('ai-actions-card-${msg.id}'),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      decoration: BoxDecoration(
+        color: p.background.withValues(alpha: .72),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: p.line, width: .7),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                calendarEvents.isNotEmpty
+                    ? CupertinoIcons.calendar_badge_plus
+                    : CupertinoIcons.alarm,
+                size: 15,
+                color: p.accentColor,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  tr(context, headerTitle),
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                    color: p.text,
+                  ),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color:
+                      allDone
+                          ? p.accentColor.withValues(alpha: .16)
+                          : p.surface,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color:
+                        allDone
+                            ? p.accentColor.withValues(alpha: .4)
+                            : p.line,
+                    width: .6,
+                  ),
+                ),
+                child: Text(
+                  tr(context, allDone ? '已处理' : '需确认'),
+                  style: TextStyle(
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                    color: allDone ? p.accentColor : p.secondary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          for (var i = 0; i < calendarEvents.length; i++) ...[
+            if (i > 0) Divider(height: 12, thickness: .5, color: p.line),
+            Builder(
+              builder: (_) {
+                final ev = calendarEvents[i];
+                final status = msg.actionStatuses[ev.id];
+                final done = status != null;
+                final selected = !done && !deselected.contains(ev.id);
+                final openBusy = _busyActionKeys.contains(
+                  'open:${msg.id}:${ev.id}',
+                );
+                return InkWell(
+                  key: ValueKey('ai-action-row-${msg.id}-${ev.id}'),
+                  borderRadius: BorderRadius.circular(10),
+                  onTap:
+                      done
+                          ? null
+                          : () => _toggleActionSelected(msg.id, ev.id),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 3),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.only(top: 1),
+                          child: Icon(
+                            done
+                                ? CupertinoIcons.check_mark_circled_solid
+                                : selected
+                                ? CupertinoIcons.checkmark_square_fill
+                                : CupertinoIcons.square,
+                            size: 18,
+                            color:
+                                done || selected ? p.accentColor : p.secondary,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text.rich(
+                                TextSpan(
+                                  children: [
+                                    WidgetSpan(
+                                      alignment: PlaceholderAlignment.middle,
+                                      child: Padding(
+                                        padding: const EdgeInsets.only(
+                                          right: 6,
+                                        ),
+                                        child: _actionTypeBadge(
+                                          p,
+                                          tr(context, '日程'),
+                                        ),
+                                      ),
+                                    ),
+                                    TextSpan(
+                                      text: ev.title,
+                                      style: TextStyle(
+                                        fontSize: 13,
+                                        fontWeight: FontWeight.w600,
+                                        color: p.text,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                ev.scheduleSummary(english: english),
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: p.secondary,
+                                ),
+                              ),
+                              if (ev.note.isNotEmpty) ...[
+                                const SizedBox(height: 2),
+                                Text(
+                                  ev.note,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: p.secondary.withValues(alpha: .85),
+                                  ),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        if (done) ...[
+                          const SizedBox(width: 6),
+                          Text(
+                            tr(context, statusLabel(ev, status)),
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: p.accentColor,
+                            ),
+                          ),
+                        ] else if (showCalendarFallback) ...[
+                          const SizedBox(width: 6),
+                          TextButton(
+                            key: ValueKey('ai-open-calendar-${msg.id}-${ev.id}'),
+                            style: TextButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 4,
+                              ),
+                              minimumSize: Size.zero,
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            onPressed:
+                                openBusy
+                                    ? null
+                                    : () => _openSingleCalendarEvent(msg, ev),
+                            child: Text(
+                              tr(context, '打开日历'),
+                              style: const TextStyle(fontSize: 11.5),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ],
+          if (pendingCalendar.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                key: ValueKey('ai-confirm-calendar-${msg.id}'),
+                style: FilledButton.styleFrom(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 9,
+                  ),
+                  minimumSize: const Size(0, 38),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                ),
+                onPressed:
+                    selectedPendingCalendar.isEmpty || calendarBusy
+                        ? null
+                        : () => _confirmCalendarEvents(
+                          msg,
+                          selectedPendingCalendar,
+                        ),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (calendarBusy)
+                        SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: p.onAccent,
+                          ),
+                        )
+                      else
+                        const Icon(
+                          CupertinoIcons.calendar_badge_plus,
+                          size: 16,
+                        ),
+                      const SizedBox(width: 6),
+                      Text(
+                        calendarBusy
+                            ? tr(context, '添加中…')
+                            : selectedPendingCalendar.length <= 1
+                            ? tr(context, '确认添加到系统日历')
+                            : tr(
+                              context,
+                              '确认添加到系统日历 (${selectedPendingCalendar.length})',
+                            ),
+                        style: const TextStyle(fontSize: 13),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+          if (calendarEvents.isNotEmpty && alarms.isNotEmpty)
+            Divider(height: 18, thickness: .6, color: p.line),
+          for (var i = 0; i < alarms.length; i++) ...[
+            if (i > 0) Divider(height: 12, thickness: .5, color: p.line),
+            Builder(
+              builder: (_) {
+                final alarm = alarms[i];
+                final status = msg.actionStatuses[alarm.id];
+                final done = status != null;
+                final alarmBusy = _busyActionKeys.contains(
+                  'alarm:${msg.id}:${alarm.id}',
+                );
+                return Padding(
+                  key: ValueKey('ai-action-row-${msg.id}-${alarm.id}'),
+                  padding: const EdgeInsets.symmetric(vertical: 3),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(top: 1),
+                            child: Icon(
+                              done
+                                  ? CupertinoIcons.check_mark_circled_solid
+                                  : CupertinoIcons.alarm,
+                              size: 18,
+                              color: p.accentColor,
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text.rich(
+                                  TextSpan(
+                                    children: [
+                                      WidgetSpan(
+                                        alignment: PlaceholderAlignment.middle,
+                                        child: Padding(
+                                          padding: const EdgeInsets.only(
+                                            right: 6,
+                                          ),
+                                          child: _actionTypeBadge(
+                                            p,
+                                            tr(context, '闹钟'),
+                                          ),
+                                        ),
+                                      ),
+                                      TextSpan(
+                                        text: alarm.title,
+                                        style: TextStyle(
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w600,
+                                          color: p.text,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  alarm.scheduleSummary(english: english),
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: p.secondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (done) ...[
+                            const SizedBox(width: 6),
+                            Text(
+                              tr(context, statusLabel(alarm, status)),
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: p.accentColor,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      if (!done) ...[
+                        const SizedBox(height: 6),
+                        Align(
+                          alignment: Alignment.centerRight,
+                          child: OutlinedButton.icon(
+                            key: ValueKey(
+                              'ai-confirm-alarm-${msg.id}-${alarm.id}',
+                            ),
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 11,
+                                vertical: 6,
+                              ),
+                              minimumSize: const Size(0, 32),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              side: BorderSide(
+                                color: p.accentColor.withValues(alpha: .55),
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                            ),
+                            onPressed:
+                                alarmBusy
+                                    ? null
+                                    : () => _confirmAlarm(msg, alarm),
+                            icon: Icon(
+                              CupertinoIcons.alarm,
+                              size: 13,
+                              color: p.accentColor,
+                            ),
+                            label: Text(
+                              tr(context, '设闹钟'),
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: p.accentColor,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                );
+              },
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _actionTypeBadge(AppPalette p, String label) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+    decoration: BoxDecoration(
+      color: p.accentColor.withValues(alpha: .14),
+      borderRadius: BorderRadius.circular(5),
+    ),
+    child: Text(
+      label,
+      style: TextStyle(
+        fontSize: 10,
+        fontWeight: FontWeight.w600,
+        color: p.accentColor,
+      ),
+    ),
+  );
+
   Widget _composer(AppPalette p, bool hasKey) => Container(
     decoration: BoxDecoration(
       color: p.surface,
@@ -796,14 +1501,24 @@ class _AiChatPageState extends State<AiChatPage> {
                     controller: _inputController,
                     minLines: 1,
                     maxLines: 4,
+                    style: TextStyle(fontSize: 14, color: p.text),
                     textInputAction: TextInputAction.send,
                     onSubmitted: (_) => _sendText(),
                     decoration: InputDecoration(
                       hintText: tr(
                         context,
                         hasKey
-                            ? '问问体重趋势、饮食或运动建议…'
+                            ? '问问体重趋势，或让我排日程、设闹钟…'
                             : '点击右侧发送或先配置 API Key…',
+                      ),
+                      hintStyle: TextStyle(
+                        fontSize: 14,
+                        color: p.secondary.withValues(
+                          alpha:
+                              Theme.of(context).brightness == Brightness.dark
+                                  ? .55
+                                  : .65,
+                        ),
                       ),
                       isDense: true,
                       contentPadding: const EdgeInsets.symmetric(

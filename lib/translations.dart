@@ -417,10 +417,7 @@ const translations = <String, String>{
   "单个工作表最多支持 20000 行": "Each worksheet supports up to 20,000 rows",
   "备份超过 10 MB": "Backup exceeds 10 MB",
 
-  "AI 分析": "AI Analysis",
-  "AI 助手": "AI Assistant",
-  "AI 身体助手": "AI Body Assistant",
-  "智能分析": "AI Insights",
+  "轻衡 AI": "Poise AI",
   "AI 模型与 API Key": "AI Models & API Key",
   "已配置": "Configured",
   "支持 Gemini / GPT / DeepSeek 等常见模型":
@@ -428,8 +425,8 @@ const translations = <String, String>{
   "配置 AI 模型与 API Key": "Configure AI & API Key",
   "支持 Gemini、GPT、DeepSeek、通义千问及自定义接口。Key 仅加密保存在当前设备，不进入 JSON 备份。":
       "Supports Gemini, GPT, DeepSeek, Qwen, and custom OpenAI-compatible endpoints. Keys are stored encrypted on this device and excluded from JSON backups.",
-  "AI 身体助手为可选功能，仅在你发送提问时向你配置的 AI 接口发送汇总后的身体数据；API Key 按服务商加密保存在本机，对话记录与 Key 均不进入 JSON 备份。":
-      "AI Body Assistant is optional and sends summarized body data to your configured AI endpoint only when you send a message. API keys are encrypted per provider on this device; chat history and keys are excluded from JSON backups.",
+  "轻衡 AI 为可选功能，仅在你发送提问时向你配置的 AI 接口发送汇总后的身体数据；API Key 按服务商加密保存在本机，对话记录与 Key 均不进入 JSON 备份。":
+      "Poise AI is optional and sends summarized body data to your configured AI endpoint only when you send a message. API keys are encrypted per provider on this device; chat history and keys are excluded from JSON backups.",
   "服务商": "Provider",
   "通义千问": "Qwen",
   "自定义 (OpenAI 兼容)": "Custom (OpenAI)",
@@ -524,4 +521,42 @@ const translations = <String, String>{
   "请求失败（HTTP {0}）：{1}": "Request failed (HTTP {0}): {1}",
   "请求失败（HTTP {0}），请稍后重试。": "Request failed (HTTP {0}). Please try again later.",
   "请求失败，请稍后重试。": "Request failed. Please try again later.",
+  "正在整理可添加的日程与闹钟…": "Preparing calendar & alarm actions…",
+  "日程与闹钟建议": "Schedule & Alarm Actions",
+  "系统日历建议": "Calendar Suggestions",
+  "系统闹钟建议": "Alarm Suggestions",
+  "需确认": "Confirm",
+  "已处理": "Done",
+  "日程": "Event",
+  "闹钟": "Alarm",
+  "确认添加到系统日历": "Confirm & Add to Calendar",
+  "确认添加到系统日历 ({0})": "Confirm & Add to Calendar ({0})",
+  "添加中…": "Adding…",
+  "设闹钟": "Set alarm",
+  "打开日历": "Open",
+  "已加入日历": "Added",
+  "已打开日历": "Opened",
+  "已导出 .ics": "Exported",
+  "已设闹钟": "Alarm set",
+  "已打开时钟": "Clock opened",
+  "已添加 {0} 条日程到系统日历": "Added {0} event(s) to system calendar",
+  "已打开系统日历，请确认保存": "Opened system calendar. Tap save to confirm.",
+  "已设置系统闹钟（{0}）": "System alarm set ({0})",
+  "已打开系统时钟，请确认保存闹钟": "Opened Clock app. Confirm to save the alarm.",
+  "未授予日历权限，可点击单条「打开日历」免权限添加":
+      "Calendar permission denied. Tap Open on an item to add without permission.",
+  "未找到可写入的本地日历账号，可点击「打开日历」手动保存":
+      "No writable local calendar found. Tap Open to save manually.",
+  "当前平台不支持直接设置系统闹钟，请在 Android 手机端使用":
+      "Direct system alarms are only supported on Android devices.",
+  "无法打开系统时钟，请检查设备闹钟应用":
+      "Could not open the system Clock app.",
+  "添加日程失败，请重试": "Could not add calendar event. Please retry.",
+  "导出日程 (.ics)": "Export Calendar (.ics)",
+  "当前环境不支持直接写入系统日历，可复制以下标准 .ics 内容保存为 .ics 文件后导入日历。":
+      "Direct calendar write isn't available here. Copy this .ics data and import it into any calendar app.",
+  "复制 .ics": "Copy .ics",
+  "已复制 .ics 日历内容": "Copied .ics calendar data",
+  "问问体重趋势，或让我排日程、设闹钟…":
+      "Ask about trends, or schedule workouts & alarms…",
 };
