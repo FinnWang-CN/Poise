@@ -1,4 +1,6 @@
-import 'ai_analysis_page.dart';
+import 'ai_chat_page.dart';
+import 'ai_config_sheet.dart';
+import 'ai_floating_button.dart';
 import 'ai_service.dart';
 import 'calendar_month_transition.dart';
 import 'comparison_page.dart';
@@ -146,6 +148,11 @@ class Home extends StatefulWidget {
 
 class _HomeState extends State<Home> with WidgetsBindingObserver {
   late final healthService = widget.healthService ?? HealthService();
+  late final GeminiBodyService aiService =
+      widget.aiService ?? GeminiBodyService();
+  late final bool _ownsAiService = widget.aiService == null;
+  AiConfig _aiConfig = const AiConfig();
+  bool _aiHasKey = false;
   bool healthSyncing = false;
   DateTime? lastHealthAttempt;
   int dataRevision = 0;
@@ -164,12 +171,29 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     load();
+    _refreshAiStatus();
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    if (_ownsAiService) aiService.dispose();
     super.dispose();
+  }
+
+  Future<void> _refreshAiStatus() async {
+    var config = const AiConfig();
+    var hasKey = false;
+    try {
+      config = await aiService.loadConfig();
+      final key = await aiService.loadApiKey(provider: config.provider);
+      hasKey = key != null && key.trim().isNotEmpty;
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      _aiConfig = config;
+      _aiHasKey = hasKey;
+    });
   }
 
   @override
@@ -338,7 +362,18 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                   constraints: BoxConstraints(maxWidth: 780),
                   child: IndexedStack(
                     index: page,
-                    children: [calendarPage(), trendPage(), settingsPage()],
+                    children: [
+                      Stack(
+                        children: [
+                          calendarPage(),
+                          AiFloatingButton(
+                            onTap: () => openAiChat(initialRange: 30),
+                          ),
+                        ],
+                      ),
+                      trendPage(),
+                      settingsPage(),
+                    ],
                   ),
                 ),
               );
@@ -572,17 +607,30 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     );
   }
 
-  void openAiAnalysis() {
+  void openAiChat({int? initialRange}) {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder:
-            (_) => AiAnalysisPage(
+            (_) => AiChatPage(
               data: data,
-              initialRange: range,
-              service: widget.aiService,
+              initialRange: initialRange ?? range,
+              service: aiService,
+              onConfigUpdated: _refreshAiStatus,
             ),
       ),
     );
+  }
+
+  void openAiAnalysis() => openAiChat(initialRange: range);
+
+  Future<void> openAiConfig() async {
+    final result = await showAiConfigSheet(context, service: aiService);
+    if (result != null && mounted) {
+      setState(() {
+        _aiConfig = result.config;
+        _aiHasKey = result.hasKey;
+      });
+    }
   }
 
   void changeCalendarMonth(int offset) {
@@ -1594,19 +1642,24 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       ]),
       settingGroup('智能分析', [
         ListTile(
+          key: const ValueKey('settings-ai-config'),
           contentPadding: EdgeInsets.zero,
           leading: settingIcon(
             CupertinoIcons.sparkles,
             paletteOf(context).accentColor,
           ),
-          title: Text(tr(context, 'AI 身体分析')),
-          subtitle: Text(tr(context, '接入 Gemini API Key，生成趋势解读与建议')),
+          title: Text(tr(context, 'AI 模型与 API Key')),
+          subtitle: Text(
+            _aiHasKey
+                ? '${tr(context, '已配置')} · ${tr(context, _aiConfig.meta.label)} · ${_aiConfig.model}'
+                : tr(context, '支持 Gemini / GPT / DeepSeek 等常见模型'),
+          ),
           trailing: Icon(
             CupertinoIcons.chevron_forward,
             size: 15,
             color: paletteOf(context).secondary,
           ),
-          onTap: openAiAnalysis,
+          onTap: openAiConfig,
         ),
       ]),
       settingGroup('数据备份', [
@@ -1680,7 +1733,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             Text(
               tr(
                 context,
-                'AI 身体分析为可选功能，仅在你点击分析时向你配置的 Gemini 接口发送汇总后的身体数据；Gemini API Key 仅加密保存在本机，不进入 JSON 备份。',
+                'AI 身体助手为可选功能，仅在你发送提问时向你配置的 AI 接口发送汇总后的身体数据；API Key 按服务商加密保存在本机，对话记录与 Key 均不进入 JSON 备份。',
               ),
               style: TextStyle(
                 fontSize: 12,

@@ -418,22 +418,48 @@ const translations = <String, String>{
   "备份超过 10 MB": "Backup exceeds 10 MB",
 
   "AI 分析": "AI Analysis",
+  "AI 助手": "AI Assistant",
+  "AI 身体助手": "AI Body Assistant",
   "智能分析": "AI Insights",
-  "AI 身体分析": "AI Body Analysis",
-  "接入 Gemini API Key，生成趋势解读与建议": "Connect your Gemini API Key for trend insights and advice",
-  "结合趋势与身体指标，生成客观解读与建议。":
-      "Generate objective insights and suggestions from your trends and body metrics.",
-  "AI 身体分析为可选功能，仅在你点击分析时向你配置的 Gemini 接口发送汇总后的身体数据；Gemini API Key 仅加密保存在本机，不进入 JSON 备份。":
-      "AI Body Analysis is optional and sends summarized body metrics to your configured Gemini endpoint only when you start an analysis. Your Gemini API Key is stored encrypted on this device and excluded from JSON backups.",
-  "Gemini API 设置": "Gemini API settings",
+  "AI 模型与 API Key": "AI Models & API Key",
+  "已配置": "Configured",
+  "支持 Gemini / GPT / DeepSeek 等常见模型":
+      "Supports Gemini, GPT, DeepSeek and more",
+  "配置 AI 模型与 API Key": "Configure AI Model & API Key",
+  "支持 Gemini、GPT、DeepSeek、通义千问及自定义接口。Key 仅加密保存在当前设备，不进入 JSON 备份。":
+      "Supports Gemini, GPT, DeepSeek, Qwen, and custom OpenAI-compatible endpoints. Keys are stored encrypted on this device and excluded from JSON backups.",
+  "AI 身体助手为可选功能，仅在你发送提问时向你配置的 AI 接口发送汇总后的身体数据；API Key 按服务商加密保存在本机，对话记录与 Key 均不进入 JSON 备份。":
+      "AI Body Assistant is optional and sends summarized body data to your configured AI endpoint only when you send a message. API keys are encrypted per provider on this device; chat history and keys are excluded from JSON backups.",
+  "服务商": "Provider",
+  "通义千问": "Qwen",
+  "自定义 (OpenAI 兼容)": "Custom (OpenAI-compatible)",
+  "按服务商分别加密保存在本机，不进入 JSON 备份。":
+      "Encrypted per provider on this device only and excluded from JSON backups.",
+  "输入模型名称，例如 gpt-5.4 / deepseek-flash":
+      "Enter a model name, e.g. gpt-5.4 / deepseek-flash",
+  "接口地址": "Endpoint URL",
+  "接口地址（选填）": "Endpoint URL (optional)",
+  "请填写自定义接口地址（以 https:// 开头）。":
+      "Please enter a custom endpoint URL starting with https://.",
+  "连接 AI 服务失败，请检查网络或配置自定义接口地址。":
+      "Could not reach the AI service. Check your network or custom endpoint URL.",
+  "连接 AI 服务超时，请检查网络后重试。":
+      "AI service connection timed out. Check your network and retry.",
+  "请求 AI 服务超时，请稍后重试。": "AI request timed out. Please try again later.",
+  "请先配置 AI 模型与 API Key。": "Please configure your AI model and API Key first.",
+  "已保存模型设置（未填写 Key）": "Model settings saved (API Key empty)",
+  "API Key 无效或无权限，请检查后重试。":
+      "Invalid API Key or insufficient permissions. Please check and retry.",
+  "API Key 无效或无权限，请检查后重试。（{0}）":
+      "Invalid API Key or insufficient permissions. ({0})",
+  "AI 服务暂时繁忙，请稍后重试。":
+      "AI service is temporarily busy. Please try again later.",
+  "AI 未返回有效内容，请稍后重试。":
+      "AI did not return a valid response. Please try again.",
+  "请输入想问的问题。": "Please enter a question.",
   "测试中…": "Testing…",
   "测试连接": "Test connection",
-  "请先配置 Gemini API Key。": "Please configure your Gemini API Key first.",
   "连接成功：{0}": "Connected: {0}",
-  "连接 Gemini 失败，请检查网络或配置自定义接口地址。":
-      "Could not reach Gemini. Check your network or custom endpoint URL.",
-  "连接 Gemini 超时，请检查网络后重试。": "Gemini connection timed out. Check your network and retry.",
-  "请求 Gemini 超时，请稍后重试。": "Gemini request timed out. Please try again later.",
   "请检查模型与接口地址格式。": "Check the model name and endpoint URL format.",
   "接口地址格式无效，请使用 https:// 开头的地址。":
       "Invalid endpoint URL. Use an https:// URL.",
@@ -441,51 +467,52 @@ const translations = <String, String>{
   "清除 Key": "Clear key",
   "显示 Key": "Show key",
   "隐藏 Key": "Hide key",
-  "仅加密保存在本机，不进入 JSON 备份。可在 Google AI Studio 免费或按量获取。":
-      "Stored encrypted on this device only and excluded from JSON backups. Obtain a free or pay-as-you-go key in Google AI Studio.",
   "模型": "Model",
   "自定义": "Custom",
-  "输入模型名称，例如 gemini-4-hydrogen": "Enter a model name, e.g. gemini-4-hydrogen",
-  "接口地址（选填）": "Endpoint URL (optional)",
   "个人补充说明（选填）": "Personal context (optional)",
   "例如：28 岁男性、每周跑步 3 次、希望稳步减脂":
       "e.g. 28yo male, runs 3x/week, aiming for steady fat loss",
-  "已清除 Gemini API Key": "Gemini API Key cleared",
   "AI 设置已保存": "AI settings saved",
   "保存 AI 设置失败，请重试。": "Could not save AI settings. Please retry.",
-  "已连接 Gemini API": "Gemini API connected",
-  "配置你的 Gemini API Key": "Set up your Gemini API Key",
-  "Key 仅加密保存在当前设备，不进入 JSON 备份。点击分析时才会向 Gemini 发送所选区间的身体数据汇总。":
-      "Your key is stored encrypted on this device and never included in JSON backups. Summarized body data for the selected range is sent to Gemini only when you tap Analyze.",
-  "配置 Gemini API Key": "Configure Gemini API Key",
-  "分析范围": "Analysis range",
-  "还没有体重记录，请先记一笔或导入数据。":
-      "No weight entries yet. Add a measurement or import data first.",
-  "当前时间区间内没有记录，请切换更长时间范围。":
-      "No entries in this time range. Choose a longer range.",
-  "将基于近 {0} 天共 {1} 天记录、身高与目标体重生成建议。":
-      "Uses {1} logged days over the last {0} days, along with your height and goal weight.",
-  "正在请 Gemini 分析…": "Analyzing with Gemini…",
-  "开始 AI 分析": "Analyze with AI",
-  "重新分析": "Analyze again",
-  "已复制分析报告": "Analysis report copied",
+  "未配置 API Key": "API Key not configured",
+  "选择分析数据范围": "Choose analysis data range",
+  "切换范围后，下一条提问会自动附带对应时间段的身体数据摘要。":
+      "Your next question will automatically include the body summary for this time range.",
+  "{0} 天记录": "{0} logged days",
+  "新对话": "New chat",
+  "开始新对话？": "Start a new chat?",
+  "将清空当前聊天记录，你的体重和身体数据不会受影响。":
+      "This clears the current chat history. Your weight and body records stay intact.",
+  "清空": "Clear",
+  "想了解哪方面的身体变化？": "What would you like to explore?",
+  "还没有体重记录，也可以先和 AI 聊聊减脂或健康习惯。":
+      "No weight entries yet, or chat with AI about healthy habits anytime.",
+  "已准备好近 {0} 天共 {1} 天记录，点击下方问题或直接提问：":
+      "{1} logged days over the last {0} days ready. Tap a prompt or ask anything:",
+  "全面分析我近期的身体趋势": "Analyze my recent body trends overall",
+  "最近体重波动或平台期可能是什么原因？":
+      "What might explain recent weight fluctuations or a plateau?",
+  "结合我的目标体重，给一份实用的饮食建议":
+      "Give me practical nutrition tips based on my goal weight",
+  "帮我安排下周的运动与作息计划":
+      "Help me plan next week's workouts and recovery",
+  "正在思考…": "Thinking…",
+  "复制": "Copy",
+  "已复制回复": "Reply copied",
   "复制失败，请稍后重试": "Could not copy. Please try again.",
-  "复制报告": "Copy report",
-  "综合评估": "Summary",
-  "趋势洞察": "Trend insights",
-  "饮食建议": "Nutrition suggestions",
-  "运动与作息建议": "Exercise & recovery",
-  "近期关注点": "What to watch",
-  "以上分析由 Gemini AI 生成，仅供个人记录参考，不作为医疗诊断依据。":
-      "Generated by Gemini AI for personal wellness tracking only, not medical advice.",
+  "重新生成": "Regenerate",
+  "问问体重趋势、饮食或运动建议…":
+      "Ask about weight trends, nutrition, or workouts…",
+  "点击右侧发送或先配置 API Key…":
+      "Tap Send or configure your API Key first…",
+  "停止生成": "Stop generating",
+  "发送": "Send",
+  "AI 回答仅供个人健康记录参考，不作医疗诊断依据。":
+      "AI responses are for personal wellness tracking only, not medical advice.",
   "至少需要一条体重记录才能进行 AI 分析。":
       "At least one weight entry is needed for AI analysis.",
-  "Gemini 未返回有效分析内容，请稍后重试。":
-      "Gemini did not return a valid analysis. Please try again.",
-  "Gemini API Key 无效或无权限，请检查后重试。":
-      "Invalid Gemini API Key or insufficient permissions. Please check and retry.",
-  "Gemini API Key 无效或无权限，请检查后重试。（{0}）":
-      "Invalid Gemini API Key or insufficient permissions. ({0})",
+  "当前时间区间内没有记录，请切换更长时间范围。":
+      "No entries in this time range. Choose a longer range.",
   "所选模型不可用，请检查模型名称是否正确。":
       "Selected model is unavailable. Check the model name.",
   "所选模型不可用，请检查模型名称是否正确。（{0}）":
@@ -494,8 +521,6 @@ const translations = <String, String>{
       "Too many requests or insufficient API quota. Please try again later.",
   "请求过于频繁或 API 额度不足，请稍后重试。（{0}）":
       "Too many requests or insufficient API quota. ({0})",
-  "Gemini 服务暂时繁忙，请稍后重试。":
-      "Gemini is temporarily busy. Please try again later.",
   "请求失败（HTTP {0}）：{1}": "Request failed (HTTP {0}): {1}",
   "请求失败（HTTP {0}），请稍后重试。": "Request failed (HTTP {0}). Please try again later.",
   "请求失败，请稍后重试。": "Request failed. Please try again later.",

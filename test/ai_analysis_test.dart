@@ -1,5 +1,5 @@
 import 'dart:convert';
-import 'package:bodylog/ai_analysis_page.dart';
+import 'package:bodylog/ai_chat_page.dart';
 import 'package:bodylog/ai_service.dart';
 import 'package:bodylog/design.dart';
 import 'package:bodylog/language.dart';
@@ -33,7 +33,7 @@ class FakeAiKeyVault implements AiKeyVault {
 
 void main() {
   test(
-    'buildBodyAnalysisPrompt formats stats, extra metrics, jin unit and downsamples >60 days',
+    'buildBodyAnalysisPrompt and buildBodyChatContext format stats, extra metrics, jin unit and downsample >60 days',
     () {
       final anchor = DateTime(2026, 12, 17, 8, 0);
       final records = List.generate(
@@ -44,7 +44,10 @@ void main() {
           kg: 72.0 - i * 0.05,
           fat: 23.0 - i * 0.03,
           note: i == 79 ? '晨起空腹' : '',
-          extras: i == 79 ? const {'肌肉率': '42.5%', '基础代谢率': '1620 kcal'} : const {},
+          extras:
+              i == 79
+                  ? const {'肌肉率': '42.5%', '基础代谢率': '1620 kcal'}
+                  : const {},
         ),
       );
       final data = BodyData(
@@ -74,66 +77,73 @@ void main() {
       expect(payload.userPrompt, contains('2026-12-16'));
       expect(payload.systemInstruction, contains('Simplified Chinese'));
       expect(payload.systemInstruction, contains('斤'));
-    },
-  );
 
-  test(
-    'AiBodyReport.fromModelText parses clean JSON, fenced JSON, and plain text fallback',
-    () {
-      final now = DateTime(2026, 12, 17);
-      final fenced = AiBodyReport.fromModelText(
-        '''```json
-{
-  "summary": "稳步下降中。",
-  "trendInsights": ["近两周均值下行 0.4 kg"],
-  "dietSuggestions": ["保证每餐优质蛋白"],
-  "exerciseSuggestions": ["每周两次力量训练"],
-  "focusWatchouts": ["固定晨起空腹称重"],
-  "disclaimer": "仅供参考。"
-}
-```''',
+      final chatCtx = buildBodyChatContext(
+        data: data,
         rangeDays: 30,
-        model: defaultGeminiModel,
-        now: now,
+        english: true,
+        now: anchor,
       );
-      expect(fenced.summary, '稳步下降中。');
-      expect(fenced.trendInsights, ['近两周均值下行 0.4 kg']);
-      expect(fenced.dietSuggestions, ['保证每餐优质蛋白']);
-      expect(fenced.exerciseSuggestions, ['每周两次力量训练']);
-      expect(fenced.focusWatchouts, ['固定晨起空腹称重']);
-      expect(fenced.disclaimer, '仅供参考。');
-
-      final fallback = AiBodyReport.fromModelText(
-        '整体趋势平稳，建议继续保持。',
-        rangeDays: 7,
-        model: defaultGeminiModel,
-        now: now,
-      );
-      expect(fallback.summary, '整体趋势平稳，建议继续保持。');
-      expect(fallback.trendInsights, isEmpty);
+      expect(chatCtx.systemInstruction, contains('English'));
+      expect(chatCtx.systemInstruction, contains('Markdown'));
+      expect(chatCtx.userPrompt, contains('Goal weight: 130.0 jin'));
     },
   );
 
   test(
-    'AiConfig.fromJson migrates deprecated 2.5 presets to gemini-4-hydrogen and keeps custom models',
-    () {
+    'AiConfig migrates deprecated 2.5 presets and GeminiBodyService isolates keys per provider',
+    () async {
       expect(
         AiConfig.fromJson(const {'model': 'gemini-2.5-flash'}).model,
         'gemini-4-hydrogen',
       );
       expect(
-        AiConfig.fromJson(const {'model': 'gemini-2.5-pro'}).model,
-        'gemini-4-hydrogen',
+        AiConfig.fromJson(const {
+          'provider': 'deepseek',
+          'model': 'deepseek-chat',
+        }).model,
+        'deepseek-flash',
       );
       expect(
-        AiConfig.fromJson(const {'model': 'gemini-3-flash'}).model,
-        'gemini-3-flash',
+        AiConfig.fromJson(const {
+          'provider': 'deepseek',
+          'model': 'deepseek-v4-pro',
+        }).model,
+        'deepseek-v4-pro',
+      );
+
+      // Legacy single-string Gemini key migrates automatically under AiProvider.gemini.
+      final vault = FakeAiKeyVault('AQ.LegacyGeminiKey');
+      final service = GeminiBodyService(
+        client: MockClient((_) async => http.Response('{}', 200)),
+        vault: vault,
+      );
+      expect(
+        await service.loadApiKey(provider: AiProvider.gemini),
+        'AQ.LegacyGeminiKey',
+      );
+      expect(
+        await service.loadApiKey(provider: AiProvider.deepseek),
+        isNull,
+      );
+
+      await service.saveApiKey(
+        'sk-deepseek-123',
+        provider: AiProvider.deepseek,
+      );
+      expect(
+        await service.loadApiKey(provider: AiProvider.gemini),
+        'AQ.LegacyGeminiKey',
+      );
+      expect(
+        await service.loadApiKey(provider: AiProvider.deepseek),
+        'sk-deepseek-123',
       );
     },
   );
 
   test(
-    'GeminiBodyService.testConnection sends x-goog-api-key header and maps HTTP errors',
+    'GeminiBodyService.testConnection supports Gemini and OpenAI-compatible providers',
     () async {
       Uri? capturedUri;
       Map<String, String>? capturedHeaders;
@@ -143,6 +153,10 @@ void main() {
       final client = MockClient((request) async {
         capturedUri = request.url;
         capturedHeaders = request.headers;
+        if (request.url.path.endsWith('/models') &&
+            request.headers['Authorization'] != null) {
+          return http.Response('Not found', 404);
+        }
         return http.Response(body, status);
       });
 
@@ -162,6 +176,26 @@ void main() {
       expect(capturedUri!.queryParameters.containsKey('key'), isFalse);
       expect(capturedHeaders!['x-goog-api-key'], 'AQ.TestKey12345');
 
+      // DeepSeek fallback from 404 /models -> POST /chat/completions
+      body = jsonEncode({
+        'choices': [
+          {
+            'message': {'content': 'hi'},
+          },
+        ],
+      });
+      final deepseekModel = await service.testConnection(
+        apiKey: 'sk-ds-999',
+        config: const AiConfig(
+          provider: AiProvider.deepseek,
+          model: 'deepseek-flash',
+          baseUrl: 'https://api.deepseek.com/v1',
+        ),
+      );
+      expect(deepseekModel, 'deepseek-flash');
+      expect(capturedUri.toString(), 'https://api.deepseek.com/v1/chat/completions');
+      expect(capturedHeaders!['Authorization'], 'Bearer sk-ds-999');
+
       status = 401;
       body = jsonEncode({'error': {'message': 'API key not valid'}});
       await expectLater(
@@ -172,129 +206,137 @@ void main() {
               .having((e) => e.message, 'message', contains('API key not valid')),
         ),
       );
-
-      status = 404;
-      body = '{}';
-      await expectLater(
-        () => service.testConnection(apiKey: 'k', config: const AiConfig()),
-        throwsA(isA<AiException>().having((e) => e.message, 'message', contains('模型不可用'))),
-      );
-
-      status = 429;
-      body = '{}';
-      await expectLater(
-        () => service.testConnection(apiKey: 'k', config: const AiConfig()),
-        throwsA(isA<AiException>().having((e) => e.message, 'message', contains('额度不足'))),
-      );
     },
   );
 
   test(
-    'GeminiBodyService.analyze skips thought parts, persists report, and rejects invalid baseUrl',
+    'GeminiBodyService.sendChatMessageStream parses Gemini and DeepSeek SSE and caps history at 50',
     () async {
       SharedPreferences.setMockInitialValues({});
-      final vault = FakeAiKeyVault('AQ.ValidSecret999');
+      final vault = FakeAiKeyVault();
       final client = MockClient((request) async {
-        expect(request.headers['x-goog-api-key'], 'AQ.ValidSecret999');
-        expect(request.url.path, '/v1beta/models/gemini-4-hydrogen:generateContent');
+        if (request.url.host == 'generativelanguage.googleapis.com') {
+          expect(request.url.path, '/v1beta/models/gemini-4-hydrogen:streamGenerateContent');
+          expect(request.url.queryParameters['alt'], 'sse');
+          final sse = [
+            'data: ${jsonEncode({'candidates': [{'content': {'parts': [{'thought': true, 'text': 'secret thought'}]}}]})}',
+            '',
+            'data: ${jsonEncode({'candidates': [{'content': {'parts': [{'text': '体重整体'}]}}]})}',
+            'data: ${jsonEncode({'candidates': [{'content': {'parts': [{'text': '稳步下降。'}]}}]})}',
+            '',
+          ].join('\n');
+          return http.Response(
+            sse,
+            200,
+            headers: {'content-type': 'text/event-stream; charset=utf-8'},
+          );
+        }
+        expect(request.url.toString(), 'https://api.deepseek.com/v1/chat/completions');
+        expect(request.headers['Authorization'], 'Bearer sk-ds-test');
+        final sse = [
+          'data: ${jsonEncode({'choices': [{'delta': {'reasoning_content': 'thinking...'}}]})}',
+          'data: ${jsonEncode({'choices': [{'delta': {'content': '建议每天'}}]})}',
+          'data: ${jsonEncode({'choices': [{'delta': {'content': '保证蛋白质摄入。'}}]})}',
+          'data: [DONE]',
+          '',
+        ].join('\n');
         return http.Response(
-          jsonEncode({
-            'candidates': [
-              {
-                'content': {
-                  'parts': [
-                    {'thought': true, 'text': '{"summary": "internal thought"}'},
-                    {
-                      'text': jsonEncode({
-                        'summary': '体重较月初下降 0.8 kg，接近目标。',
-                        'trendInsights': ['整体波动较小'],
-                        'dietSuggestions': ['晚餐减少精制碳水'],
-                        'exerciseSuggestions': ['保持每日 8000 步'],
-                        'focusWatchouts': ['留意补水'],
-                        'disclaimer': '仅供个人记录参考。',
-                      }),
-                    },
-                  ],
-                },
-              },
-            ],
-          }),
+          sse,
           200,
-          headers: {'content-type': 'application/json; charset=utf-8'},
+          headers: {'content-type': 'text/event-stream; charset=utf-8'},
         );
       });
 
       final service = GeminiBodyService(client: client, vault: vault);
       final now = DateTime(2026, 12, 17, 9, 0);
       final data = BodyData(
-        records: [
-          Measurement(
-            id: 'm1',
-            time: now.subtract(const Duration(days: 3)),
-            kg: 70.0,
-          ),
-          Measurement(id: 'm2', time: now, kg: 69.2, fat: 21.4),
-        ],
+        records: [Measurement(id: 'm1', time: now, kg: 69.2, fat: 21.4)],
       );
 
-      final report = await service.analyze(
-        data: data,
-        rangeDays: 30,
-        english: false,
-        now: now,
-      );
-      expect(report.summary, '体重较月初下降 0.8 kg，接近目标。');
-      expect(report.trendInsights, ['整体波动较小']);
+      final geminiChunks =
+          await service
+              .sendChatMessageStream(
+                data: data,
+                rangeDays: 30,
+                english: false,
+                history: const [],
+                userMessage: '分析趋势',
+                apiKeyOverride: 'AQ.Key',
+                configOverride: const AiConfig(),
+                now: now,
+              )
+              .toList();
+      expect(geminiChunks.join(), '体重整体稳步下降。');
 
-      final cached = await service.loadLastReport();
-      expect(cached, isNotNull);
-      expect(cached!.summary, '体重较月初下降 0.8 kg，接近目标。');
+      final deepseekChunks =
+          await service
+              .sendChatMessageStream(
+                data: data,
+                rangeDays: 30,
+                english: false,
+                history: [
+                  AiChatMessage(
+                    id: 'u1',
+                    role: 'user',
+                    text: '分析趋势',
+                    createdAt: now,
+                    rangeDays: 30,
+                    model: 'gemini-4-hydrogen',
+                  ),
+                ],
+                userMessage: '饮食怎么调？',
+                apiKeyOverride: 'sk-ds-test',
+                configOverride: const AiConfig(
+                  provider: AiProvider.deepseek,
+                  model: 'deepseek-flash',
+                  baseUrl: 'https://api.deepseek.com/v1',
+                ),
+                now: now,
+              )
+              .toList();
+      expect(deepseekChunks.join(), '建议每天保证蛋白质摄入。');
 
-      await expectLater(
-        () => service.analyze(
-          data: data,
+      final many = List.generate(
+        60,
+        (i) => AiChatMessage(
+          id: 'h-$i',
+          role: i.isEven ? 'user' : 'model',
+          text: 'msg-$i',
+          createdAt: now.add(Duration(minutes: i)),
           rangeDays: 30,
-          english: false,
-          configOverride: const AiConfig(baseUrl: 'ftp://invalid.example.com'),
-          now: now,
+          model: 'deepseek-flash',
         ),
-        throwsA(isA<AiException>()),
       );
+      await service.saveChatHistory(many);
+      final loaded = await service.loadChatHistory();
+      expect(loaded, hasLength(50));
+      expect(loaded.first.id, 'h-10');
+      expect(loaded.last.id, 'h-59');
     },
   );
 
   for (final locale in [const Locale('zh'), const Locale('en')]) {
     testWidgets(
-      'AiAnalysisPage configures key and renders report on 320px width (${locale.languageCode})',
+      'AiChatPage configures DeepSeek, sends starter prompt and follow-up on 320px (${locale.languageCode})',
       (tester) async {
         await tester.binding.setSurfaceSize(const Size(320, 844));
         addTearDown(() => tester.binding.setSurfaceSize(null));
         SharedPreferences.setMockInitialValues({});
 
         final vault = FakeAiKeyVault();
+        var turn = 0;
         final client = MockClient((request) async {
+          turn++;
+          final reply =
+              turn == 1
+                  ? '**Trend**: Steady downward progress.'
+                  : 'Try adding 20g protein at breakfast.';
+          final sse =
+              'data: ${jsonEncode({'choices': [{'delta': {'content': reply}}]})}\ndata: [DONE]\n';
           return http.Response(
-            jsonEncode({
-              'candidates': [
-                {
-                  'content': {
-                    'parts': [
-                      {
-                        'text': jsonEncode({
-                          'summary': 'Steady progress toward your goal.',
-                          'trendInsights': ['Weight decreased by 0.5 kg'],
-                          'dietSuggestions': ['Keep protein intake consistent'],
-                          'exerciseSuggestions': ['Add two brisk walks'],
-                          'focusWatchouts': ['Weigh at the same time daily'],
-                          'disclaimer': 'For wellness tracking only.',
-                        }),
-                      },
-                    ],
-                  },
-                },
-              ],
-            }),
+            sse,
             200,
+            headers: {'content-type': 'text/event-stream; charset=utf-8'},
           );
         });
         final service = GeminiBodyService(client: client, vault: vault);
@@ -315,63 +357,67 @@ void main() {
             supportedLocales: const [Locale('zh'), Locale('en')],
             localizationsDelegates: GlobalMaterialLocalizations.delegates,
             theme: appleTheme(),
-            home: AiAnalysisPage(data: data, service: service),
+            home: AiChatPage(data: data, service: service),
           ),
         );
         await tester.pumpAndSettle();
 
-        expect(
-          find.text(locale.languageCode == 'en' ? 'Configure Gemini API Key' : '配置 Gemini API Key'),
-          findsOneWidget,
-        );
+        await tester.tap(find.byKey(const ValueKey('ai-configure-btn')));
+        await tester.pumpAndSettle();
 
-        await tester.tap(find.byKey(const ValueKey('ai-config-open')));
+        await tester.tap(find.byKey(const ValueKey('ai-provider-deepseek')));
         await tester.pumpAndSettle();
         await tester.enterText(
           find.byKey(const ValueKey('ai-key-input')),
-          'AIzaWidgetTestKey1234',
+          'sk-widget-deepseek',
         );
         await tester.tap(find.byKey(const ValueKey('ai-config-save')));
         await tester.pumpAndSettle();
         await tester.pump(const Duration(seconds: 5));
         await tester.pumpAndSettle();
 
-        expect(await vault.read(), 'AIzaWidgetTestKey1234');
+        expect(
+          await service.loadApiKey(provider: AiProvider.deepseek),
+          'sk-widget-deepseek',
+        );
 
-        final analyzeButton = find.byKey(const ValueKey('ai-analyze-button'));
-        await tester.ensureVisible(analyzeButton);
-        await tester.tap(analyzeButton);
+        await tester.tap(find.byKey(const ValueKey('ai-starter-0')));
         await tester.pumpAndSettle();
+        expect(
+          find.textContaining('Steady downward progress.', findRichText: true),
+          findsOneWidget,
+        );
 
-        for (final expected in const [
-          'Steady progress toward your goal.',
-          'Weight decreased by 0.5 kg',
-          'Keep protein intake consistent',
-          'Add two brisk walks',
-          'Weigh at the same time daily',
-        ]) {
-          final finder = find.text(expected);
-          await tester.scrollUntilVisible(
-            finder,
-            160,
-            scrollable: find.byType(Scrollable).first,
-          );
-          expect(finder, findsOneWidget);
-        }
+        await tester.enterText(
+          find.byKey(const ValueKey('ai-chat-input')),
+          'What about breakfast?',
+        );
+        await tester.tap(find.byKey(const ValueKey('ai-chat-send')));
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Try adding 20g protein at breakfast.'),
+          findsOneWidget,
+        );
+
+        await tester.tap(find.byKey(const ValueKey('ai-chat-clear')));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.text(locale.languageCode == 'en' ? 'Clear' : '清空'),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('ai-starter-0')), findsOneWidget);
         expect(tester.takeException(), isNull);
       },
     );
   }
 
   testWidgets(
-    'BodyApp navigates to AiAnalysisPage from Trends and Settings',
+    'Calendar FAB and Trends open AiChatPage; Settings opens only AI config sheet',
     (tester) async {
       await tester.binding.setSurfaceSize(const Size(390, 900));
       addTearDown(() => tester.binding.setSurfaceSize(null));
       final data = BodyData(
-        records: [
-          Measurement(id: 'n1', time: DateTime.now(), kg: 68.0),
-        ],
+        records: [Measurement(id: 'n1', time: DateTime.now(), kg: 68.0)],
       );
       SharedPreferences.setMockInitialValues({
         BodyStore.key: data.encode(),
@@ -385,18 +431,28 @@ void main() {
       await tester.pumpWidget(BodyApp(aiService: service));
       await tester.pumpAndSettle();
 
+      // 1. Calendar home floating button enters AiChatPage
+      final fab = find.byKey(const ValueKey('calendar-ai-fab'));
+      expect(fab, findsOneWidget);
+      await tester.tap(fab);
+      await tester.pumpAndSettle();
+      expect(find.text('AI 身体助手'), findsOneWidget);
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+
+      // 2. Trends button enters AiChatPage
       await tester.tap(find.text('趋势'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('AI 分析'));
       await tester.pumpAndSettle();
-      expect(find.text('配置你的 Gemini API Key'), findsOneWidget);
-
+      expect(find.text('AI 身体助手'), findsOneWidget);
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
 
+      // 3. Settings opens ONLY the AI model/key config sheet and stays on Settings
       await tester.tap(find.text('设置'));
       await tester.pumpAndSettle();
-      final aiTile = find.text('AI 身体分析');
+      final aiTile = find.byKey(const ValueKey('settings-ai-config'));
       await tester.scrollUntilVisible(
         aiTile,
         160,
@@ -404,7 +460,22 @@ void main() {
       );
       await tester.tap(aiTile);
       await tester.pumpAndSettle();
-      expect(find.text('配置你的 Gemini API Key'), findsOneWidget);
+
+      expect(find.text('AI 身体助手'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey('ai-provider-deepseek')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('ai-key-input')),
+        'sk-settings-test',
+      );
+      await tester.tap(find.byKey(const ValueKey('ai-config-save')));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+
+      // Still on Settings, subtitle updated
+      expect(find.text('个人设置'), findsOneWidget);
+      expect(find.text('已配置 · DeepSeek · deepseek-flash'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );

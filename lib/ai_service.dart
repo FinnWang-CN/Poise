@@ -14,11 +14,92 @@ const presetGeminiModels = [
   'gemini-4-carbon',
   'gemini-4-neon',
 ];
-const _deprecatedPresetModels = {
+const _deprecatedGeminiModels = {
   'gemini-2.5-flash',
   'gemini-2.5-pro',
   'gemini-2.5-flash-lite',
 };
+const _deprecatedDeepSeekModels = {
+  'deepseek-chat',
+  'deepseek-reasoner',
+};
+
+enum AiProtocol { gemini, openAiCompatible }
+
+enum AiProvider { gemini, openai, deepseek, qwen, customOpenAi }
+
+class AiProviderMeta {
+  final AiProvider provider;
+  final String label;
+  final AiProtocol protocol;
+  final String defaultBaseUrl;
+  final String defaultModel;
+  final List<String> presetModels;
+  final String keyHint;
+
+  const AiProviderMeta({
+    required this.provider,
+    required this.label,
+    required this.protocol,
+    required this.defaultBaseUrl,
+    required this.defaultModel,
+    required this.presetModels,
+    required this.keyHint,
+  });
+}
+
+const aiProviders = <AiProviderMeta>[
+  AiProviderMeta(
+    provider: AiProvider.gemini,
+    label: 'Gemini',
+    protocol: AiProtocol.gemini,
+    defaultBaseUrl: defaultGeminiBaseUrl,
+    defaultModel: defaultGeminiModel,
+    presetModels: presetGeminiModels,
+    keyHint: 'AQ... / AIza...',
+  ),
+  AiProviderMeta(
+    provider: AiProvider.openai,
+    label: 'OpenAI (GPT)',
+    protocol: AiProtocol.openAiCompatible,
+    defaultBaseUrl: 'https://api.openai.com/v1',
+    defaultModel: 'gpt-5.4',
+    presetModels: ['gpt-5.4', 'gpt-5.2', 'gpt-6.1-sol', 'gpt-6.3-astra'],
+    keyHint: 'sk-...',
+  ),
+  AiProviderMeta(
+    provider: AiProvider.deepseek,
+    label: 'DeepSeek',
+    protocol: AiProtocol.openAiCompatible,
+    defaultBaseUrl: 'https://api.deepseek.com/v1',
+    defaultModel: 'deepseek-flash',
+    presetModels: ['deepseek-flash', 'deepseek-v4-pro'],
+    keyHint: 'sk-...',
+  ),
+  AiProviderMeta(
+    provider: AiProvider.qwen,
+    label: '通义千问',
+    protocol: AiProtocol.openAiCompatible,
+    defaultBaseUrl: 'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    defaultModel: 'qwen-plus',
+    presetModels: ['qwen-plus', 'qwen-max', 'qwen-flash'],
+    keyHint: 'sk-...',
+  ),
+  AiProviderMeta(
+    provider: AiProvider.customOpenAi,
+    label: '自定义 (OpenAI 兼容)',
+    protocol: AiProtocol.openAiCompatible,
+    defaultBaseUrl: '',
+    defaultModel: '',
+    presetModels: [],
+    keyHint: 'sk-...',
+  ),
+];
+
+AiProviderMeta aiProviderMeta(AiProvider provider) => aiProviders.firstWhere(
+  (m) => m.provider == provider,
+  orElse: () => aiProviders.first,
+);
 
 class AiException implements Exception {
   final String message;
@@ -70,9 +151,14 @@ class SecureAiKeyVault implements AiKeyVault {
   }
 }
 
-String normalizeGeminiBaseUrl(String raw) {
+String normalizeAiBaseUrl(String raw, {required AiProvider provider}) {
   var text = raw.trim();
-  if (text.isEmpty) return defaultGeminiBaseUrl;
+  if (text.isEmpty) {
+    text = aiProviderMeta(provider).defaultBaseUrl;
+  }
+  if (text.isEmpty) {
+    throw const AiException('请填写自定义接口地址（以 https:// 开头）。');
+  }
   while (text.endsWith('/')) {
     text = text.substring(0, text.length - 1);
   }
@@ -92,16 +178,25 @@ String normalizeGeminiBaseUrl(String raw) {
   return text;
 }
 
-String normalizeGeminiModel(String raw) {
+String normalizeGeminiBaseUrl(String raw) =>
+    normalizeAiBaseUrl(raw, provider: AiProvider.gemini);
+
+String normalizeAiModel(String raw) {
   var text = raw.trim();
   if (text.startsWith('models/')) {
     text = text.substring('models/'.length);
   }
-  if (!RegExp(r'^[a-zA-Z0-9._-]{1,100}$').hasMatch(text)) {
+  if (text.isEmpty ||
+      text.contains('..') ||
+      text.startsWith('/') ||
+      text.endsWith('/') ||
+      !RegExp(r'^[a-zA-Z0-9._:/-]{1,120}$').hasMatch(text)) {
     throw const AiException('模型名称格式无效。');
   }
   return text;
 }
+
+String normalizeGeminiModel(String raw) => normalizeAiModel(raw);
 
 String maskApiKey(String key) {
   final trimmed = key.trim();
@@ -110,56 +205,145 @@ String maskApiKey(String key) {
 }
 
 class AiConfig {
+  final AiProvider provider;
   final String model;
   final String baseUrl;
   final String profileNote;
 
   const AiConfig({
+    this.provider = AiProvider.gemini,
     this.model = defaultGeminiModel,
     this.baseUrl = defaultGeminiBaseUrl,
     this.profileNote = '',
   });
 
-  AiConfig copyWith({String? model, String? baseUrl, String? profileNote}) =>
-      AiConfig(
-        model: model ?? this.model,
-        baseUrl: baseUrl ?? this.baseUrl,
-        profileNote: profileNote ?? this.profileNote,
-      );
+  AiProviderMeta get meta => aiProviderMeta(provider);
+
+  String get effectiveBaseUrl =>
+      baseUrl.trim().isNotEmpty ? baseUrl.trim() : meta.defaultBaseUrl;
+
+  AiConfig copyWith({
+    AiProvider? provider,
+    String? model,
+    String? baseUrl,
+    String? profileNote,
+  }) => AiConfig(
+    provider: provider ?? this.provider,
+    model: model ?? this.model,
+    baseUrl: baseUrl ?? this.baseUrl,
+    profileNote: profileNote ?? this.profileNote,
+  );
 
   Map<String, dynamic> toJson() => {
+    'provider': provider.name,
     'model': model,
     'baseUrl': baseUrl,
     'profileNote': profileNote,
   };
 
   factory AiConfig.fromJson(Map<String, dynamic> j) {
-    var model = defaultGeminiModel;
+    final providerName = j['provider'];
+    final provider =
+        providerName is String
+            ? AiProvider.values.firstWhere(
+              (p) => p.name == providerName,
+              orElse: () => AiProvider.gemini,
+            )
+            : AiProvider.gemini;
+    final meta = aiProviderMeta(provider);
+
+    var model = meta.defaultModel;
     final rawModel = j['model'];
     if (rawModel is String) {
       try {
-        final normalized = normalizeGeminiModel(rawModel);
+        final normalized = normalizeAiModel(rawModel);
         model =
-            _deprecatedPresetModels.contains(normalized)
-                ? defaultGeminiModel
+            (provider == AiProvider.gemini &&
+                        _deprecatedGeminiModels.contains(normalized)) ||
+                    (provider == AiProvider.deepseek &&
+                        _deprecatedDeepSeekModels.contains(normalized))
+                ? meta.defaultModel
                 : normalized;
       } catch (_) {}
     }
-    var baseUrl = defaultGeminiBaseUrl;
+
+    var baseUrl = meta.defaultBaseUrl;
     final rawBaseUrl = j['baseUrl'];
     if (rawBaseUrl is String) {
       try {
-        baseUrl = normalizeGeminiBaseUrl(rawBaseUrl);
+        baseUrl = normalizeAiBaseUrl(rawBaseUrl, provider: provider);
       } catch (_) {}
     }
+
     final rawNote = j['profileNote'];
     final note = rawNote is String ? rawNote.trim() : '';
     return AiConfig(
+      provider: provider,
       model: model,
       baseUrl: baseUrl,
       profileNote: note.length > 300 ? note.substring(0, 300) : note,
     );
   }
+}
+
+class AiChatMessage {
+  final String id;
+  final String role; // 'user' | 'model'
+  final String text;
+  final DateTime createdAt;
+  final int rangeDays;
+  final String model;
+  final String providerName;
+  final bool isError;
+
+  const AiChatMessage({
+    required this.id,
+    required this.role,
+    required this.text,
+    required this.createdAt,
+    required this.rangeDays,
+    required this.model,
+    this.providerName = '',
+    this.isError = false,
+  });
+
+  AiChatMessage copyWith({
+    String? text,
+    String? model,
+    String? providerName,
+    bool? isError,
+  }) => AiChatMessage(
+    id: id,
+    role: role,
+    text: text ?? this.text,
+    createdAt: createdAt,
+    rangeDays: rangeDays,
+    model: model ?? this.model,
+    providerName: providerName ?? this.providerName,
+    isError: isError ?? this.isError,
+  );
+
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'role': role,
+    'text': text,
+    'createdAt': createdAt.toIso8601String(),
+    'rangeDays': rangeDays,
+    'model': model,
+    if (providerName.isNotEmpty) 'providerName': providerName,
+    if (isError) 'isError': true,
+  };
+
+  factory AiChatMessage.fromJson(Map<String, dynamic> j) => AiChatMessage(
+    id: j['id'] as String? ?? '${DateTime.now().microsecondsSinceEpoch}',
+    role: j['role'] == 'user' ? 'user' : 'model',
+    text: j['text'] as String? ?? '',
+    createdAt: DateTime.parse(j['createdAt'] as String).toLocal(),
+    rangeDays: (j['rangeDays'] as num?)?.toInt() ?? 30,
+    model: j['model'] as String? ?? defaultGeminiModel,
+    providerName: j['providerName'] as String? ?? '',
+    isError: j['isError'] as bool? ?? false,
+  );
 }
 
 class AiBodyReport {
@@ -243,9 +427,7 @@ class AiBodyReport {
           );
         }
       }
-    } catch (_) {
-      // Fall back to plain text summary below.
-    }
+    } catch (_) {}
     return AiBodyReport(
       generatedAt: now,
       rangeDays: rangeDays,
@@ -316,6 +498,8 @@ String _stripCodeFence(String text) {
 class AiConfigStore {
   static const configKey = 'poise.ai.config.v1';
   static const reportKey = 'poise.ai.last_report.v1';
+  static const chatHistoryKey = 'poise.ai.chat_history.v1';
+  static const maxChatHistory = 50;
 
   Future<AiConfig> loadConfig() async {
     final prefs = await SharedPreferences.getInstance();
@@ -358,6 +542,46 @@ class AiConfigStore {
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(reportKey);
   }
+
+  Future<List<AiChatMessage>> loadChatHistory() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(chatHistoryKey);
+    if (raw == null || raw.isEmpty) return const [];
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is List) {
+        final items = <AiChatMessage>[];
+        for (final entry in decoded) {
+          if (entry is Map<String, dynamic>) {
+            try {
+              items.add(AiChatMessage.fromJson(entry));
+            } catch (_) {}
+          }
+        }
+        return items.length > maxChatHistory
+            ? items.sublist(items.length - maxChatHistory)
+            : items;
+      }
+    } catch (_) {}
+    return const [];
+  }
+
+  Future<void> saveChatHistory(List<AiChatMessage> messages) async {
+    final prefs = await SharedPreferences.getInstance();
+    final trimmed =
+        messages.length > maxChatHistory
+            ? messages.sublist(messages.length - maxChatHistory)
+            : messages;
+    await prefs.setString(
+      chatHistoryKey,
+      jsonEncode(trimmed.map((m) => m.toJson()).toList()),
+    );
+  }
+
+  Future<void> clearChatHistory() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(chatHistoryKey);
+  }
 }
 
 class AiPromptPayload {
@@ -376,14 +600,17 @@ class AiPromptPayload {
   });
 }
 
-AiPromptPayload buildBodyAnalysisPrompt({
+({
+  String summaryText,
+  int dayCount,
+  int extraMetricCount,
+  bool hasBodyFat,
+}) _buildBodySummary({
   required BodyData data,
   required int rangeDays,
-  required bool english,
-  String profileNote = '',
-  DateTime? now,
+  required String profileNote,
+  required DateTime anchor,
 }) {
-  final anchor = dayOf(now ?? DateTime.now());
   final start = DateTime(
     anchor.year,
     anchor.month,
@@ -434,7 +661,9 @@ AiPromptPayload buildBodyAnalysisPrompt({
   }
 
   final stats = StringBuffer();
-  stats.writeln('Analysis window: ${dateLabel(start)} to ${dateLabel(anchor)} ($rangeDays days)');
+  stats.writeln(
+    'Analysis window: ${dateLabel(start)} to ${dateLabel(anchor)} ($rangeDays days)',
+  );
   stats.writeln('Display unit: $unitLabel');
   stats.writeln('Height: ${data.height.toStringAsFixed(0)} cm');
   stats.writeln(
@@ -463,7 +692,9 @@ AiPromptPayload buildBodyAnalysisPrompt({
     final unit = data.jin ? 'jin' : 'kg';
     final spanDays = math.max(
       1,
-      dayOf(weightTrend.last.time).difference(dayOf(weightTrend.first.time)).inDays,
+      dayOf(weightTrend.last.time)
+          .difference(dayOf(weightTrend.first.time))
+          .inDays,
     );
     final weeklyRate = delta / spanDays * 7;
 
@@ -478,6 +709,8 @@ AiPromptPayload buildBodyAnalysisPrompt({
       'avg ${avgVal.toStringAsFixed(2)} $unit, '
       'gap to goal ${gapToGoal > 0 ? '+' : ''}${gapToGoal.toStringAsFixed(2)} $unit.',
     );
+  } else {
+    stats.writeln('Weight summary: no entries recorded in this window.');
   }
 
   if (fatTrend.isNotEmpty) {
@@ -516,6 +749,29 @@ AiPromptPayload buildBodyAnalysisPrompt({
     }
   }
 
+  return (
+    summaryText: stats.toString().trim(),
+    dayCount: dailyRecords.length,
+    extraMetricCount: extraLines.length,
+    hasBodyFat: fatTrend.isNotEmpty,
+  );
+}
+
+AiPromptPayload buildBodyAnalysisPrompt({
+  required BodyData data,
+  required int rangeDays,
+  required bool english,
+  String profileNote = '',
+  DateTime? now,
+}) {
+  final anchor = dayOf(now ?? DateTime.now());
+  final summary = _buildBodySummary(
+    data: data,
+    rangeDays: rangeDays,
+    profileNote: profileNote,
+    anchor: anchor,
+  );
+
   final langName = english ? 'English' : 'Simplified Chinese';
   final systemInstruction = '''
 You are a calm, objective, evidence-informed personal wellness and body-composition analyst inside the Poise body journal app.
@@ -534,10 +790,44 @@ Use the user's display unit (${data.jin ? '斤' : 'kg'}) when referencing weight
 
   return AiPromptPayload(
     systemInstruction: systemInstruction.trim(),
-    userPrompt: stats.toString().trim(),
-    dayCount: dailyRecords.length,
-    extraMetricCount: extraLines.length,
-    hasBodyFat: fatTrend.isNotEmpty,
+    userPrompt: summary.summaryText,
+    dayCount: summary.dayCount,
+    extraMetricCount: summary.extraMetricCount,
+    hasBodyFat: summary.hasBodyFat,
+  );
+}
+
+AiPromptPayload buildBodyChatContext({
+  required BodyData data,
+  required int rangeDays,
+  required bool english,
+  String profileNote = '',
+  DateTime? now,
+}) {
+  final anchor = dayOf(now ?? DateTime.now());
+  final summary = _buildBodySummary(
+    data: data,
+    rangeDays: rangeDays,
+    profileNote: profileNote,
+    anchor: anchor,
+  );
+  final langName = english ? 'English' : 'Simplified Chinese';
+  final unit = data.jin ? '斤' : 'kg';
+  final systemInstruction = '''
+You are the personal body-composition and wellness assistant inside the Poise (轻衡) body journal app.
+Engage in helpful, calm, objective multi-turn conversation grounded strictly in the user's provided body measurements, trends, and optional context.
+- Respond in $langName.
+- Reference weights in the user's display unit ($unit) and cite real numbers/dates from the provided snapshot when relevant.
+- Never invent missing measurements or medical history, and never diagnose medical conditions.
+- Format responses cleanly using concise Markdown (short ### headings, **bold** key numbers, and `- ` bullet lists; avoid raw JSON or giant tables).
+- End or integrate naturally without repeating lengthy disclaimers on every turn, while remaining conservative for health safety.''';
+
+  return AiPromptPayload(
+    systemInstruction: systemInstruction.trim(),
+    userPrompt: summary.summaryText,
+    dayCount: summary.dayCount,
+    extraMetricCount: summary.extraMetricCount,
+    hasBodyFat: summary.hasBodyFat,
   );
 }
 
@@ -579,22 +869,69 @@ class GeminiBodyService {
     if (_ownsClient) _client.close();
   }
 
-  Future<String?> loadApiKey() async {
-    final key = await vault.read();
-    final trimmed = key?.trim();
-    return (trimmed == null || trimmed.isEmpty) ? null : trimmed;
+  Future<Map<AiProvider, String>> loadAllApiKeys() async {
+    final raw = (await vault.read())?.trim();
+    if (raw == null || raw.isEmpty) return {};
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is Map<String, dynamic> && decoded['keys'] is Map) {
+        final rawKeys = decoded['keys'] as Map;
+        final result = <AiProvider, String>{};
+        for (final entry in rawKeys.entries) {
+          final provider = AiProvider.values.where(
+            (p) => p.name == entry.key.toString(),
+          );
+          if (provider.isEmpty) continue;
+          final val = entry.value?.toString().trim() ?? '';
+          if (val.isNotEmpty) {
+            result[provider.first] = val;
+          }
+        }
+        return result;
+      }
+    } catch (_) {}
+    // Backward compatibility: legacy single-key Gemini string.
+    return {AiProvider.gemini: raw};
   }
 
-  Future<void> saveApiKey(String apiKey) async {
-    final trimmed = apiKey.trim();
-    if (trimmed.isEmpty) {
+  Future<void> _writeAllApiKeys(Map<AiProvider, String> keys) async {
+    final cleaned = <String, String>{};
+    for (final entry in keys.entries) {
+      final v = entry.value.trim();
+      if (v.isNotEmpty) cleaned[entry.key.name] = v;
+    }
+    if (cleaned.isEmpty) {
       await vault.delete();
       return;
     }
-    await vault.write(trimmed);
+    await vault.write(jsonEncode({'v': 2, 'keys': cleaned}));
   }
 
-  Future<void> clearApiKey() => vault.delete();
+  Future<String?> loadApiKey({AiProvider provider = AiProvider.gemini}) async {
+    final all = await loadAllApiKeys();
+    final value = all[provider]?.trim();
+    return (value == null || value.isEmpty) ? null : value;
+  }
+
+  Future<void> saveApiKey(
+    String apiKey, {
+    AiProvider provider = AiProvider.gemini,
+  }) async {
+    final all = await loadAllApiKeys();
+    final trimmed = apiKey.trim();
+    if (trimmed.isEmpty) {
+      all.remove(provider);
+    } else {
+      all[provider] = trimmed;
+    }
+    await _writeAllApiKeys(all);
+  }
+
+  Future<void> clearApiKey({AiProvider provider = AiProvider.gemini}) async {
+    final all = await loadAllApiKeys();
+    all.remove(provider);
+    await _writeAllApiKeys(all);
+  }
 
   Future<AiConfig> loadConfig() => configStore.loadConfig();
 
@@ -604,50 +941,318 @@ class GeminiBodyService {
 
   Future<void> clearLastReport() => configStore.clearLastReport();
 
+  Future<List<AiChatMessage>> loadChatHistory() => configStore.loadChatHistory();
+
+  Future<void> saveChatHistory(List<AiChatMessage> messages) =>
+      configStore.saveChatHistory(messages);
+
+  Future<void> clearChatHistory() => configStore.clearChatHistory();
+
   Future<String> testConnection({
     required String apiKey,
     required AiConfig config,
   }) async {
     final key = apiKey.trim();
     if (key.isEmpty) {
-      throw const AiException('请先配置 Gemini API Key。');
+      throw const AiException('请先配置 AI 模型与 API Key。');
     }
-    final baseUrl = normalizeGeminiBaseUrl(config.baseUrl);
-    final model = normalizeGeminiModel(config.model);
-    final uri = Uri.parse('$baseUrl/v1beta/models/$model');
-    late final http.Response res;
+    final baseUrl = normalizeAiBaseUrl(
+      config.baseUrl,
+      provider: config.provider,
+    );
+    final model = normalizeAiModel(config.model);
+
+    if (config.meta.protocol == AiProtocol.gemini) {
+      final uri = Uri.parse('$baseUrl/v1beta/models/$model');
+      late final http.Response res;
+      try {
+        res = await _client
+            .get(uri, headers: {'x-goog-api-key': key})
+            .timeout(const Duration(seconds: 15));
+      } on AiException {
+        rethrow;
+      } on SocketException {
+        throw const AiException('连接 AI 服务失败，请检查网络或配置自定义接口地址。');
+      } on TimeoutException {
+        throw const AiException('连接 AI 服务超时，请检查网络后重试。');
+      } on http.ClientException {
+        throw const AiException('连接 AI 服务失败，请检查网络或配置自定义接口地址。');
+      }
+
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        throw _mapHttpError(
+          res.statusCode,
+          res.body,
+          providerLabel: config.meta.label,
+        );
+      }
+
+      try {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map<String, dynamic>) {
+          final displayName = decoded['displayName'] as String?;
+          final name = decoded['name'] as String?;
+          if (displayName != null && displayName.trim().isNotEmpty) {
+            return displayName.trim();
+          }
+          if (name != null && name.trim().isNotEmpty) {
+            return name.trim();
+          }
+        }
+      } catch (_) {}
+      return model;
+    }
+
+    // OpenAI-compatible: first try GET /models (free), fallback to minimal chat completion if unsupported.
+    final modelsUri = Uri.parse('$baseUrl/models');
+    late final http.Response modelsRes;
     try {
-      res = await _client
-          .get(uri, headers: {'x-goog-api-key': key})
+      modelsRes = await _client
+          .get(modelsUri, headers: {'Authorization': 'Bearer $key'})
           .timeout(const Duration(seconds: 15));
     } on AiException {
       rethrow;
     } on SocketException {
-      throw const AiException('连接 Gemini 失败，请检查网络或配置自定义接口地址。');
+      throw const AiException('连接 AI 服务失败，请检查网络或配置自定义接口地址。');
     } on TimeoutException {
-      throw const AiException('连接 Gemini 超时，请检查网络后重试。');
+      throw const AiException('连接 AI 服务超时，请检查网络后重试。');
     } on http.ClientException {
-      throw const AiException('连接 Gemini 失败，请检查网络或配置自定义接口地址。');
+      throw const AiException('连接 AI 服务失败，请检查网络或配置自定义接口地址。');
     }
 
-    if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw _mapHttpError(res.statusCode, res.body);
+    if (modelsRes.statusCode >= 200 && modelsRes.statusCode < 300) {
+      return model;
+    }
+    if (modelsRes.statusCode != 404 && modelsRes.statusCode != 405) {
+      throw _mapHttpError(
+        modelsRes.statusCode,
+        modelsRes.body,
+        providerLabel: config.meta.label,
+      );
     }
 
+    final chatUri = Uri.parse('$baseUrl/chat/completions');
+    late final http.Response chatRes;
     try {
-      final decoded = jsonDecode(res.body);
-      if (decoded is Map<String, dynamic>) {
-        final displayName = decoded['displayName'] as String?;
-        final name = decoded['name'] as String?;
-        if (displayName != null && displayName.trim().isNotEmpty) {
-          return displayName.trim();
+      chatRes = await _client
+          .post(
+            chatUri,
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer $key',
+            },
+            body: jsonEncode({
+              'model': model,
+              'messages': [
+                {'role': 'user', 'content': 'hi'},
+              ],
+              'max_tokens': 5,
+              'stream': false,
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+    } on AiException {
+      rethrow;
+    } on SocketException {
+      throw const AiException('连接 AI 服务失败，请检查网络或配置自定义接口地址。');
+    } on TimeoutException {
+      throw const AiException('连接 AI 服务超时，请检查网络后重试。');
+    } on http.ClientException {
+      throw const AiException('连接 AI 服务失败，请检查网络或配置自定义接口地址。');
+    }
+
+    if (chatRes.statusCode < 200 || chatRes.statusCode >= 300) {
+      throw _mapHttpError(
+        chatRes.statusCode,
+        chatRes.body,
+        providerLabel: config.meta.label,
+      );
+    }
+    return model;
+  }
+
+  Stream<String> sendChatMessageStream({
+    required BodyData data,
+    required int rangeDays,
+    required bool english,
+    required List<AiChatMessage> history,
+    required String userMessage,
+    String? apiKeyOverride,
+    AiConfig? configOverride,
+    DateTime? now,
+  }) async* {
+    final trimmedMessage = userMessage.trim();
+    if (trimmedMessage.isEmpty) {
+      throw const AiException('请输入想问的问题。');
+    }
+    final config = configOverride ?? await loadConfig();
+    final key =
+        (apiKeyOverride ?? await loadApiKey(provider: config.provider))
+            ?.trim() ??
+        '';
+    if (key.isEmpty) {
+      throw const AiException('请先配置 AI 模型与 API Key。');
+    }
+    final baseUrl = normalizeAiBaseUrl(
+      config.baseUrl,
+      provider: config.provider,
+    );
+    final model = normalizeAiModel(config.model);
+    final contextPayload = buildBodyChatContext(
+      data: data,
+      rangeDays: rangeDays,
+      english: english,
+      profileNote: config.profileNote,
+      now: now,
+    );
+
+    final validHistory =
+        history
+            .where((m) => !m.isError && m.text.trim().isNotEmpty)
+            .toList();
+    final recentHistory =
+        validHistory.length > 16
+            ? validHistory.sublist(validHistory.length - 16)
+            : validHistory;
+
+    final systemPromptWithData =
+        '${contextPayload.systemInstruction}\n\nUser body data snapshot:\n${contextPayload.userPrompt}';
+
+    late final Uri uri;
+    late final Map<String, String> headers;
+    late final String requestBody;
+
+    if (config.meta.protocol == AiProtocol.gemini) {
+      uri = Uri.parse(
+        '$baseUrl/v1beta/models/$model:streamGenerateContent?alt=sse',
+      );
+      headers = {
+        'Content-Type': 'application/json',
+        'Accept': 'text/event-stream',
+        'x-goog-api-key': key,
+      };
+      requestBody = jsonEncode({
+        'systemInstruction': {
+          'parts': [
+            {'text': systemPromptWithData},
+          ],
+        },
+        'contents': [
+          for (final m in recentHistory)
+            {
+              'role': m.role == 'user' ? 'user' : 'model',
+              'parts': [
+                {'text': m.text},
+              ],
+            },
+          {
+            'role': 'user',
+            'parts': [
+              {'text': trimmedMessage},
+            ],
+          },
+        ],
+        'generationConfig': {'temperature': 0.5},
+      });
+    } else {
+      uri = Uri.parse('$baseUrl/chat/completions');
+      headers = {
+        'Content-Type': 'application/json',
+        'Accept': 'text/event-stream',
+        'Authorization': 'Bearer $key',
+      };
+      requestBody = jsonEncode({
+        'model': model,
+        'stream': true,
+        'temperature': 0.5,
+        'messages': [
+          {'role': 'system', 'content': systemPromptWithData},
+          for (final m in recentHistory)
+            {
+              'role': m.role == 'user' ? 'user' : 'assistant',
+              'content': m.text,
+            },
+          {'role': 'user', 'content': trimmedMessage},
+        ],
+      });
+    }
+
+    final req = http.Request('POST', uri)
+      ..headers.addAll(headers)
+      ..body = requestBody;
+
+    late final http.StreamedResponse streamed;
+    try {
+      streamed = await _client.send(req).timeout(const Duration(seconds: 45));
+    } on AiException {
+      rethrow;
+    } on SocketException {
+      throw const AiException('连接 AI 服务失败，请检查网络或配置自定义接口地址。');
+    } on TimeoutException {
+      throw const AiException('请求 AI 服务超时，请稍后重试。');
+    } on http.ClientException {
+      throw const AiException('连接 AI 服务失败，请检查网络或配置自定义接口地址。');
+    }
+
+    if (streamed.statusCode < 200 || streamed.statusCode >= 300) {
+      final errBody = await streamed.stream.bytesToString();
+      throw _mapHttpError(
+        streamed.statusCode,
+        errBody,
+        providerLabel: config.meta.label,
+      );
+    }
+
+    var emittedAny = false;
+    final rawFallback = StringBuffer();
+    try {
+      await for (final line in streamed.stream
+          .transform(utf8.decoder)
+          .transform(const LineSplitter())) {
+        if (rawFallback.length < 200000) {
+          rawFallback.writeln(line);
         }
-        if (name != null && name.trim().isNotEmpty) {
-          return name.trim();
+        final trimmedLine = line.trim();
+        if (trimmedLine.isEmpty || trimmedLine.startsWith(':')) continue;
+        if (!trimmedLine.startsWith('data:')) continue;
+        final payload = trimmedLine.substring('data:'.length).trim();
+        if (payload.isEmpty || payload == '[DONE]') continue;
+
+        final chunk =
+            config.meta.protocol == AiProtocol.gemini
+                ? _extractGeminiText(payload)
+                : _extractOpenAiDeltaText(payload);
+        if (chunk.isNotEmpty) {
+          emittedAny = true;
+          yield chunk;
         }
       }
-    } catch (_) {}
-    return model;
+    } on TimeoutException {
+      if (!emittedAny) {
+        throw const AiException('请求 AI 服务超时，请稍后重试。');
+      }
+    } on SocketException {
+      if (!emittedAny) {
+        throw const AiException('连接 AI 服务失败，请检查网络或配置自定义接口地址。');
+      }
+    } on http.ClientException {
+      if (!emittedAny) {
+        throw const AiException('连接 AI 服务失败，请检查网络或配置自定义接口地址。');
+      }
+    }
+
+    if (!emittedAny) {
+      final raw = rawFallback.toString().trim();
+      final fallback =
+          config.meta.protocol == AiProtocol.gemini
+              ? _extractGeminiText(raw)
+              : _extractOpenAiFullText(raw);
+      if (fallback.isNotEmpty) {
+        yield fallback;
+        return;
+      }
+      throw const AiException('AI 未返回有效内容，请稍后重试。');
+    }
   }
 
   Future<AiBodyReport> analyze({
@@ -661,13 +1266,19 @@ class GeminiBodyService {
     if (data.allRecords.isEmpty) {
       throw const AiException('至少需要一条体重记录才能进行 AI 分析。');
     }
-    final key = (apiKeyOverride ?? await loadApiKey())?.trim() ?? '';
-    if (key.isEmpty) {
-      throw const AiException('请先配置 Gemini API Key。');
-    }
     final config = configOverride ?? await loadConfig();
-    final baseUrl = normalizeGeminiBaseUrl(config.baseUrl);
-    final model = normalizeGeminiModel(config.model);
+    final key =
+        (apiKeyOverride ?? await loadApiKey(provider: config.provider))
+            ?.trim() ??
+        '';
+    if (key.isEmpty) {
+      throw const AiException('请先配置 AI 模型与 API Key。');
+    }
+    final baseUrl = normalizeAiBaseUrl(
+      config.baseUrl,
+      provider: config.provider,
+    );
+    final model = normalizeAiModel(config.model);
     final payload = buildBodyAnalysisPrompt(
       data: data,
       rangeDays: rangeDays,
@@ -715,20 +1326,24 @@ class GeminiBodyService {
     } on AiException {
       rethrow;
     } on SocketException {
-      throw const AiException('连接 Gemini 失败，请检查网络或配置自定义接口地址。');
+      throw const AiException('连接 AI 服务失败，请检查网络或配置自定义接口地址。');
     } on TimeoutException {
-      throw const AiException('请求 Gemini 超时，请稍后重试。');
+      throw const AiException('请求 AI 服务超时，请稍后重试。');
     } on http.ClientException {
-      throw const AiException('连接 Gemini 失败，请检查网络或配置自定义接口地址。');
+      throw const AiException('连接 AI 服务失败，请检查网络或配置自定义接口地址。');
     }
 
     if (res.statusCode < 200 || res.statusCode >= 300) {
-      throw _mapHttpError(res.statusCode, res.body);
+      throw _mapHttpError(
+        res.statusCode,
+        res.body,
+        providerLabel: config.meta.label,
+      );
     }
 
-    final text = _extractGeminiText(res.body);
+    final text = _extractGeminiText(res.body).trim();
     if (text.isEmpty) {
-      throw const AiException('Gemini 未返回有效分析内容，请稍后重试。');
+      throw const AiException('AI 未返回有效内容，请稍后重试。');
     }
 
     final report = AiBodyReport.fromModelText(
@@ -762,13 +1377,64 @@ class GeminiBodyService {
           buffer.write(text);
         }
       }
-      return buffer.toString().trim();
+      return buffer.toString();
     } catch (_) {
       return '';
     }
   }
 
-  AiException _mapHttpError(int statusCode, String body) {
+  String _extractOpenAiDeltaText(String rawBody) {
+    try {
+      final decoded = jsonDecode(rawBody);
+      if (decoded is! Map<String, dynamic>) return '';
+      final choices = decoded['choices'];
+      if (choices is! List || choices.isEmpty) return '';
+      final first = choices.first;
+      if (first is! Map<String, dynamic>) return '';
+      final delta = first['delta'];
+      if (delta is Map<String, dynamic>) {
+        final content = delta['content'];
+        if (content is String && content.isNotEmpty) {
+          return content;
+        }
+      }
+      final message = first['message'];
+      if (message is Map<String, dynamic>) {
+        final content = message['content'];
+        if (content is String && content.isNotEmpty) {
+          return content;
+        }
+      }
+      return '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  String _extractOpenAiFullText(String rawBody) {
+    try {
+      final decoded = jsonDecode(rawBody);
+      if (decoded is! Map<String, dynamic>) return '';
+      final choices = decoded['choices'];
+      if (choices is! List || choices.isEmpty) return '';
+      final first = choices.first;
+      if (first is! Map<String, dynamic>) return '';
+      final message = first['message'];
+      if (message is Map<String, dynamic>) {
+        final content = message['content'];
+        if (content is String) return content.trim();
+      }
+      return '';
+    } catch (_) {
+      return '';
+    }
+  }
+
+  AiException _mapHttpError(
+    int statusCode,
+    String body, {
+    String providerLabel = 'AI',
+  }) {
     String? apiMessage;
     try {
       final decoded = jsonDecode(body);
@@ -776,6 +1442,13 @@ class GeminiBodyService {
         final err = decoded['error'];
         if (err is Map<String, dynamic>) {
           final msg = err['message'];
+          if (msg is String && msg.trim().isNotEmpty) {
+            apiMessage = msg.trim();
+          }
+        } else if (err is String && err.trim().isNotEmpty) {
+          apiMessage = err.trim();
+        } else {
+          final msg = decoded['message'];
           if (msg is String && msg.trim().isNotEmpty) {
             apiMessage = msg.trim();
           }
@@ -789,7 +1462,7 @@ class GeminiBodyService {
     }
 
     if (statusCode == 400 || statusCode == 401 || statusCode == 403) {
-      return AiException(withDetail('Gemini API Key 无效或无权限，请检查后重试。'));
+      return AiException(withDetail('API Key 无效或无权限，请检查后重试。'));
     }
     if (statusCode == 404) {
       return AiException(withDetail('所选模型不可用，请检查模型名称是否正确。'));
@@ -798,7 +1471,7 @@ class GeminiBodyService {
       return AiException(withDetail('请求过于频繁或 API 额度不足，请稍后重试。'));
     }
     if (statusCode >= 500) {
-      return const AiException('Gemini 服务暂时繁忙，请稍后重试。');
+      return const AiException('AI 服务暂时繁忙，请稍后重试。');
     }
     if (apiMessage != null && apiMessage.length <= 120) {
       return AiException('请求失败（HTTP $statusCode）：$apiMessage');
