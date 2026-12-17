@@ -366,7 +366,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('配置你的 Gemini API Key'), findsOneWidget);
 
-      await tester.pageBack();
+      await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
 
       await tester.tap(find.text('设置'));
