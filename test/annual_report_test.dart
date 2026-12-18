@@ -8,6 +8,7 @@ import 'package:bodylog/ai_service.dart';
 import 'package:bodylog/annual_report.dart';
 import 'package:bodylog/design.dart';
 import 'package:bodylog/model.dart';
+import 'package:bodylog/poise_charts.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -75,6 +76,18 @@ class _FakeAnnualScheduler implements AiScheduler {
       succeededCount: 1,
     );
   }
+
+  @override
+  Future<AiScheduleExecutionResult> shareTextFile(
+    String content,
+    String fileName, {
+    String mimeType = 'text/csv',
+    String? title,
+  }) async =>
+      const AiScheduleExecutionResult(
+        outcome: AiScheduleOutcome.openedSystemUi,
+        succeededCount: 1,
+      );
 }
 
 void main() {
@@ -182,6 +195,36 @@ void main() {
     expect(parsed.first.reflection, '稳步前行的一年。');
   });
 
+  test('poiseWebsiteQrImage generates ISO/IEC 18004 matrix for website URL', () {
+    final n = poiseWebsiteQrImage.moduleCount;
+    expect(n, 25);
+
+    void expectFinderAt(int top, int left) {
+      for (var r = 0; r < 7; r++) {
+        for (var c = 0; c < 7; c++) {
+          final isOuterBorder = r == 0 || r == 6 || c == 0 || c == 6;
+          final isInnerSquare = r >= 2 && r <= 4 && c >= 2 && c <= 4;
+          expect(
+            poiseWebsiteQrImage.isDark(top + r, left + c),
+            isOuterBorder || isInnerSquare,
+            reason: 'Finder mismatch at (${top + r}, ${left + c})',
+          );
+        }
+      }
+    }
+
+    expectFinderAt(0, 0);
+    expectFinderAt(0, n - 7);
+    expectFinderAt(n - 7, 0);
+
+    for (var i = 8; i <= n - 9; i++) {
+      expect(poiseWebsiteQrImage.isDark(6, i), i.isEven);
+      expect(poiseWebsiteQrImage.isDark(i, 6), i.isEven);
+    }
+
+    expect(poiseWebsiteQrImage.isDark(n - 8, 8), isTrue);
+  });
+
   for (final locale in const [Locale('zh'), Locale('en')]) {
     testWidgets(
       'AiChatPage opens annual long poster, switches to obsidianGold and exports PNG on 320px (${locale.languageCode})',
@@ -266,6 +309,10 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byType(PoiseAnnualLongPoster), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('annual-poster-website-qr')),
+          findsOneWidget,
+        );
         await tester.tap(find.byKey(const ValueKey('annual-theme-obsidianGold')));
         await tester.pumpAndSettle();
 

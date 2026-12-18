@@ -2,6 +2,7 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:qr/qr.dart';
 import 'language.dart';
 import 'model.dart';
 
@@ -1342,6 +1343,108 @@ class PoisePosterLogo extends StatelessWidget {
       ),
     ),
   );
+}
+
+const String kPoiseWebsiteUrl = 'https://poise.onepeak.cn';
+
+final QrImage poiseWebsiteQrImage = QrImage(
+  QrCode.fromData(
+    data: kPoiseWebsiteUrl,
+    errorCorrectLevel: QrErrorCorrectLevel.M,
+  ),
+);
+
+/// Crisp white-backed ISO/IEC 18004 QR code badge linking to the official Poise site.
+class PoiseWebsiteQrBadge extends StatelessWidget {
+  final double size;
+  final double quietZone;
+  final Color? borderColor;
+  final Color moduleColor;
+  final bool dark;
+
+  const PoiseWebsiteQrBadge({
+    super.key,
+    this.size = 62,
+    this.quietZone = 6,
+    this.borderColor,
+    this.moduleColor = const Color(0xFF0B1715),
+    this.dark = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final resolvedBorder =
+        borderColor ??
+        (dark
+            ? Colors.white.withValues(alpha: 0.16)
+            : const Color(0xFFDCE7E5));
+    return Container(
+      width: size,
+      height: size,
+      padding: EdgeInsets.all(quietZone),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: resolvedBorder, width: 0.8),
+        boxShadow: [
+          BoxShadow(
+            color: (dark ? Colors.black : const Color(0xFF147A70)).withValues(
+              alpha: dark ? 0.28 : 0.08,
+            ),
+            blurRadius: 8,
+            offset: const Offset(0, 2),
+          ),
+        ],
+      ),
+      child: CustomPaint(
+        painter: _PoiseQrPainter(
+          qrImage: poiseWebsiteQrImage,
+          color: moduleColor,
+        ),
+        size: Size.square(size - quietZone * 2),
+      ),
+    );
+  }
+}
+
+class _PoiseQrPainter extends CustomPainter {
+  final QrImage qrImage;
+  final Color color;
+
+  const _PoiseQrPainter({required this.qrImage, required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final n = qrImage.moduleCount;
+    if (n <= 0) return;
+    final cell = size.width / n;
+    final paint =
+        Paint()
+          ..color = color
+          ..style = PaintingStyle.fill
+          // Avoid subpixel gaps between adjacent dark modules when rasterized.
+          ..isAntiAlias = false;
+
+    for (var row = 0; row < n; row++) {
+      for (var col = 0; col < n; col++) {
+        if (qrImage.isDark(row, col)) {
+          canvas.drawRect(
+            Rect.fromLTRB(
+              col * cell,
+              row * cell,
+              (col + 1) * cell,
+              (row + 1) * cell,
+            ),
+            paint,
+          );
+        }
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _PoiseQrPainter old) =>
+      old.qrImage != qrImage || old.color != color;
 }
 
 class PoiseSharePoster extends StatelessWidget {

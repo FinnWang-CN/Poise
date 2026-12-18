@@ -1569,9 +1569,10 @@ class PoiseAnnualLongPoster extends StatelessWidget {
               Padding(
                 padding: const EdgeInsets.fromLTRB(20, 4, 20, 18),
                 child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     PoisePosterLogo(
-                      size: 30,
+                      size: 32,
                       borderColor: p.primary.withValues(alpha: .38),
                       dark: p.dark,
                     ),
@@ -1620,14 +1621,13 @@ class PoiseAnnualLongPoster extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 10),
-                    SizedBox(
-                      width: 54,
-                      height: 22,
-                      child: CustomPaint(
-                        painter: _MiniBarcodePainter(
-                          color: p.muted.withValues(alpha: .55),
-                        ),
-                      ),
+                    PoiseWebsiteQrBadge(
+                      key: const ValueKey('annual-poster-website-qr'),
+                      size: 62,
+                      quietZone: 6,
+                      dark: p.dark,
+                      borderColor:
+                          p.dark ? Colors.white.withValues(alpha: .16) : p.border,
                     ),
                   ],
                 ),
@@ -2801,37 +2801,6 @@ class _TicketStubDividerPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _TicketStubDividerPainter old) =>
       old.lineColor != lineColor || old.notchColor != notchColor;
-}
-
-class _MiniBarcodePainter extends CustomPainter {
-  final Color color;
-
-  const _MiniBarcodePainter({required this.color});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    const weights = [
-      1.6, 0.9, 2.2, 0.8, 1.3, 2.5, 1.0, 1.4, 0.8, 2.0, 1.2, 0.9, 2.3, 1.1, 1.7,
-    ];
-    final paint = Paint()..color = color;
-    var x = 0.0;
-    for (var i = 0; i < weights.length; i++) {
-      final w = weights[i];
-      if (x + w > size.width) break;
-      final h = i.isEven ? size.height : size.height * 0.82;
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTWH(x, (size.height - h) / 2, w, h),
-          const Radius.circular(0.5),
-        ),
-        paint,
-      );
-      x += w + (i % 3 == 0 ? 1.8 : 1.2);
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _MiniBarcodePainter old) => old.color != color;
 }
 
 Future<void> showAnnualReportSheet({

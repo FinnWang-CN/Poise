@@ -55,6 +55,13 @@ abstract class AiScheduler {
     String? title,
     String? text,
   });
+
+  Future<AiScheduleExecutionResult> shareTextFile(
+    String content,
+    String fileName, {
+    String mimeType = 'text/csv',
+    String? title,
+  });
 }
 
 class PlatformAiScheduler implements AiScheduler {
@@ -302,6 +309,57 @@ class PlatformAiScheduler implements AiScheduler {
           'fileName': fileName,
           if (title != null && title.isNotEmpty) 'title': title,
           if (text != null && text.isNotEmpty) 'text': text,
+        },
+      );
+      final status = raw?['status']?.toString() ?? '';
+      if (status == 'shared') {
+        return const AiScheduleExecutionResult(
+          outcome: AiScheduleOutcome.openedSystemUi,
+          succeededCount: 1,
+        );
+      }
+      return AiScheduleExecutionResult(
+        outcome: AiScheduleOutcome.failed,
+        detail: raw?['error']?.toString(),
+      );
+    } on MissingPluginException {
+      return const AiScheduleExecutionResult(
+        outcome: AiScheduleOutcome.unsupportedPlatform,
+      );
+    } on PlatformException catch (e) {
+      return AiScheduleExecutionResult(
+        outcome: AiScheduleOutcome.failed,
+        detail: e.message,
+      );
+    }
+  }
+
+  @override
+  Future<AiScheduleExecutionResult> shareTextFile(
+    String content,
+    String fileName, {
+    String mimeType = 'text/csv',
+    String? title,
+  }) async {
+    if (content.isEmpty) {
+      return const AiScheduleExecutionResult(
+        outcome: AiScheduleOutcome.failed,
+        detail: 'Empty file content',
+      );
+    }
+    if (!_isAndroid) {
+      return const AiScheduleExecutionResult(
+        outcome: AiScheduleOutcome.unsupportedPlatform,
+      );
+    }
+    try {
+      final raw = await _channel.invokeMapMethod<String, dynamic>(
+        'shareTextFile',
+        {
+          'content': content,
+          'fileName': fileName,
+          'mimeType': mimeType,
+          if (title != null && title.isNotEmpty) 'title': title,
         },
       );
       final status = raw?['status']?.toString() ?? '';

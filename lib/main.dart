@@ -5,6 +5,7 @@ import 'ai_floating_button.dart';
 import 'ai_scheduler.dart';
 import 'ai_service.dart';
 import 'annual_report.dart';
+import 'calendar_export.dart';
 import 'calendar_month_transition.dart';
 import 'comparison_page.dart';
 import 'support_author.dart';
@@ -650,6 +651,58 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     setState(() => month = DateTime(month.year, month.month + offset));
   }
 
+  void openCalendarExport(DateTime targetMonth) {
+    final scheduler = widget.aiScheduler ?? const PlatformAiScheduler();
+    showCalendarExportMenu(
+      context: context,
+      data: data,
+      month: targetMonth,
+      period: period,
+      onSavePng: (bytes, fileName) async {
+        final res = await scheduler.saveChartImage(bytes, fileName);
+        if (!mounted) return;
+        await presentChartSaveResult(
+          context: context,
+          savedToGallery: res.outcome == AiScheduleOutcome.added,
+          unsupportedPlatform:
+              res.outcome == AiScheduleOutcome.unsupportedPlatform,
+          pngBytes: bytes,
+        );
+      },
+      onSharePng: (bytes, fileName) async {
+        final res = await scheduler.shareChartImage(
+          bytes,
+          fileName,
+          title: tr(context, '分享海报'),
+        );
+        if (!mounted) return;
+        await presentChartShareResult(
+          context: context,
+          openedShareSheet: res.outcome == AiScheduleOutcome.openedSystemUi,
+          unsupportedPlatform:
+              res.outcome == AiScheduleOutcome.unsupportedPlatform,
+          pngBytes: bytes,
+        );
+      },
+      onExportCsv: (csvContent, fileName) async {
+        final res = await scheduler.shareTextFile(
+          csvContent,
+          fileName,
+          title: tr(context, '分享表格'),
+        );
+        if (!mounted) return;
+        await presentCsvExportResult(
+          context: context,
+          openedShareSheet: res.outcome == AiScheduleOutcome.openedSystemUi,
+          unsupportedPlatform:
+              res.outcome == AiScheduleOutcome.unsupportedPlatform,
+          csvContent: csvContent,
+          fileName: fileName,
+        );
+      },
+    );
+  }
+
   Widget calendarPage() {
     final records = data.onDay(selected, period).reversed.toList();
     final calendarMonth = month;
@@ -695,6 +748,15 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                         '身体日历',
                                         '每一次记录，都是对自己的关照。',
                                       ),
+                            ),
+                            IconButton(
+                              key: const ValueKey('calendar-export-btn'),
+                              tooltip: tr(context, '导出日历'),
+                              onPressed: () => openCalendarExport(calendarMonth),
+                              icon: Icon(
+                                CupertinoIcons.share,
+                                size: 20,
+                              ),
                             ),
                             IconButton(
                               tooltip: tr(context, '数据对比'),

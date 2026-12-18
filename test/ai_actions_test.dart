@@ -100,6 +100,18 @@ class _FakeAiScheduler implements AiScheduler {
       succeededCount: 1,
     );
   }
+
+  @override
+  Future<AiScheduleExecutionResult> shareTextFile(
+    String content,
+    String fileName, {
+    String mimeType = 'text/csv',
+    String? title,
+  }) async =>
+      const AiScheduleExecutionResult(
+        outcome: AiScheduleOutcome.openedSystemUi,
+        succeededCount: 1,
+      );
 }
 
 void main() {

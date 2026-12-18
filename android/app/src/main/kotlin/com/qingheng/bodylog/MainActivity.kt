@@ -119,6 +119,17 @@ class MainActivity : FlutterFragmentActivity() {
                             result.success(shareImage(bytes, fileName, title, text))
                         }
                     }
+                    "shareTextFile" -> {
+                        val content = call.argument<String>("content")
+                        val fileName = call.argument<String>("fileName") ?: "poise_export.csv"
+                        val mimeType = call.argument<String>("mimeType") ?: "text/csv"
+                        val title = call.argument<String>("title") ?: "Share Table"
+                        if (content.isNullOrEmpty()) {
+                            result.success(mapOf("status" to "failed", "error" to "Empty file content"))
+                        } else {
+                            result.success(shareTextFile(content, fileName, mimeType, title))
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -456,19 +467,50 @@ class MainActivity : FlutterFragmentActivity() {
         }
     }
 
+    private fun sanitizeFileName(raw: String, ext: String, prefix: String): String {
+        val cleaned = raw
+            .replace(Regex("[^a-zA-Z0-9._-]"), "_")
+            .ifEmpty { "${prefix}_${System.currentTimeMillis()}.$ext" }
+        return if (cleaned.endsWith(".$ext", ignoreCase = true)) cleaned else "$cleaned.$ext"
+    }
+
     private fun shareImage(
         bytes: ByteArray,
         rawFileName: String,
         title: String,
         text: String?,
-    ): Map<String, Any> {
-        val cleaned = rawFileName
-            .replace(Regex("[^a-zA-Z0-9._-]"), "_")
-            .ifEmpty { "poise_poster_${System.currentTimeMillis()}.png" }
-        val safeFileName = if (cleaned.endsWith(".png", ignoreCase = true)) cleaned else "$cleaned.png"
+    ): Map<String, Any> = shareCacheBytes(
+        bytes = bytes,
+        subDir = "shared_posters",
+        safeFileName = sanitizeFileName(rawFileName, "png", "poise_poster"),
+        mimeType = "image/png",
+        title = title,
+        text = text,
+    )
 
+    private fun shareTextFile(
+        content: String,
+        rawFileName: String,
+        mimeType: String,
+        title: String,
+    ): Map<String, Any> = shareCacheBytes(
+        bytes = content.toByteArray(Charsets.UTF_8),
+        subDir = "shared_exports",
+        safeFileName = sanitizeFileName(rawFileName, "csv", "poise_export"),
+        mimeType = mimeType,
+        title = title,
+    )
+
+    private fun shareCacheBytes(
+        bytes: ByteArray,
+        subDir: String,
+        safeFileName: String,
+        mimeType: String,
+        title: String,
+        text: String? = null,
+    ): Map<String, Any> {
         return try {
-            val dir = File(cacheDir, "shared_posters")
+            val dir = File(cacheDir, subDir)
             if (!dir.exists()) dir.mkdirs()
 
             val cutoff = System.currentTimeMillis() - 3_600_000L
@@ -477,7 +519,7 @@ class MainActivity : FlutterFragmentActivity() {
                     try {
                         oldFile.delete()
                     } catch (_: Exception) {
-                        // Best-effort cleanup of stale shared posters.
+                        // Best-effort cleanup of stale shared files.
                     }
                 }
             }
@@ -494,7 +536,7 @@ class MainActivity : FlutterFragmentActivity() {
                 outFile,
             )
             val sendIntent = Intent(Intent.ACTION_SEND).apply {
-                type = "image/png"
+                type = mimeType
                 putExtra(Intent.EXTRA_STREAM, uri)
                 if (!text.isNullOrBlank()) {
                     putExtra(Intent.EXTRA_TEXT, text)
