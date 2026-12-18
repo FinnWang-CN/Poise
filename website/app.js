@@ -2,13 +2,13 @@ const lang = document.documentElement.lang === 'en' ? 'en' : 'zh';
 let mode = document.documentElement.dataset.theme === 'dark' ? 'dark' : 'light';
 let release = null, toastTimer;
 const demo = lang === 'zh' ? '界面展示均为虚构演示数据' : 'Screens show fictional demo measurements';
-const mirrorReady = lang === 'zh' ? '国内网盘备用入口' : 'Alternative cloud download';
+const mirrorReady = lang === 'zh' ? '国内镜像 · AtomGit 发行版' : 'China mirror · AtomGit Releases';
 const screenNames = lang === 'zh'
   ? {calendar: '身体日历', trend: '变化趋势', settings: '个人设置'}
   : {calendar: 'Body calendar', trend: 'Trends', settings: 'Your settings'};
 
 function shot(page) {
-  return `/assets/${page}${lang === 'en' ? '-en' : ''}${mode === 'dark' ? '-dark' : ''}.png`;
+  return `/assets/${page}${lang === 'en' ? '-en' : ''}${mode === 'dark' ? '-dark' : ''}.png?v=0.9.3`;
 }
 function render() {
   document.querySelectorAll('[data-shot]').forEach(img => {

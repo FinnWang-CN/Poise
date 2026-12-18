@@ -451,30 +451,62 @@ class FrostedTabs extends StatelessWidget {
   }
 }
 
-Widget sectionHeading(String title, String subtitle, {bool compact = true}) =>
-    _SectionHeading(title, subtitle, compact: compact);
+Widget sectionHeading(
+  String title,
+  String subtitle, {
+  bool compact = true,
+  Widget? trailing,
+}) => _SectionHeading(
+  title,
+  subtitle,
+  compact: compact,
+  trailing: trailing,
+);
 
 class _SectionHeading extends StatelessWidget {
   final String title, subtitle;
   final bool compact;
-  const _SectionHeading(this.title, this.subtitle, {this.compact = false});
+  final Widget? trailing;
+  const _SectionHeading(
+    this.title,
+    this.subtitle, {
+    this.compact = false,
+    this.trailing,
+  });
   @override
   Widget build(BuildContext context) {
     final p = paletteOf(context);
+    final titleWidget = Text(
+      tr(context, title),
+      style: TextStyle(
+        fontSize: compact ? 25 : 30,
+        fontWeight: FontWeight.w700,
+        letterSpacing: -1,
+        color: p.text,
+      ),
+    );
     return Padding(
       padding: EdgeInsets.only(bottom: compact ? 14 : 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            tr(context, title),
-            style: TextStyle(
-              fontSize: compact ? 25 : 30,
-              fontWeight: FontWeight.w700,
-              letterSpacing: -1,
-              color: p.text,
-            ),
-          ),
+          if (trailing != null)
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: titleWidget,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                trailing!,
+              ],
+            )
+          else
+            titleWidget,
           SizedBox(height: 5),
           Text(
             tr(context, subtitle),

@@ -931,31 +931,12 @@ class PoiseAnnualLongPoster extends StatelessWidget {
                           child: Row(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Container(
-                                width: 25,
-                                height: 25,
-                                decoration: BoxDecoration(
-                                  gradient: LinearGradient(
-                                    begin: Alignment.topLeft,
-                                    end: Alignment.bottomRight,
-                                    colors: [
-                                      p.primary.withValues(alpha: .28),
-                                      v.auroraSecondary.withValues(alpha: .20),
-                                    ],
-                                  ),
-                                  borderRadius: BorderRadius.circular(8),
-                                  border: Border.all(
-                                    color: p.primary.withValues(alpha: .45),
-                                    width: .8,
-                                  ),
-                                ),
-                                child: Icon(
-                                  CupertinoIcons.sparkles,
-                                  size: 13.5,
-                                  color: p.primary,
-                                ),
+                              PoisePosterLogo(
+                                size: 28,
+                                borderColor: p.primary.withValues(alpha: .45),
+                                dark: p.dark,
                               ),
-                              const SizedBox(width: 8),
+                              const SizedBox(width: 9),
                               Flexible(
                                 child: Text(
                                   tr(context, '轻衡 · Poise'),
@@ -1589,6 +1570,12 @@ class PoiseAnnualLongPoster extends StatelessWidget {
                 padding: const EdgeInsets.fromLTRB(20, 4, 20, 18),
                 child: Row(
                   children: [
+                    PoisePosterLogo(
+                      size: 30,
+                      borderColor: p.primary.withValues(alpha: .38),
+                      dark: p.dark,
+                    ),
+                    const SizedBox(width: 10),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1607,6 +1594,18 @@ class PoiseAnnualLongPoster extends StatelessWidget {
                             ),
                           ),
                           const SizedBox(height: 2),
+                          Text(
+                            'poise.onepeak.cn',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              fontWeight: FontWeight.w700,
+                              color: p.text.withValues(alpha: .92),
+                              letterSpacing: .3,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 1),
                           Text(
                             tr(context, '轻衡 · Poise · 记录每一次轻盈的变化'),
                             style: TextStyle(

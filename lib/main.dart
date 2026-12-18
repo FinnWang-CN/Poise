@@ -1116,6 +1116,58 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       ),
     ],
   );
+  Widget _trendQuickAction({
+    Key? key,
+    required IconData icon,
+    required String label,
+    required VoidCallback onTap,
+    required bool isDark,
+    bool accent = false,
+  }) {
+    final p = paletteOf(context);
+    return Material(
+      color:
+          accent
+              ? p.accentColor.withValues(alpha: isDark ? .14 : .10)
+              : p.surface,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(
+          color: accent ? p.accentColor.withValues(alpha: .32) : p.line,
+          width: .7,
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: key,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+          child: Center(
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: 15, color: p.accentColor),
+                  const SizedBox(width: 6),
+                  Text(
+                    tr(context, label),
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: accent ? p.accentColor : p.text,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget trendPage() {
     final now = dayOf(DateTime.now());
     final start = DateTime(now.year, now.month, now.day - range + 1);
@@ -1156,31 +1208,134 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             : activeMetric == 2
             ? 'BMI'
             : tr(context, '体重');
+    final p = paletteOf(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final cp = PoiseChartPalette.fromBrightness(Theme.of(context).brightness);
     return ListView(
-      padding: EdgeInsets.fromLTRB(20, 8, 20, 24),
+      padding: EdgeInsets.fromLTRB(20, 14, 20, 24),
       children: [
-        Align(
-          alignment: Alignment.centerRight,
-          child: Wrap(
-            alignment: WrapAlignment.end,
-            spacing: 4,
-            runSpacing: 4,
-            children: [
-              TextButton.icon(
-                onPressed: openAiAnalysis,
-                icon: Icon(CupertinoIcons.sparkles, size: 16),
-                label: Text(tr(context, '轻衡 AI')),
+        sectionHeading(
+          '变化趋势',
+          '关注长期变化，也接纳日常波动。',
+          trailing:
+              daily.isNotEmpty
+                  ? Material(
+                    color: p.surface,
+                    shape: StadiumBorder(
+                      side: BorderSide(color: p.line, width: .8),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      key: const ValueKey('trends-export-poster'),
+                      onTap: () {
+                        final scheduler =
+                            widget.aiScheduler ?? const PlatformAiScheduler();
+                        showPoisePosterSheet(
+                          context: context,
+                          spec: AiChartSpec(
+                            id: 'trends-poster',
+                            type: AiChartType.line,
+                            title: trendChartTitle,
+                            metric: metricKey,
+                            rangeDays: range,
+                            showGoal: activeMetric == 0,
+                          ),
+                          data: data,
+                          fallbackRangeDays: range,
+                          onSavePng: (bytes, fileName) async {
+                            final res = await scheduler.saveChartImage(
+                              bytes,
+                              fileName,
+                            );
+                            if (!mounted) return;
+                            await presentChartSaveResult(
+                              context: context,
+                              savedToGallery:
+                                  res.outcome == AiScheduleOutcome.added,
+                              unsupportedPlatform:
+                                  res.outcome ==
+                                  AiScheduleOutcome.unsupportedPlatform,
+                              pngBytes: bytes,
+                            );
+                          },
+                          onSharePng: (bytes, fileName) async {
+                            final res = await scheduler.shareChartImage(
+                              bytes,
+                              fileName,
+                              title: tr(context, '分享海报'),
+                            );
+                            if (!mounted) return;
+                            await presentChartShareResult(
+                              context: context,
+                              openedShareSheet:
+                                  res.outcome ==
+                                  AiScheduleOutcome.openedSystemUi,
+                              unsupportedPlatform:
+                                  res.outcome ==
+                                  AiScheduleOutcome.unsupportedPlatform,
+                              pngBytes: bytes,
+                            );
+                          },
+                        );
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 11,
+                          vertical: 6,
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              CupertinoIcons.photo,
+                              size: 14,
+                              color: p.accentColor,
+                            ),
+                            const SizedBox(width: 5),
+                            Text(
+                              tr(context, '导出海报'),
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                                color: p.text,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  )
+                  : null,
+        ),
+        Row(
+          children: [
+            Expanded(
+              child: _trendQuickAction(
+                icon: CupertinoIcons.sparkles,
+                label: '轻衡 AI',
+                accent: true,
+                isDark: isDark,
+                onTap: openAiAnalysis,
               ),
-              TextButton.icon(
-                onPressed: openComparison,
-                icon: Icon(CupertinoIcons.arrow_right_arrow_left, size: 16),
-                label: Text(tr(context, '数据对比')),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: _trendQuickAction(
+                icon: CupertinoIcons.arrow_right_arrow_left,
+                label: '数据对比',
+                isDark: isDark,
+                onTap: openComparison,
               ),
-              if (data.allRecords.isNotEmpty)
-                TextButton.icon(
+            ),
+            if (data.allRecords.isNotEmpty) ...[
+              const SizedBox(width: 8),
+              Expanded(
+                child: _trendQuickAction(
                   key: const ValueKey('trends-annual-report'),
-                  onPressed: () {
+                  icon: CupertinoIcons.rosette,
+                  label: '年度总结',
+                  isDark: isDark,
+                  onTap: () {
                     final scheduler =
                         widget.aiScheduler ?? const PlatformAiScheduler();
                     showAnnualReportSheet(
@@ -1221,68 +1376,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                       },
                     );
                   },
-                  icon: Icon(CupertinoIcons.rosette, size: 16),
-                  label: Text(tr(context, '年度总结')),
                 ),
-              if (daily.isNotEmpty)
-                TextButton.icon(
-                  key: const ValueKey('trends-export-poster'),
-                  onPressed: () {
-                    final scheduler =
-                        widget.aiScheduler ?? const PlatformAiScheduler();
-                    showPoisePosterSheet(
-                      context: context,
-                      spec: AiChartSpec(
-                        id: 'trends-poster',
-                        type: AiChartType.line,
-                        title: trendChartTitle,
-                        metric: metricKey,
-                        rangeDays: range,
-                        showGoal: activeMetric == 0,
-                      ),
-                      data: data,
-                      fallbackRangeDays: range,
-                      onSavePng: (bytes, fileName) async {
-                        final res = await scheduler.saveChartImage(
-                          bytes,
-                          fileName,
-                        );
-                        if (!mounted) return;
-                        await presentChartSaveResult(
-                          context: context,
-                          savedToGallery: res.outcome == AiScheduleOutcome.added,
-                          unsupportedPlatform:
-                              res.outcome ==
-                              AiScheduleOutcome.unsupportedPlatform,
-                          pngBytes: bytes,
-                        );
-                      },
-                      onSharePng: (bytes, fileName) async {
-                        final res = await scheduler.shareChartImage(
-                          bytes,
-                          fileName,
-                          title: tr(context, '分享海报'),
-                        );
-                        if (!mounted) return;
-                        await presentChartShareResult(
-                          context: context,
-                          openedShareSheet:
-                              res.outcome == AiScheduleOutcome.openedSystemUi,
-                          unsupportedPlatform:
-                              res.outcome ==
-                              AiScheduleOutcome.unsupportedPlatform,
-                          pngBytes: bytes,
-                        );
-                      },
-                    );
-                  },
-                  icon: Icon(CupertinoIcons.photo, size: 16),
-                  label: Text(tr(context, '导出海报')),
-                ),
+              ),
             ],
-          ),
+          ],
         ),
-        sectionHeading('变化趋势', '关注长期变化，也接纳日常波动。'),
+        const SizedBox(height: 12),
         AppleSegments<int>(
           value: activeMetric < 3 ? activeMetric : null,
           items: {0: '体重', 1: '体脂率', 2: 'BMI'},

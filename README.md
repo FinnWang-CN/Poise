@@ -128,10 +128,10 @@ Keep 官方图标仅用于标识接入来源，品牌权利归其所有者；来
 
 ## Website / 软件站点
 
-The official website is https://poise.onepeak.cn/, hosted on GitHub Pages, with APK downloads, a Feejii mirror, checksum and bilingual setup instructions. The former chatgpt.site download site is retired.
+The official website is https://poise.onepeak.cn/, hosted on GitHub Pages, with APK downloads, a GitCode (AtomGit) mirror (https://gitcode.com/FinnWang/Poise), checksum and bilingual setup instructions. The former chatgpt.site download site is retired.
 
-官网统一使用 https://poise.onepeak.cn/，提供 APK、网盘下载、校验值及中英文接入说明；原 chatgpt.site 下载站停用。
+官网统一使用 https://poise.onepeak.cn/，提供 APK、GitCode（AtomGit）国内镜像下载、校验值及中英文接入说明；原 chatgpt.site 下载站停用。
 
-站点源码位于 `website/`，使用静态 HTML/CSS/JavaScript，无需构建。`website/release.json` 保存版本号、APK 地址、网盘地址和校验值；更新后推送到 main，GitHub Actions 自动部署到 Pages。
+站点源码位于 `website/`，使用静态 HTML/CSS/JavaScript，无需构建。`website/release.json` 保存版本号、APK 地址、GitCode 发行版地址和校验值；更新后推送到 main，GitHub Actions 自动部署到 Pages。
 
 Local preview: `python3 -m http.server 8080 --directory website`.

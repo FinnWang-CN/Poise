@@ -104,6 +104,109 @@ jobs:
             echo "APK_SHA256=$APK_SHA256"
           } >> "$GITHUB_ENV"
 
+      - name: Sync Release and APK to GitCode
+        env:
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+          GITCODE_REPO: FinnWang/Poise
+        run: |
+          GITCODE_MIRROR_URL="https://gitcode.com/${GITCODE_REPO}/releases"
+          if [ -n "$GITCODE_TOKEN" ]; then
+            set +x
+            echo "Syncing code, tag ${TAG}, and release assets to GitCode (${GITCODE_REPO})..."
+            git push --force "https://oauth2:${GITCODE_TOKEN}@gitcode.com/${GITCODE_REPO}.git" "HEAD:refs/heads/main" "refs/tags/${TAG}:refs/tags/${TAG}" >/dev/null 2>&1 || echo "Warning: GitCode git push failed"
+            SYNC_URL="$(python3 - <<'PYTHON'
+          import json, os, pathlib, urllib.error, urllib.parse, urllib.request
+
+          token = os.environ["GITCODE_TOKEN"]
+          repo = os.environ["GITCODE_REPO"]
+          tag = os.environ["TAG"]
+          apk_name = os.environ["APK_NAME"]
+          sha_name = f"{apk_name}.sha256"
+          checksum_body = pathlib.Path("release-checksum.md").read_text(encoding="utf-8")
+          api_base = f"https://api.gitcode.com/api/v5/repos/{repo}"
+          headers = {
+              "Authorization": f"Bearer {token}",
+              "Accept": "application/json",
+          }
+
+          def request_json(method, url, payload=None):
+              data = json.dumps(payload).encode("utf-8") if payload is not None else None
+              req = urllib.request.Request(url, data=data, method=method, headers=headers)
+              if payload is not None:
+                  req.add_header("Content-Type", "application/json")
+              with urllib.request.urlopen(req, timeout=60) as resp:
+                  raw = resp.read().decode("utf-8")
+                  return json.loads(raw) if raw.strip() else {}
+
+          try:
+              try:
+                  request_json("POST", f"{api_base}/releases", {
+                      "tag_name": tag,
+                      "name": f"Poise {tag}",
+                      "body": checksum_body,
+                      "target_commitish": "main",
+                      "release_status": "latest",
+                  })
+              except urllib.error.HTTPError:
+                  request_json("GET", f"{api_base}/releases/tags/{urllib.parse.quote(tag)}")
+
+              for fname in (apk_name, sha_name):
+                  fpath = pathlib.Path(fname)
+                  if not fpath.is_file():
+                      continue
+                  uploaded = False
+                  try:
+                      info = request_json(
+                          "GET",
+                          f"{api_base}/releases/{urllib.parse.quote(tag)}/upload_url?file_name={urllib.parse.quote(fname)}",
+                      )
+                      upload_url = info.get("url") or info.get("upload_url")
+                      if upload_url:
+                          put_req = urllib.request.Request(upload_url, data=fpath.read_bytes(), method="PUT")
+                          extra_headers = info.get("headers") or {}
+                          if isinstance(extra_headers, dict):
+                              for hk, hv in extra_headers.items():
+                                  put_req.add_header(str(hk), str(hv))
+                          with urllib.request.urlopen(put_req, timeout=180):
+                              uploaded = True
+                  except Exception:
+                      uploaded = False
+
+                  if not uploaded:
+                      boundary = "----PoiseGitCodeBoundary7a9b"
+                      raw_bytes = fpath.read_bytes()
+                      body = (
+                          f"--{boundary}\r\n"
+                          f'Content-Disposition: form-data; name="file"; filename="{fname}"\r\n'
+                          "Content-Type: application/octet-stream\r\n\r\n"
+                      ).encode("utf-8") + raw_bytes + f"\r\n--{boundary}--\r\n".encode("utf-8")
+                      post_req = urllib.request.Request(
+                          f"{api_base}/releases/{urllib.parse.quote(tag)}/attach_files",
+                          data=body,
+                          method="POST",
+                          headers={
+                              "Authorization": f"Bearer {token}",
+                              "Content-Type": f"multipart/form-data; boundary={boundary}",
+                          },
+                      )
+                      with urllib.request.urlopen(post_req, timeout=180):
+                          pass
+
+              print(f"https://gitcode.com/{repo}/releases/tag/{tag}")
+          except Exception as exc:
+              import sys
+              print(f"Warning: GitCode release API sync failed: {exc}", file=sys.stderr)
+              print(f"https://gitcode.com/{repo}/releases")
+          PYTHON
+          )"
+            if [ -n "$SYNC_URL" ]; then
+              GITCODE_MIRROR_URL="$SYNC_URL"
+            fi
+          else
+            echo "GITCODE_TOKEN secret not configured; skipping GitCode upload."
+          fi
+          echo "GITCODE_MIRROR_URL=$GITCODE_MIRROR_URL" >> "$GITHUB_ENV"
+
       - name: Upload release artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -130,6 +233,7 @@ jobs:
           data['size'] = os.environ['APK_SIZE']
           data['sha256'] = os.environ['APK_SHA256']
           data['github'] = f"https://github.com/{os.environ['GH_REPO']}/releases/download/{os.environ['TAG']}/{os.environ['APK_NAME']}"
+          data['mirror'] = os.environ.get('GITCODE_MIRROR_URL') or 'https://gitcode.com/FinnWang/Poise/releases'
           path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
           PYTHON
           if ! git diff --quiet website/release.json; then

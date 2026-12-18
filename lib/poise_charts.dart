@@ -1295,6 +1295,55 @@ class _PoiseBarPainter extends CustomPainter {
       old.palette.dark != palette.dark;
 }
 
+class PoisePosterLogo extends StatelessWidget {
+  final double size;
+  final Color borderColor;
+  final bool dark;
+
+  const PoisePosterLogo({
+    super.key,
+    required this.size,
+    required this.borderColor,
+    required this.dark,
+  });
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: size,
+    height: size,
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(size * 0.27),
+      border: Border.all(color: borderColor, width: 0.8),
+      boxShadow: [
+        BoxShadow(
+          color: (dark ? Colors.black : borderColor).withValues(
+            alpha: dark ? 0.35 : 0.16,
+          ),
+          blurRadius: size * 0.28,
+          offset: Offset(0, size * 0.08),
+        ),
+      ],
+    ),
+    child: ClipRRect(
+      borderRadius: BorderRadius.circular((size * 0.27) - 0.6),
+      child: Image.asset(
+        'assets/brand/qingheng.png',
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        filterQuality: FilterQuality.high,
+        excludeFromSemantics: true,
+        errorBuilder:
+            (_, __, ___) => Icon(
+              CupertinoIcons.sparkles,
+              size: size * 0.55,
+              color: borderColor,
+            ),
+      ),
+    ),
+  );
+}
+
 class PoiseSharePoster extends StatelessWidget {
   final String title;
   final String dateRangeLabel;
@@ -1364,24 +1413,12 @@ class PoiseSharePoster extends StatelessWidget {
                         child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Container(
-                              width: 22,
-                              height: 22,
-                              decoration: BoxDecoration(
-                                color: p.primary.withValues(alpha: .16),
-                                borderRadius: BorderRadius.circular(7),
-                                border: Border.all(
-                                  color: p.primary.withValues(alpha: .35),
-                                  width: .8,
-                                ),
-                              ),
-                              child: Icon(
-                                CupertinoIcons.sparkles,
-                                size: 13,
-                                color: p.primary,
-                              ),
+                            PoisePosterLogo(
+                              size: 26,
+                              borderColor: p.primary.withValues(alpha: .42),
+                              dark: p.dark,
                             ),
-                            const SizedBox(width: 7),
+                            const SizedBox(width: 8),
                             Flexible(
                               child: Text(
                                 tr(context, '轻衡 · Poise'),
@@ -1546,15 +1583,44 @@ class PoiseSharePoster extends StatelessWidget {
                       ),
                     ),
                   const SizedBox(height: 10),
-                  Center(
-                    child: Text(
-                      tr(context, '轻衡 · 记录每一次轻盈的变化'),
-                      style: TextStyle(
-                        fontSize: 10,
-                        color: p.muted.withValues(alpha: .72),
-                        letterSpacing: .4,
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            PoisePosterLogo(
+                              size: 16,
+                              borderColor: p.primary.withValues(alpha: .35),
+                              dark: p.dark,
+                            ),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                tr(context, '轻衡 · 记录每一次轻盈的变化'),
+                                style: TextStyle(
+                                  fontSize: 9.5,
+                                  color: p.muted.withValues(alpha: .78),
+                                  letterSpacing: .3,
+                                ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
+                      const SizedBox(width: 8),
+                      Text(
+                        'poise.onepeak.cn',
+                        style: TextStyle(
+                          fontSize: 9.5,
+                          fontWeight: FontWeight.w700,
+                          color: p.primary.withValues(alpha: .9),
+                          letterSpacing: .3,
+                        ),
+                      ),
+                    ],
                   ),
                 ],
               ),
