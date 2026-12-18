@@ -192,7 +192,7 @@ jobs:
                       with urllib.request.urlopen(post_req, timeout=180):
                           pass
 
-              print(f"https://gitcode.com/{repo}/releases/tag/{tag}")
+              print(f"https://gitcode.com/{repo}/releases/download/{tag}/{apk_name}")
           except Exception as exc:
               import sys
               print(f"Warning: GitCode release API sync failed: {exc}", file=sys.stderr)
