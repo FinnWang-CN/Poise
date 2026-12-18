@@ -141,11 +141,14 @@ class _ComparisonPageState extends State<ComparisonPage> {
                         itemCount: rows.length,
                         itemBuilder: (context, i) {
                           final r = rows[i];
+                          final viewData = widget.data.forLanguage(
+                            english: isEnglish(context),
+                          );
                           return ListTile(
                             enabled: r.id != other?.id,
                             selected: r.id == current?.id,
                             title: Text(
-                              '${time(r)} · ${widget.data.displayWeight(r.kg).toStringAsFixed(2)} ${tr(context, widget.data.unit)}',
+                              '${time(r)} · ${viewData.displayWeight(r.kg).toStringAsFixed(2)} ${viewData.unit}',
                             ),
                             subtitle: Text(
                               r.id == other?.id
@@ -287,9 +290,10 @@ class _ComparisonPageState extends State<ComparisonPage> {
   Widget build(BuildContext context) {
     final ready = left != null && right != null;
     final p = paletteOf(context);
+    final viewData = widget.data.forLanguage(english: isEnglish(context));
     final metrics =
         ready
-            ? compareRecords(widget.data, left!, right!)
+            ? compareRecords(viewData, left!, right!)
             : <ComparisonMetric>[];
     final days =
         ready

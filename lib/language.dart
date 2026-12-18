@@ -51,3 +51,38 @@ String english(String source) {
   if (source.contains('\n')) return source.split('\n').map(english).join('\n');
   return source;
 }
+
+String localizedUnit(String unit, {required bool english}) {
+  if (!english || unit.isEmpty) return unit;
+  if (unit == '斤') return 'kg';
+  return translations[unit] ?? unit;
+}
+
+String localizedMetricLabel(String key, {required bool english}) {
+  if (!english || key.isEmpty) return key;
+  return translations[key] ?? key;
+}
+
+final _extraValueRe = RegExp(
+  r'^\s*([+-]?(?:\d+(?:\.\d*)?|\.\d+))\s*(公斤|千克|斤|千卡|岁|厘米|米|％)\s*$',
+);
+
+String localizedExtraValue(String raw, {required bool english}) {
+  if (!english || raw.isEmpty) return raw;
+  final m = _extraValueRe.firstMatch(raw);
+  if (m == null) return raw;
+  final numStr = m.group(1)!;
+  final rawUnit = m.group(2)!;
+  if (rawUnit == '％') return '$numStr%';
+  if (rawUnit == '斤') {
+    final parsed = double.tryParse(numStr);
+    if (parsed != null && parsed.isFinite) {
+      final dot = numStr.indexOf('.');
+      final decimals = (dot == -1 ? 1 : numStr.length - dot - 1).clamp(1, 2);
+      return '${(parsed / 2.0).toStringAsFixed(decimals)} kg';
+    }
+    return '$numStr kg';
+  }
+  final mapped = translations[rawUnit] ?? rawUnit;
+  return '$numStr $mapped';
+}

@@ -185,6 +185,8 @@ class BodyData {
     healthSamples: healthSamples ?? this.healthSamples,
     keepSamples: keepSamples ?? this.keepSamples,
   );
+  BodyData forLanguage({required bool english}) =>
+      english && jin ? copyWith(jin: false) : this;
   String get unit => jin ? '斤' : 'kg';
   double displayWeight(double kg) => jin ? kg * 2 : kg;
   String encode() => const JsonEncoder.withIndent('  ').convert({

@@ -86,7 +86,8 @@ void main() {
       );
       expect(chatCtx.systemInstruction, contains('English'));
       expect(chatCtx.systemInstruction, contains('Markdown'));
-      expect(chatCtx.userPrompt, contains('Goal weight: 130.0 jin'));
+      expect(chatCtx.systemInstruction, contains('(kg)'));
+      expect(chatCtx.userPrompt, contains('Goal weight: 65.0 kg'));
     },
   );
 

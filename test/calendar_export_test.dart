@@ -143,7 +143,7 @@ void main() {
             kg: 71.0,
             fat: 23.0,
             note: '=SUM(A1), "test"',
-            extras: {'骨骼肌': '30.5 kg'},
+            extras: {'骨骼肌': '30.5 kg', '脂肪量': '25.0 斤'},
           ),
           Measurement(
             id: 'm-dec',
@@ -166,11 +166,23 @@ void main() {
       expect(monthCsv, contains('2026-12-18,07:40,早上,133.20'));
       expect(monthCsv, isNot(contains('2026-11-15')));
 
+      final allZhCsv = buildBodyRecordsCsv(data: data, english: false);
+      expect(allZhCsv, contains('骨骼肌,脂肪量'));
+      expect(allZhCsv, contains('30.5 kg,25.0 斤'));
+
       final allCsv = buildBodyRecordsCsv(data: data, english: true);
-      expect(allCsv, contains('Date,Time,Period,Weight (斤),BMI,Body Fat (%),Source,Note,骨骼肌'));
+      expect(
+        allCsv,
+        contains(
+          'Date,Time,Period,Weight (kg),BMI,Body Fat (%),Source,Note,Skeletal muscle,Fat mass',
+        ),
+      );
       expect(allCsv, contains('"\'=SUM(A1), ""test"""'));
-      expect(allCsv, contains('2026-11-15,08:05,Morning,142.00'));
-      expect(allCsv, contains('2026-12-18,07:40,Morning,133.20'));
+      expect(allCsv, contains('2026-11-15,08:05,Morning,71.00'));
+      expect(allCsv, contains('30.5 kg,12.5 kg'));
+      expect(allCsv, contains('2026-12-18,07:40,Morning,66.60'));
+      expect(allCsv, isNot(contains('斤')));
+      expect(allCsv, isNot(contains('jin')));
     },
   );
 
@@ -254,6 +266,11 @@ void main() {
 
         expect(find.byType(PoiseCalendarPoster), findsOneWidget);
         expect(find.text('poise.onepeak.cn'), findsOneWidget);
+        if (locale.languageCode == 'en') {
+          expect(find.textContaining('kg'), findsWidgets);
+          expect(find.textContaining('斤'), findsNothing);
+          expect(find.textContaining('jin'), findsNothing);
+        }
 
         // Share PNG
         await tester.tap(
@@ -309,7 +326,10 @@ void main() {
         expect(scheduler.sharedFiles.first.$2, endsWith('.csv'));
         expect(scheduler.sharedFiles.first.$3, 'text/csv');
         expect(scheduler.sharedFiles.first.$1, startsWith('\uFEFF'));
-        expect(scheduler.sharedFiles.first.$1, contains('133.20'));
+        expect(
+          scheduler.sharedFiles.first.$1,
+          contains(locale.languageCode == 'en' ? '66.60' : '133.20'),
+        );
 
         // 3. Export All CSV
         await tester.tap(find.byKey(const ValueKey('calendar-export-btn')));
@@ -321,7 +341,10 @@ void main() {
 
         expect(scheduler.sharedFiles.length, 2);
         expect(scheduler.sharedFiles.last.$2, startsWith('poise_all_records_'));
-        expect(scheduler.sharedFiles.last.$1, contains('144.00'));
+        expect(
+          scheduler.sharedFiles.last.$1,
+          contains(locale.languageCode == 'en' ? '72.00' : '144.00'),
+        );
 
         final err = tester.takeException();
         expect(

@@ -184,6 +184,85 @@ void main() {
     expect(stats.extraHighlights, isEmpty);
   });
 
+  test(
+    'computeAnnualReportStats unifies kg and eliminates Chinese labels in English mode',
+    () {
+      final han = RegExp(r'[\u4e00-\u9fff]');
+      final now = DateTime(2026, 12, 18, 9, 0);
+      final data = BodyData(
+        jin: true,
+        height: 168,
+        goal: 65.0,
+        records: [
+          Measurement(
+            id: 'e1',
+            time: DateTime(2026, 4, 15, 7, 15),
+            kg: 106.1,
+            fat: 34.5,
+            extras: {'脂肪量': '36.6 kg', '肌肉率': '62.0%', '肌肉量': '130.0 斤'},
+          ),
+          Measurement(
+            id: 'e2',
+            time: DateTime(2026, 5, 20, 7, 30),
+            kg: 87.7,
+            fat: 27.0,
+            extras: {'脂肪量': '23.7 kg', '肌肉率': '69.0%', '肌肉量': '110.0 斤'},
+          ),
+          Measurement(
+            id: 'e3',
+            time: DateTime(2026, 12, 17, 7, 20),
+            kg: 66.6,
+            fat: 18.8,
+            extras: {'脂肪量': '12.5 kg', '肌肉率': '77.6%', '肌肉量': '103.4 斤'},
+          ),
+        ],
+      );
+
+      final stats = computeAnnualReportStats(
+        data: data,
+        year: 2026,
+        english: true,
+        now: now,
+      );
+
+      expect(stats.weightUnit, 'kg');
+      expect(stats.weightFirst, closeTo(106.1, 0.01));
+      expect(stats.weightLatest, closeTo(66.6, 0.01));
+      expect(stats.weightDelta, closeTo(-39.5, 0.1));
+      expect(stats.goalDisplay, closeTo(65.0, 0.01));
+      expect(stats.bestMonthSummary, endsWith('kg'));
+      expect(stats.funEquivalence, 'About 7.9 5kg rice bags lighter');
+      expect(stats.extraHighlights.map((e) => e.label).toList(), [
+        'Fat mass',
+        'Muscle %',
+        'Muscle mass',
+      ]);
+      expect(stats.extraHighlights.map((e) => e.unit).toList(), [
+        'kg',
+        '%',
+        'kg',
+      ]);
+      expect(stats.extraHighlights[2].latest, closeTo(51.7, 0.1));
+
+      for (final text in [
+        stats.weightUnit,
+        stats.bestMonthLabel ?? '',
+        stats.bestMonthSummary ?? '',
+        stats.funEquivalence ?? '',
+        stats.favoriteSlotLabel ?? '',
+        stats.bmiStartStage ?? '',
+        stats.bmiLatestStage ?? '',
+        stats.personaTitle,
+        stats.personaBadge,
+        stats.defaultReflection,
+        for (final ex in stats.extraHighlights) ...[ex.label, ex.unit],
+      ]) {
+        expect(han.hasMatch(text), isFalse, reason: 'Unexpected Han in "$text"');
+        expect(text.toLowerCase(), isNot(contains('jin')));
+      }
+    },
+  );
+
   test('parseChartsJson parses annual_summary with year and reflection', () {
     const raw = '''
 {"charts":[{"type":"annual_summary","title":"2026 年度身体总结","year":2026,"reflection":"稳步前行的一年。"}]}

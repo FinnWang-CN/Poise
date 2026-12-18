@@ -284,6 +284,7 @@ AnnualReportStats computeAnnualReportStats({
   required bool english,
   DateTime? now,
 }) {
+  final viewData = data.forLanguage(english: english);
   final anchor = dayOf(now ?? DateTime.now());
   final DateTime windowStart;
   final DateTime windowEnd;
@@ -296,13 +297,13 @@ AnnualReportStats computeAnnualReportStats({
     windowStart = DateTime(anchor.year, anchor.month, anchor.day - 364);
   }
 
-  final weightPoints = data.trend(0, windowStart, windowEnd);
-  final fatPoints = data.trend(1, windowStart, windowEnd);
-  final bmiPoints = data.trend(2, windowStart, windowEnd);
+  final weightPoints = viewData.trend(0, windowStart, windowEnd);
+  final fatPoints = viewData.trend(1, windowStart, windowEnd);
+  final bmiPoints = viewData.trend(2, windowStart, windowEnd);
 
-  final dailyRecords = data.daily(windowStart, windowEnd);
+  final dailyRecords = viewData.daily(windowStart, windowEnd);
   final dayCounts = <DateTime, int>{};
-  for (final r in data.allRecords) {
+  for (final r in viewData.allRecords) {
     final d = dayOf(r.time);
     if (!d.isBefore(windowStart) && !d.isAfter(windowEnd)) {
       dayCounts[d] = (dayCounts[d] ?? 0) + 1;
@@ -401,8 +402,7 @@ AnnualReportStats computeAnnualReportStats({
     if (bestKey != null && bestDrop != null && bestDrop < -0.1) {
       final m = int.parse(bestKey.split('-')[1]);
       bestMonthLabel = english ? enMonths[(m - 1).clamp(0, 11)] : '$m 月';
-      bestMonthSummary =
-          '${bestDrop.toStringAsFixed(1)} ${data.unit}';
+      bestMonthSummary = '${bestDrop.toStringAsFixed(1)} ${viewData.unit}';
     }
   }
   if (bestMonthLabel == null && monthKeys.isNotEmpty) {
@@ -471,18 +471,18 @@ AnnualReportStats computeAnnualReportStats({
 
   String? funEquivalence;
   if (weightDelta != null) {
-    final lostKg = data.jin ? (-weightDelta / 2.0) : -weightDelta;
+    final lostKg = viewData.jin ? (-weightDelta / 2.0) : -weightDelta;
     if (lostKg >= 5.0) {
       final bags = (lostKg / 5.0).toStringAsFixed(1);
       funEquivalence =
           english
-              ? 'Lighter by ~$bags 5kg rice bags'
+              ? 'About $bags 5kg rice bags lighter'
               : '约等于卸下 $bags 袋 10 斤大米';
     } else if (lostKg >= 1.0) {
       final bottles = (lostKg * 2).round();
       funEquivalence =
           english
-              ? 'Lighter by ~$bottles bottles of 500ml water'
+              ? 'About $bottles 500ml water bottles lighter'
               : '约等于轻了 $bottles 瓶矿泉水';
     } else if (lostKg.abs() < 1.0 && spanDays >= 14) {
       funEquivalence =
@@ -525,21 +525,21 @@ AnnualReportStats computeAnnualReportStats({
   ];
   final candidateKeys = <String>[
     for (final k in priorityExtras)
-      if (data.extraMetricKeys.contains(k)) k,
-    for (final k in data.extraMetricKeys)
+      if (viewData.extraMetricKeys.contains(k)) k,
+    for (final k in viewData.extraMetricKeys)
       if (!priorityExtras.contains(k)) k,
   ];
   final extraHighlights = <ExtraMetricHighlight>[];
   for (final k in candidateKeys) {
-    final series = data.extraTrend(k, windowStart, windowEnd);
+    final series = viewData.extraTrend(k, windowStart, windowEnd);
     if (series.length < 2) continue;
     final first = series.first.value;
     final latest = series.last.value;
     extraHighlights.add(
       ExtraMetricHighlight(
         key: k,
-        label: k,
-        unit: data.extraUnit(k),
+        label: localizedMetricLabel(k, english: english),
+        unit: localizedUnit(viewData.extraUnit(k), english: english),
         first: first,
         latest: latest,
         delta: latest - first,
@@ -550,7 +550,9 @@ AnnualReportStats computeAnnualReportStats({
 
   // Persona & curated reflection
   final lostKg =
-      weightDelta != null ? (data.jin ? -weightDelta / 2.0 : -weightDelta) : 0.0;
+      weightDelta != null
+          ? (viewData.jin ? -weightDelta / 2.0 : -weightDelta)
+          : 0.0;
   String personaTitle;
   String personaBadge;
   String defaultReflection;
@@ -608,8 +610,8 @@ AnnualReportStats computeAnnualReportStats({
     weightLatest: weightLatest,
     weightLowest: weightLowest,
     weightDelta: weightDelta,
-    goalDisplay: data.displayWeight(data.goal),
-    weightUnit: data.unit,
+    goalDisplay: viewData.displayWeight(viewData.goal),
+    weightUnit: viewData.unit,
     funEquivalence: funEquivalence,
     fatFirst: fatFirst,
     fatLatest: fatLatest,
@@ -1811,7 +1813,11 @@ class PoiseAnnualLongPoster extends StatelessWidget {
           firstVal: ex.first,
           latestVal: ex.latest,
           accent:
-              ex.delta >= 0 && (ex.label.contains('肌') || ex.label.contains('骨'))
+              ex.delta >= 0 &&
+                      (ex.key.contains('肌') ||
+                          ex.key.contains('骨') ||
+                          ex.key.toLowerCase().contains('muscle') ||
+                          ex.key.toLowerCase().contains('bone'))
                   ? p.primary
                   : ex.delta < 0
                   ? p.primary
@@ -1824,7 +1830,7 @@ class PoiseAnnualLongPoster extends StatelessWidget {
     final bmiBadge =
         stats.bmiStagesImproved > 0
             ? (english
-                ? '-${stats.bmiStagesImproved} tiers · Healthy'
+                ? '-${stats.bmiStagesImproved} tiers · ${stats.bmiLatest! < 24.0 ? 'Healthy' : (stats.bmiLatestStage ?? '')}'
                 : '跨越 ${stats.bmiStagesImproved} 级 · ${stats.bmiLatest! < 24.0 ? '回到正常区' : (stats.bmiLatestStage ?? '')}')
             : (stats.bmiLatest != null &&
                     stats.bmiLatest! >= 18.5 &&

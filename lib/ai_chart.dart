@@ -346,8 +346,9 @@ ResolvedChartSeries resolveChartSeries({
   required bool english,
   DateTime? now,
 }) {
+  final viewData = data.forLanguage(english: english);
   final (start, end) = resolveChartWindow(
-    data: data,
+    data: viewData,
     spec: spec,
     fallbackRangeDays: fallbackRangeDays,
     now: now,
@@ -359,26 +360,26 @@ ResolvedChartSeries resolveChartSeries({
   String unit;
 
   if (canonical == 'weight') {
-    points = data.trend(0, start, end);
+    points = viewData.trend(0, start, end);
     label = english ? 'Weight' : '体重';
-    unit = data.unit;
+    unit = viewData.unit;
   } else if (canonical == 'fat') {
-    points = data.trend(1, start, end);
+    points = viewData.trend(1, start, end);
     label = english ? 'Body fat' : '体脂率';
     unit = '%';
   } else if (canonical == 'bmi') {
-    points = data.trend(2, start, end);
+    points = viewData.trend(2, start, end);
     label = 'BMI';
     unit = '';
   } else {
-    final matchedKey = _matchExtraKey(data.extraMetricKeys, canonical);
+    final matchedKey = _matchExtraKey(viewData.extraMetricKeys, canonical);
     if (matchedKey != null) {
-      points = data.extraTrend(matchedKey, start, end);
-      label = matchedKey;
-      unit = data.extraUnit(matchedKey);
+      points = viewData.extraTrend(matchedKey, start, end);
+      label = localizedMetricLabel(matchedKey, english: english);
+      unit = localizedUnit(viewData.extraUnit(matchedKey), english: english);
     } else {
       points = const [];
-      label = canonical;
+      label = localizedMetricLabel(canonical, english: english);
       unit = '';
     }
   }
@@ -465,11 +466,12 @@ PoiseSharePoster buildPoiseSharePoster({
   DateTime? now,
 }) {
   final english = isEnglish(context);
+  final viewData = data.forLanguage(english: english);
   final cp = PoiseChartPalette.fromBrightness(
     dark ? Brightness.dark : Brightness.light,
   );
   final primary = resolveChartSeries(
-    data: data,
+    data: viewData,
     spec: spec,
     metricKey: spec.metric,
     fallbackRangeDays: fallbackRangeDays,
@@ -479,7 +481,7 @@ PoiseSharePoster buildPoiseSharePoster({
   final secondary =
       spec.type == AiChartType.dualLine && spec.secondaryMetric != null
           ? resolveChartSeries(
-            data: data,
+            data: viewData,
             spec: spec,
             metricKey: spec.secondaryMetric!,
             fallbackRangeDays: fallbackRangeDays,
@@ -489,13 +491,15 @@ PoiseSharePoster buildPoiseSharePoster({
           : null;
 
   final displayTitle =
-      spec.title == spec.metric
+      spec.title == spec.metric || spec.title == primary.canonicalKey
           ? (spec.type == AiChartType.monthlyBar
               ? '${primary.label} · ${tr(context, '按月均值')}'
               : primary.label)
-          : spec.title;
+          : (english
+              ? localizedMetricLabel(spec.title, english: true)
+              : spec.title);
 
-  final goalVal = data.displayWeight(data.goal);
+  final goalVal = viewData.displayWeight(viewData.goal);
   final delta = primary.delta;
   final heroValue =
       delta != null && delta.abs() >= 0.05

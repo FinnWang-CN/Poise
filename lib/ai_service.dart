@@ -629,24 +629,26 @@ class AiPromptPayload {
   required int rangeDays,
   required String profileNote,
   required DateTime anchor,
+  bool english = false,
 }) {
+  final viewData = data.forLanguage(english: english);
   final start = DateTime(
     anchor.year,
     anchor.month,
     anchor.day - (rangeDays - 1),
   );
-  final weightTrend = data.trend(0, start, anchor);
-  final fatTrend = data.trend(1, start, anchor);
-  final bmiTrend = data.trend(2, start, anchor);
-  final dailyRecords = data.daily(start, anchor);
-  final unitLabel = data.jin ? 'jin (0.5 kg)' : 'kg';
+  final weightTrend = viewData.trend(0, start, anchor);
+  final fatTrend = viewData.trend(1, start, anchor);
+  final bmiTrend = viewData.trend(2, start, anchor);
+  final dailyRecords = viewData.daily(start, anchor);
+  final unitLabel = viewData.jin ? 'jin (0.5 kg)' : 'kg';
 
   final extraLines = <String>[];
-  for (final key in data.extraMetricKeys) {
+  for (final key in viewData.extraMetricKeys) {
     if (extraLines.length >= 12) break;
-    final series = data.extraTrend(key, start, anchor);
+    final series = viewData.extraTrend(key, start, anchor);
     if (series.isEmpty) continue;
-    final unit = data.extraUnit(key);
+    final unit = viewData.extraUnit(key);
     final suffix = unit.isEmpty ? '' : ' $unit';
     final latest = series.last.value.toStringAsFixed(1);
     if (series.length > 1) {
@@ -663,10 +665,10 @@ class AiPromptPayload {
   final sampled = _downsampleMeasurements(dailyRecords, 60);
   final recordLines = <String>[];
   for (final r in sampled) {
-    final w = data.displayWeight(r.kg).toStringAsFixed(2);
-    final bmi = r.bmi(data.height).toStringAsFixed(1);
+    final w = viewData.displayWeight(r.kg).toStringAsFixed(2);
+    final bmi = r.bmi(viewData.height).toStringAsFixed(1);
     final parts = <String>[
-      '${dateLabel(r.time)}: weight $w ${data.jin ? 'jin' : 'kg'} (${r.kg.toStringAsFixed(2)} kg)',
+      '${dateLabel(r.time)}: weight $w ${viewData.jin ? 'jin' : 'kg'} (${r.kg.toStringAsFixed(2)} kg)',
       if (r.fat != null) 'body_fat ${r.fat!.toStringAsFixed(1)}%',
       'BMI $bmi',
     ];
@@ -684,9 +686,9 @@ class AiPromptPayload {
     'Analysis window: ${dateLabel(start)} to ${dateLabel(anchor)} ($rangeDays days)',
   );
   stats.writeln('Display unit: $unitLabel');
-  stats.writeln('Height: ${data.height.toStringAsFixed(0)} cm');
+  stats.writeln('Height: ${viewData.height.toStringAsFixed(0)} cm');
   stats.writeln(
-    'Goal weight: ${data.displayWeight(data.goal).toStringAsFixed(1)} ${data.jin ? 'jin' : 'kg'} (${data.goal.toStringAsFixed(1)} kg)',
+    'Goal weight: ${viewData.displayWeight(viewData.goal).toStringAsFixed(1)} ${viewData.jin ? 'jin' : 'kg'} (${viewData.goal.toStringAsFixed(1)} kg)',
   );
 
   final trimmedProfile = profileNote.trim();
@@ -706,9 +708,9 @@ class AiPromptPayload {
     final maxVal = values.reduce(math.max);
     final avgVal = values.reduce((a, b) => a + b) / values.length;
     final delta = latest - first;
-    final goalDisplay = data.displayWeight(data.goal);
+    final goalDisplay = viewData.displayWeight(viewData.goal);
     final gapToGoal = latest - goalDisplay;
-    final unit = data.jin ? 'jin' : 'kg';
+    final unit = viewData.jin ? 'jin' : 'kg';
     final spanDays = math.max(
       1,
       dayOf(weightTrend.last.time)
@@ -784,11 +786,13 @@ AiPromptPayload buildBodyAnalysisPrompt({
   DateTime? now,
 }) {
   final anchor = dayOf(now ?? DateTime.now());
+  final viewData = data.forLanguage(english: english);
   final summary = _buildBodySummary(
-    data: data,
+    data: viewData,
     rangeDays: rangeDays,
     profileNote: profileNote,
     anchor: anchor,
+    english: english,
   );
 
   final langName = english ? 'English' : 'Simplified Chinese';
@@ -805,7 +809,7 @@ Return strictly valid JSON with exactly these keys:
   "focusWatchouts": ["1-3 things to monitor (e.g., weigh-in consistency, rate of change, missing body fat data, hydration/plateau signals)"],
   "disclaimer": "1 concise sentence reminding that AI insights are for personal wellness tracking only and not medical advice"
 }
-Use the user's display unit (${data.jin ? '斤' : 'kg'}) when referencing weights.''';
+Use the user's display unit (${viewData.jin ? '斤' : 'kg'}) when referencing weights.''';
 
   return AiPromptPayload(
     systemInstruction: systemInstruction.trim(),
@@ -824,18 +828,20 @@ AiPromptPayload buildBodyChatContext({
   DateTime? now,
 }) {
   final anchor = dayOf(now ?? DateTime.now());
+  final viewData = data.forLanguage(english: english);
   final summary = _buildBodySummary(
-    data: data,
+    data: viewData,
     rangeDays: rangeDays,
     profileNote: profileNote,
     anchor: anchor,
+    english: english,
   );
   final langName = english ? 'English' : 'Simplified Chinese';
-  final unit = data.jin ? '斤' : 'kg';
+  final unit = viewData.jin ? '斤' : 'kg';
   const weekdayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   final todayIso = dateLabel(anchor);
   final todayWeekday = weekdayNames[(anchor.weekday - 1).clamp(0, 6)];
-  final extraKeys = data.extraMetricKeys.take(10);
+  final extraKeys = viewData.extraMetricKeys.take(10);
   final extraKeysNote =
       extraKeys.isEmpty
           ? 'none'

@@ -46,7 +46,9 @@ MonthlyCalendarStats computeMonthlyCalendarStats({
   required BodyData data,
   required DateTime month,
   Period period = Period.all,
+  bool english = false,
 }) {
+  final viewData = data.forLanguage(english: english);
   final normalizedMonth = DateTime(month.year, month.month);
   final daysInMonth = DateTime(normalizedMonth.year, normalizedMonth.month + 1, 0).day;
   final dailyWeights = <DateTime, double>{};
@@ -55,10 +57,10 @@ MonthlyCalendarStats computeMonthlyCalendarStats({
 
   for (var d = 1; d <= daysInMonth; d++) {
     final day = DateTime(normalizedMonth.year, normalizedMonth.month, d);
-    final entries = data.onDay(day, period);
+    final entries = viewData.onDay(day, period);
     if (entries.isEmpty) continue;
     recordCount += entries.length;
-    final val = data.displayWeight(entries.last.kg);
+    final val = viewData.displayWeight(entries.last.kg);
     dailyWeights[day] = val;
     loggedDates.add(day);
   }
@@ -115,7 +117,7 @@ MonthlyCalendarStats computeMonthlyCalendarStats({
     lowestWeight: lowestWeight,
     lowestDay: lowestDay,
     avgWeight: avgWeight,
-    weightUnit: data.unit,
+    weightUnit: viewData.unit,
   );
 }
 
@@ -184,7 +186,8 @@ String buildBodyRecordsCsv({
   Period period = Period.all,
   required bool english,
 }) {
-  final list = filterRecordsForCsv(data: data, month: month, period: period);
+  final viewData = data.forLanguage(english: english);
+  final list = filterRecordsForCsv(data: viewData, month: month, period: period);
   final extraCols = <String>[];
   final seenExtras = <String>{};
   for (final r in list) {
@@ -194,7 +197,7 @@ String buildBodyRecordsCsv({
   }
 
   final weightHeader =
-      english ? 'Weight (${data.unit})' : '体重 (${data.unit})';
+      english ? 'Weight (${viewData.unit})' : '体重 (${viewData.unit})';
   final headers = <String>[
     english ? 'Date' : '日期',
     english ? 'Time' : '时间',
@@ -204,7 +207,7 @@ String buildBodyRecordsCsv({
     english ? 'Body Fat (%)' : '体脂率 (%)',
     english ? 'Source' : '来源',
     english ? 'Note' : '备注',
-    ...extraCols,
+    for (final k in extraCols) localizedMetricLabel(k, english: english),
   ];
 
   final sb = StringBuffer('\uFEFF');
@@ -216,8 +219,8 @@ String buildBodyRecordsCsv({
         r.dateOnly
             ? ''
             : '${r.time.hour.toString().padLeft(2, '0')}:${r.time.minute.toString().padLeft(2, '0')}';
-    final weightStr = data.displayWeight(r.kg).toStringAsFixed(2);
-    final bmiStr = r.bmi(data.height).toStringAsFixed(1);
+    final weightStr = viewData.displayWeight(r.kg).toStringAsFixed(2);
+    final bmiStr = r.bmi(viewData.height).toStringAsFixed(1);
     final fatStr = r.fat != null ? r.fat!.toStringAsFixed(1) : '';
     final sourceStr = _recordSourceLabel(r, english: english);
     final noteStr = r.note;
@@ -232,7 +235,10 @@ String buildBodyRecordsCsv({
       _csvCell(sourceStr, guardFormula: true),
       _csvCell(noteStr, guardFormula: true),
       for (final k in extraCols)
-        _csvCell(r.extras[k] ?? '', guardFormula: true),
+        _csvCell(
+          localizedExtraValue(r.extras[k] ?? '', english: english),
+          guardFormula: true,
+        ),
     ];
     sb.writeln(row.join(','));
   }
@@ -286,18 +292,19 @@ class PoiseCalendarPoster extends StatelessWidget {
         '${stats.month.year}.${stats.month.month.toString().padLeft(2, '0')}';
     final periodTag =
         stats.period == Period.all ? '' : ' · ${tr(context, stats.period.label)}';
+    final displayUnit = localizedUnit(stats.weightUnit, english: english);
 
     final deltaStr =
         stats.monthDelta != null
-            ? formatPoiseDelta(stats.monthDelta!, unit: stats.weightUnit)
+            ? formatPoiseDelta(stats.monthDelta!, unit: displayUnit)
             : '—';
     final lowStr =
         stats.lowestWeight != null
-            ? formatPoiseValue(stats.lowestWeight!, unit: stats.weightUnit)
+            ? formatPoiseValue(stats.lowestWeight!, unit: displayUnit)
             : '—';
     final avgStr =
         stats.avgWeight != null
-            ? formatPoiseValue(stats.avgWeight!, unit: stats.weightUnit)
+            ? formatPoiseValue(stats.avgWeight!, unit: displayUnit)
             : '—';
 
     final weekdays =
@@ -694,6 +701,7 @@ Future<void> showCalendarPosterSheet({
     data: data,
     month: month,
     period: period,
+    english: isEnglish(context),
   );
 
   await showDialog<void>(

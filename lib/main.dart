@@ -171,6 +171,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   int dataRevision = 0;
   final store = BodyStore();
   BodyData data = BodyData();
+  BodyData get viewData => data.forLanguage(english: isEnglish(context));
   bool loading = true, saving = false;
   String? loadError;
   int page = 0, range = 30, metric = 0;
@@ -957,7 +958,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                                         context,
                                                         list.isEmpty
                                                             ? ''
-                                                            : data
+                                                            : viewData
                                                                 .displayWeight(
                                                                   list.last.kg,
                                                                 )
@@ -1006,7 +1007,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               day: selected,
               period: period,
               records: records,
-              unit: data.unit,
+              unit: viewData.unit,
               maxHeight: box.maxHeight * .65,
               recordBuilder: (r) => recordCard(r, compact: true),
               measureRecord: (width) => compactRecordHeight(context, width),
@@ -1054,7 +1055,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       (cardWidth - 24 - max(24.0, time.width) - 20 - 24) / 3,
     );
     final values = ['88.88', '88.8', '88.8'];
-    final labels = ['体重 ${data.unit}', 'BMI', '体脂率 %'];
+    final labels = ['体重 ${viewData.unit}', 'BMI', '体脂率 %'];
     var rowHeight = 24 + time.height;
     for (var i = 0; i < values.length; i++) {
       final number = measure(
@@ -1115,8 +1116,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               SizedBox(width: 20),
               Expanded(
                 child: valueCell(
-                  data.displayWeight(r.kg).toStringAsFixed(2),
-                  '体重 ${data.unit}',
+                  viewData.displayWeight(r.kg).toStringAsFixed(2),
+                  '体重 ${viewData.unit}',
                 ),
               ),
               Expanded(
@@ -1233,7 +1234,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   Widget trendPage() {
     final now = dayOf(DateTime.now());
     final start = DateTime(now.year, now.month, now.day - range + 1);
-    final extras = data.extraMetricKeys;
+    final d = viewData;
+    final english = isEnglish(context);
+    final extras = d.extraMetricKeys;
     final chosen =
         extraMetric != null && extras.contains(extraMetric)
             ? extraMetric
@@ -1241,19 +1244,19 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     final activeMetric = metric == 3 && chosen == null ? 0 : metric;
     final daily =
         activeMetric == 3 && chosen != null
-            ? data.extraTrend(chosen, start, now)
-            : data.trend(activeMetric, start, now);
+            ? d.extraTrend(chosen, start, now)
+            : d.trend(activeMetric, start, now);
     final unit =
         activeMetric == 3 && chosen != null
-            ? data.extraUnit(chosen)
+            ? localizedUnit(d.extraUnit(chosen), english: english)
             : activeMetric == 0
-            ? data.unit
+            ? d.unit
             : activeMetric == 1
             ? '%'
             : '';
     final values = daily.map((r) => r.value).toList();
     final delta = values.length > 1 ? values.last - values.first : null;
-    final goal = data.displayWeight(data.goal);
+    final goal = d.displayWeight(d.goal);
     final metricKey =
         activeMetric == 3 && chosen != null
             ? chosen
@@ -1264,7 +1267,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             : 'weight';
     final trendChartTitle =
         activeMetric == 3 && chosen != null
-            ? chosen
+            ? tr(context, chosen == 'BMI' ? 'BMI（文件原值）' : chosen)
             : activeMetric == 1
             ? tr(context, '体脂率')
             : activeMetric == 2
@@ -1546,7 +1549,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                   activeMetric == 3
                       ? '按所选指标每天最后一次有效记录显示，缺测不补零。'
                       : activeMetric == 0
-                      ? '橙色虚线：目标 ${goal.toStringAsFixed(1)} ${data.unit}'
+                      ? '橙色虚线：目标 ${goal.toStringAsFixed(1)} ${d.unit}'
                       : activeMetric == 2
                       ? 'BMI 按当前身高 ${data.height.toStringAsFixed(0)} cm 计算'
                       : '体脂率仅使用已填写的数据',
@@ -1788,7 +1791,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           subtitle: Text(
             tr(
               context,
-              '${data.height.toStringAsFixed(0)} cm · ${data.displayWeight(data.goal).toStringAsFixed(1)} ${data.unit}',
+              '${viewData.height.toStringAsFixed(0)} cm · ${viewData.displayWeight(viewData.goal).toStringAsFixed(1)} ${viewData.unit}',
             ),
           ),
           trailing: Icon(
@@ -1798,12 +1801,13 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           ),
           onTap: saving ? null : settings,
         ),
-        SwitchListTile(
-          contentPadding: EdgeInsets.zero,
-          title: Text(tr(context, '使用斤显示')),
-          value: data.jin,
-          onChanged: saving ? null : (v) => save(data.copyWith(jin: v)),
-        ),
+        if (!isEnglish(context))
+          SwitchListTile(
+            contentPadding: EdgeInsets.zero,
+            title: Text(tr(context, '使用斤显示')),
+            value: data.jin,
+            onChanged: saving ? null : (v) => save(data.copyWith(jin: v)),
+          ),
       ]),
       settingGroup('轻衡 AI', [
         ListTile(
@@ -1987,7 +1991,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                   Text(
                     tr(
                       context,
-                      '体重 ${data.displayWeight(existing.kg).toStringAsFixed(2)} ${data.unit}',
+                      '体重 ${viewData.displayWeight(existing.kg).toStringAsFixed(2)} ${viewData.unit}',
                     ),
                   ),
                   Text('BMI ${existing.bmi(data.height).toStringAsFixed(1)}'),
@@ -2015,12 +2019,13 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       message('系统记录请在来源 App 中修改，再到健康数据页重新同步。');
       return;
     }
+    final view = viewData;
     final form = GlobalKey<FormState>();
     final weight = TextEditingController(
       text:
           existing == null
               ? ''
-              : data.displayWeight(existing.kg).toStringAsFixed(2),
+              : view.displayWeight(existing.kg).toStringAsFixed(2),
     );
     final fat = TextEditingController(text: existing?.fat?.toString() ?? '');
     final note = TextEditingController(text: existing?.note ?? '');
@@ -2089,7 +2094,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                               time: time,
                               kg:
                                   double.parse(weight.text) /
-                                  (data.jin ? 2 : 1),
+                                  (view.jin ? 2 : 1),
                               fat: double.tryParse(fat.text),
                               note: note.text.trim(),
                               extras: existing?.extras ?? {},
@@ -2133,7 +2138,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                                 SizedBox(width: 12),
                                                 Flexible(
                                                   child: SelectableText(
-                                                    e.value,
+                                                    localizedExtraValue(
+                                                      e.value,
+                                                      english: isEnglish(
+                                                        context,
+                                                      ),
+                                                    ),
                                                   ),
                                                 ),
                                               ],
@@ -2154,7 +2164,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                   ),
                                 ),
                                 Text(
-                                  data.unit,
+                                  view.unit,
                                   style: TextStyle(
                                     fontSize: 13,
                                     color: paletteOf(c).secondary,
@@ -2188,14 +2198,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                               validator: (v) {
                                 final n = double.tryParse(v ?? '');
                                 final kg =
-                                    n == null ? null : n / (data.jin ? 2 : 1);
+                                    n == null ? null : n / (view.jin ? 2 : 1);
                                 return kg == null ||
                                         !kg.isFinite ||
                                         kg < 10 ||
                                         kg > 500
                                     ? tr(
                                       context,
-                                      '请输入 ${data.jin ? '20–1000 斤' : '10–500 kg'}',
+                                      '请输入 ${view.jin ? '20–1000 斤' : '10–500 kg'}',
                                     )
                                     : null;
                               },
@@ -2379,10 +2389,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   }
 
   Future<void> settings() async {
+    final view = viewData;
     final form = GlobalKey<FormState>();
-    final h = TextEditingController(text: data.height.toString());
+    final h = TextEditingController(text: view.height.toString());
     final g = TextEditingController(
-      text: data.displayWeight(data.goal).toStringAsFixed(1),
+      text: view.displayWeight(view.goal).toStringAsFixed(1),
     );
     final next = await showModalBottomSheet<BodyData>(
       isScrollControlled: true,
@@ -2417,7 +2428,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                       c,
                       data.copyWith(
                         height: double.parse(h.text),
-                        goal: double.parse(g.text) / (data.jin ? 2 : 1),
+                        goal: double.parse(g.text) / (view.jin ? 2 : 1),
                       ),
                     );
                   }
@@ -2461,7 +2472,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                     Align(
                       alignment: Alignment.centerLeft,
                       child: Text(
-                        tr(context, '目标体重 ${data.unit}'),
+                        tr(context, '目标体重 ${view.unit}'),
                         style: const TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
@@ -2481,7 +2492,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                       ),
                       validator: (v) {
                         final n = double.tryParse(v ?? '');
-                        final kg = n == null ? null : n / (data.jin ? 2 : 1);
+                        final kg = n == null ? null : n / (view.jin ? 2 : 1);
                         return kg == null || !kg.isFinite || kg < 10 || kg > 500
                             ? tr(context, '请输入有效目标体重')
                             : null;

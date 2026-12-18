@@ -250,6 +250,32 @@ void main() {
       );
       expect(ctx.systemInstruction, contains('poise-charts'));
       expect(ctx.systemInstruction, contains('骨骼肌'));
+
+      final enWeight = resolveChartSeries(
+        data: data,
+        spec: weightSpec,
+        metricKey: weightSpec.metric,
+        fallbackRangeDays: 30,
+        english: true,
+        now: now,
+      );
+      expect(enWeight.label, 'Weight');
+      expect(enWeight.unit, 'kg');
+      expect(enWeight.first, closeTo(72.0, 0.01));
+      expect(enWeight.latest, closeTo(66.6, 0.01));
+
+      final enExtra = resolveChartSeries(
+        data: data,
+        spec: extraSpec,
+        metricKey: extraSpec.metric,
+        fallbackRangeDays: 30,
+        english: true,
+        now: now,
+      );
+      expect(enExtra.label, 'Skeletal muscle');
+      expect(enExtra.unit, 'kg');
+      expect(enExtra.first, closeTo(30.5, 0.01));
+      expect(enExtra.latest, closeTo(31.2, 0.01));
     },
   );
 
