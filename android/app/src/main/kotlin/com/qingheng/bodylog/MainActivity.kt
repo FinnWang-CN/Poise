@@ -119,6 +119,24 @@ class MainActivity : FlutterFragmentActivity() {
                             result.success(shareImage(bytes, fileName, title, text))
                         }
                     }
+                    "shareImages" -> {
+                        val rawList = call.argument<List<*>>("images").orEmpty()
+                        val images = rawList.mapIndexedNotNull { idx, entry ->
+                            val map = entry as? Map<*, *> ?: return@mapIndexedNotNull null
+                            val bytes = map["bytes"] as? ByteArray ?: return@mapIndexedNotNull null
+                            if (bytes.isEmpty()) return@mapIndexedNotNull null
+                            val name = map["fileName"]?.toString()?.ifEmpty { null }
+                                ?: "poise_card_${idx + 1}.png"
+                            sanitizeFileName(name, "png", "poise_card") to bytes
+                        }
+                        val title = call.argument<String>("title") ?: "Share Posters"
+                        val text = call.argument<String>("text")
+                        if (images.isEmpty()) {
+                            result.success(mapOf("status" to "failed", "error" to "Empty image list"))
+                        } else {
+                            result.success(shareImages(images, title, text))
+                        }
+                    }
                     "shareTextFile" -> {
                         val content = call.argument<String>("content")
                         val fileName = call.argument<String>("fileName") ?: "poise_export.csv"
@@ -501,6 +519,84 @@ class MainActivity : FlutterFragmentActivity() {
         title = title,
     )
 
+    private fun shareImages(
+        images: List<Pair<String, ByteArray>>,
+        title: String,
+        text: String?,
+    ): Map<String, Any> {
+        if (images.size == 1) {
+            return shareCacheBytes(
+                bytes = images.first().second,
+                subDir = "shared_posters",
+                safeFileName = images.first().first,
+                mimeType = "image/png",
+                title = title,
+                text = text,
+            )
+        }
+        return try {
+            val dir = prepareShareCacheDir("shared_posters")
+            val uris = ArrayList<Uri>(images.size)
+            for ((idx, item) in images.withIndex()) {
+                val safeName = sanitizeFileName(item.first, "png", "poise_card_${idx + 1}")
+                val outFile = File(dir, safeName)
+                FileOutputStream(outFile).use { stream ->
+                    stream.write(item.second)
+                    stream.flush()
+                }
+                uris.add(
+                    FileProvider.getUriForFile(
+                        this,
+                        "$packageName.poise.fileprovider",
+                        outFile,
+                    ),
+                )
+            }
+            val clip = ClipData.newUri(contentResolver, images.first().first, uris.first()).apply {
+                for (i in 1 until uris.size) {
+                    addItem(ClipData.Item(uris[i]))
+                }
+            }
+            val sendIntent = Intent(Intent.ACTION_SEND_MULTIPLE).apply {
+                type = "image/png"
+                putParcelableArrayListExtra(Intent.EXTRA_STREAM, uris)
+                if (!text.isNullOrBlank()) {
+                    putExtra(Intent.EXTRA_TEXT, text)
+                }
+                clipData = clip
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(sendIntent, title).apply {
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(chooser)
+            mapOf("status" to "shared")
+        } catch (_: ActivityNotFoundException) {
+            mapOf("status" to "failed", "error" to "No share target found")
+        } catch (_: SecurityException) {
+            mapOf("status" to "failed", "error" to "Share permission denied")
+        } catch (e: Exception) {
+            mapOf("status" to "failed", "error" to (e.message ?: "Share failed"))
+        }
+    }
+
+    private fun prepareShareCacheDir(subDir: String): File {
+        val dir = File(cacheDir, subDir)
+        if (!dir.exists()) dir.mkdirs()
+
+        val cutoff = System.currentTimeMillis() - 3_600_000L
+        dir.listFiles()?.forEach { oldFile ->
+            if (oldFile.isFile && oldFile.lastModified() < cutoff) {
+                try {
+                    oldFile.delete()
+                } catch (_: Exception) {
+                    // Best-effort cleanup of stale shared files.
+                }
+            }
+        }
+        return dir
+    }
+
     private fun shareCacheBytes(
         bytes: ByteArray,
         subDir: String,
@@ -510,19 +606,7 @@ class MainActivity : FlutterFragmentActivity() {
         text: String? = null,
     ): Map<String, Any> {
         return try {
-            val dir = File(cacheDir, subDir)
-            if (!dir.exists()) dir.mkdirs()
-
-            val cutoff = System.currentTimeMillis() - 3_600_000L
-            dir.listFiles()?.forEach { oldFile ->
-                if (oldFile.isFile && oldFile.lastModified() < cutoff) {
-                    try {
-                        oldFile.delete()
-                    } catch (_: Exception) {
-                        // Best-effort cleanup of stale shared files.
-                    }
-                }
-            }
+            val dir = prepareShareCacheDir(subDir)
 
             val outFile = File(dir, safeFileName)
             FileOutputStream(outFile).use { stream ->

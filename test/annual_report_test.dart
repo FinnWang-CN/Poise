@@ -30,6 +30,8 @@ class _FakeKeyVault implements AiKeyVault {
 class _FakeAnnualScheduler implements AiScheduler {
   final List<(Uint8List bytes, String fileName)> savedImages = [];
   final List<(Uint8List bytes, String fileName, String? title)> sharedImages = [];
+  final List<List<(Uint8List bytes, String fileName, String? title)>>
+  sharedImageBatches = [];
 
   @override
   Future<AiScheduleExecutionResult> addCalendarEvents(
@@ -74,6 +76,21 @@ class _FakeAnnualScheduler implements AiScheduler {
     return const AiScheduleExecutionResult(
       outcome: AiScheduleOutcome.openedSystemUi,
       succeededCount: 1,
+    );
+  }
+
+  @override
+  Future<AiScheduleExecutionResult> shareChartImages(
+    List<({Uint8List bytes, String fileName})> images, {
+    String? title,
+    String? text,
+  }) async {
+    sharedImageBatches.add([
+      for (final item in images) (item.bytes, item.fileName, title),
+    ]);
+    return AiScheduleExecutionResult(
+      outcome: AiScheduleOutcome.openedSystemUi,
+      succeededCount: images.length,
     );
   }
 
@@ -431,6 +448,314 @@ void main() {
         expect(saved.$2, startsWith('poise_annual_2026_'));
         expect(saved.$2, endsWith('.png'));
         expect(saved.$1.sublist(0, 4), [0x89, 0x50, 0x4E, 0x47]);
+
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+
+        final err = tester.takeException();
+        expect(
+          err,
+          isNull,
+          reason: err is FlutterError ? err.toStringDeep() : err?.toString(),
+        );
+      },
+    );
+  }
+
+  test(
+    'annualDeckSlides builds 6 chapters for rich data and omits empty composition',
+    () {
+      final richData = BodyData(
+        jin: true,
+        height: 170,
+        goal: 65.0,
+        records: [
+          Measurement(
+            id: 'r1',
+            time: DateTime(2026, 2, 10, 7, 15),
+            kg: 82.0,
+            fat: 26.0,
+            extras: {'肌肉量': '31.0 kg', '水分': '52.0 %'},
+          ),
+          Measurement(
+            id: 'r2',
+            time: DateTime(2026, 11, 20, 7, 25),
+            kg: 68.0,
+            fat: 19.2,
+            extras: {'肌肉量': '33.5 kg', '水分': '56.4 %'},
+          ),
+        ],
+      );
+      final richStatsEn = computeAnnualReportStats(
+        data: richData,
+        year: 2026,
+        english: true,
+      );
+      expect(richStatsEn.weightUnit, 'kg');
+      expect(
+        annualDeckSlides(richStatsEn),
+        const [
+          AnnualDeckSlideKind.cover,
+          AnnualDeckSlideKind.weightJourney,
+          AnnualDeckSlideKind.rhythmHeatmap,
+          AnnualDeckSlideKind.bodyComposition,
+          AnnualDeckSlideKind.weighInHabits,
+          AnnualDeckSlideKind.closingMedal,
+        ],
+      );
+
+      final sparseData = BodyData(
+        jin: false,
+        height: 0,
+        goal: 60.0,
+        records: [
+          Measurement(id: 's1', time: DateTime(2026, 3, 1, 8, 0), kg: 64.0),
+          Measurement(id: 's2', time: DateTime(2026, 9, 1, 8, 0), kg: 61.5),
+        ],
+      );
+      final emptyYearStats = computeAnnualReportStats(
+        data: sparseData,
+        year: 2025,
+        english: false,
+      );
+      expect(
+        annualDeckSlides(emptyYearStats),
+        const [
+          AnnualDeckSlideKind.cover,
+          AnnualDeckSlideKind.closingMedal,
+        ],
+      );
+
+      final weightOnlyStats = AnnualReportStats(
+        year: 2026,
+        windowStart: richStatsEn.windowStart,
+        windowEnd: richStatsEn.windowEnd,
+        firstRecordDate: richStatsEn.firstRecordDate,
+        lastRecordDate: richStatsEn.lastRecordDate,
+        weightPoints: richStatsEn.weightPoints,
+        fatPoints: const [],
+        bmiPoints: const [],
+        monthlyBars: richStatsEn.monthlyBars,
+        totalLoggedDays: 12,
+        spanDays: 90,
+        longestStreak: 4,
+        recordedDayCounts: richStatsEn.recordedDayCounts,
+        favoriteSlotLabel: 'Morning',
+        favoriteSlotPercent: 80,
+        timeSlotCounts: const [10, 2, 0, 0],
+        earliestTimeLabel: '07:20',
+        bestMonthLabel: 'Nov',
+        bestMonthSummary: '2 logs',
+        weightFirst: 82.0,
+        weightLatest: 68.0,
+        weightLowest: 68.0,
+        weightDelta: -14.0,
+        goalDisplay: 65.0,
+        weightUnit: 'kg',
+        funEquivalence: 'About 2.8 rice bags',
+        fatFirst: null,
+        fatLatest: null,
+        fatDelta: null,
+        bmiStart: null,
+        bmiLatest: null,
+        bmiStartStage: null,
+        bmiLatestStage: null,
+        bmiStagesImproved: 0,
+        extraHighlights: const [],
+        personaTitle: 'Steady',
+        personaBadge: 'STEADY',
+        defaultReflection: 'Keep going.',
+      );
+      expect(
+        annualDeckSlides(weightOnlyStats),
+        const [
+          AnnualDeckSlideKind.cover,
+          AnnualDeckSlideKind.weightJourney,
+          AnnualDeckSlideKind.rhythmHeatmap,
+          AnnualDeckSlideKind.weighInHabits,
+          AnnualDeckSlideKind.closingMedal,
+        ],
+      );
+    },
+  );
+
+  for (final locale in const [Locale('zh'), Locale('en')]) {
+    testWidgets(
+      'AiChatPage annual 3:4 deck flow (${locale.languageCode}) pages, saves single & batch, and shares batch on 320px',
+      (tester) async {
+        addTearDown(tester.view.reset);
+        tester.view.physicalSize = const Size(320, 844);
+        tester.view.devicePixelRatio = 1.0;
+        SharedPreferences.setMockInitialValues({});
+
+        const reply = '''
+已为你准备好 2026 年度身体总结，支持长海报和短图套卡。
+
+```poise-charts
+{"charts":[{"type":"annual_summary","title":"2026 年度身体总结","year":2026,"reflection":"Calm consistency beats short bursts every time."}]}
+```
+''';
+
+        final vault = _FakeKeyVault(
+          jsonEncode({
+            'keys': {'gemini': 'AQ.test-annual-deck-key'},
+          }),
+        );
+        final client = MockClient((_) async {
+          final sse =
+              'data: ${jsonEncode({'candidates': [{'content': {'parts': [{'text': reply}]}}]})}\n\n';
+          return http.Response(
+            sse,
+            200,
+            headers: {'content-type': 'text/event-stream; charset=utf-8'},
+          );
+        });
+        final service = GeminiBodyService(client: client, vault: vault);
+        final scheduler = _FakeAnnualScheduler();
+        final data = BodyData(
+          jin: true,
+          height: 168,
+          goal: 65.0,
+          records: [
+            Measurement(
+              id: 'r1',
+              time: DateTime(2026, 4, 15, 7, 30),
+              kg: 90.0,
+              fat: 28.5,
+              extras: {'脂肪量': '25.6 kg'},
+            ),
+            Measurement(
+              id: 'r2',
+              time: DateTime(2026, 8, 20, 7, 45),
+              kg: 76.0,
+              fat: 22.0,
+              extras: {'脂肪量': '16.7 kg'},
+            ),
+            Measurement(
+              id: 'r3',
+              time: DateTime(2026, 12, 17, 7, 25),
+              kg: 66.6,
+              fat: 18.8,
+              extras: {'脂肪量': '12.5 kg'},
+            ),
+          ],
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            locale: locale,
+            supportedLocales: const [Locale('zh'), Locale('en')],
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            theme: appleTheme(brightness: Brightness.dark),
+            home: AiChatPage(
+              data: data,
+              initialRange: 365,
+              service: service,
+              scheduler: scheduler,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey('ai-starter-0')));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey('ai-chart-save-chart-0')));
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey('annual-format-deck')));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey('annual-deck-pageview')),
+          findsOneWidget,
+        );
+        expect(find.text('1/6'), findsOneWidget);
+
+        // Page through slides 1..6 and verify localization + closing QR.
+        for (var idx = 0; idx < 6; idx++) {
+          expect(find.text('${idx + 1}/6'), findsOneWidget);
+          if (locale == const Locale('en')) {
+            final han = RegExp(r'[\u4e00-\u9fff]');
+            final cardTexts = tester.widgetList<Text>(
+              find.descendant(
+                of: find.byKey(const ValueKey('annual-deck-pageview')),
+                matching: find.byType(Text),
+              ),
+            );
+            for (final t in cardTexts) {
+              expect(
+                han.hasMatch(t.data ?? ''),
+                isFalse,
+                reason: 'Unexpected Han text in EN card ${idx + 1}: ${t.data}',
+              );
+            }
+          }
+          if (idx == 5) {
+            expect(
+              find.byKey(const ValueKey('annual-poster-website-qr')),
+              findsOneWidget,
+            );
+          } else {
+            await tester.tap(find.byKey(const ValueKey('annual-deck-next-btn')));
+            await tester.pumpAndSettle();
+          }
+        }
+
+        // Batch share all 6 cards (keeps modal open).
+        await tester.tap(find.byKey(const ValueKey('annual-poster-share-btn')));
+        for (
+          var i = 0;
+          i < 120 && scheduler.sharedImageBatches.isEmpty;
+          i++
+        ) {
+          await tester.pump(const Duration(milliseconds: 30));
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 50)),
+          );
+        }
+        await tester.pumpAndSettle();
+
+        expect(scheduler.sharedImageBatches.length, 1);
+        final batch = scheduler.sharedImageBatches.first;
+        expect(batch.length, 6);
+        for (var i = 0; i < batch.length; i++) {
+          expect(batch[i].$2, contains('card0${i + 1}_'));
+          expect(batch[i].$1.sublist(0, 4), [0x89, 0x50, 0x4E, 0x47]);
+        }
+
+        // Batch save all 6 cards (saves 6 PNGs and closes modal).
+        await tester.tap(find.byKey(const ValueKey('annual-poster-save-btn')));
+        for (var i = 0; i < 120 && scheduler.savedImages.length < 6; i++) {
+          await tester.pump(const Duration(milliseconds: 30));
+          await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 50)),
+          );
+        }
+        await tester.pumpAndSettle();
+        expect(scheduler.savedImages.length, 6);
+
+        // Reopen modal, switch to deck, and save single card (#1).
+        await tester.tap(find.byKey(const ValueKey('ai-chart-save-chart-0')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('annual-format-deck')));
+        await tester.pumpAndSettle();
+        await tester.tap(
+          find.byKey(const ValueKey('annual-deck-save-single-btn')),
+        );
+        await tester.pump();
+        await tester.runAsync(() async {
+          for (var i = 0; i < 80 && scheduler.savedImages.length < 7; i++) {
+            await Future<void>.delayed(const Duration(milliseconds: 25));
+          }
+        });
+        await tester.pumpAndSettle();
+        expect(scheduler.savedImages.length, 7);
+        expect(scheduler.savedImages.last.$2, contains('card01_'));
+        expect(
+          scheduler.savedImages.last.$1.sublist(0, 4),
+          [0x89, 0x50, 0x4E, 0x47],
+        );
 
         await tester.pump(const Duration(seconds: 5));
         await tester.pumpAndSettle();

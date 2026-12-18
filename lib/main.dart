@@ -1439,6 +1439,46 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                           pngBytes: bytes,
                         );
                       },
+                      onSavePngBatch: (images) async {
+                        var savedCount = 0;
+                        var unsupported = false;
+                        for (final item in images) {
+                          final res = await scheduler.saveChartImage(
+                            item.bytes,
+                            item.fileName,
+                          );
+                          if (res.outcome == AiScheduleOutcome.added) {
+                            savedCount++;
+                          } else if (res.outcome ==
+                              AiScheduleOutcome.unsupportedPlatform) {
+                            unsupported = true;
+                            break;
+                          }
+                        }
+                        if (!mounted) return;
+                        await presentChartBatchSaveResult(
+                          context: context,
+                          savedCount: savedCount,
+                          unsupportedPlatform: unsupported,
+                          images: images,
+                        );
+                      },
+                      onSharePngBatch: (images) async {
+                        final res = await scheduler.shareChartImages(
+                          images,
+                          title: tr(context, '分享整套'),
+                        );
+                        if (!mounted) return;
+                        await presentChartBatchShareResult(
+                          context: context,
+                          openedShareSheet:
+                              res.outcome == AiScheduleOutcome.openedSystemUi,
+                          unsupportedPlatform:
+                              res.outcome ==
+                              AiScheduleOutcome.unsupportedPlatform,
+                          images: images,
+                        );
+                      },
                     );
                   },
                 ),

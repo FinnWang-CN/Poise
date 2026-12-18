@@ -56,6 +56,12 @@ abstract class AiScheduler {
     String? text,
   });
 
+  Future<AiScheduleExecutionResult> shareChartImages(
+    List<({Uint8List bytes, String fileName})> images, {
+    String? title,
+    String? text,
+  });
+
   Future<AiScheduleExecutionResult> shareTextFile(
     String content,
     String fileName, {
@@ -316,6 +322,68 @@ class PlatformAiScheduler implements AiScheduler {
         return const AiScheduleExecutionResult(
           outcome: AiScheduleOutcome.openedSystemUi,
           succeededCount: 1,
+        );
+      }
+      return AiScheduleExecutionResult(
+        outcome: AiScheduleOutcome.failed,
+        detail: raw?['error']?.toString(),
+      );
+    } on MissingPluginException {
+      return const AiScheduleExecutionResult(
+        outcome: AiScheduleOutcome.unsupportedPlatform,
+      );
+    } on PlatformException catch (e) {
+      return AiScheduleExecutionResult(
+        outcome: AiScheduleOutcome.failed,
+        detail: e.message,
+      );
+    }
+  }
+
+  @override
+  Future<AiScheduleExecutionResult> shareChartImages(
+    List<({Uint8List bytes, String fileName})> images, {
+    String? title,
+    String? text,
+  }) async {
+    final valid =
+        images.where((e) => e.bytes.isNotEmpty).toList(growable: false);
+    if (valid.isEmpty) {
+      return const AiScheduleExecutionResult(
+        outcome: AiScheduleOutcome.failed,
+        detail: 'Empty image list',
+      );
+    }
+    if (valid.length == 1) {
+      return shareChartImage(
+        valid.first.bytes,
+        valid.first.fileName,
+        title: title,
+        text: text,
+      );
+    }
+    if (!_isAndroid) {
+      return const AiScheduleExecutionResult(
+        outcome: AiScheduleOutcome.unsupportedPlatform,
+      );
+    }
+    try {
+      final raw = await _channel.invokeMapMethod<String, dynamic>(
+        'shareImages',
+        {
+          'images': [
+            for (final item in valid)
+              {'bytes': item.bytes, 'fileName': item.fileName},
+          ],
+          if (title != null && title.isNotEmpty) 'title': title,
+          if (text != null && text.isNotEmpty) 'text': text,
+        },
+      );
+      final status = raw?['status']?.toString() ?? '';
+      if (status == 'shared') {
+        return AiScheduleExecutionResult(
+          outcome: AiScheduleOutcome.openedSystemUi,
+          succeededCount: valid.length,
         );
       }
       return AiScheduleExecutionResult(

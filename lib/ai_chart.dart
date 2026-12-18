@@ -687,6 +687,160 @@ Future<void> presentChartShareResult({
     );
 }
 
+Future<void> _showMultiImagePreviewDialog(
+  BuildContext context,
+  List<({Uint8List bytes, String fileName})> images,
+) async {
+  if (images.isEmpty) return;
+  final controller = PageController();
+  var index = 0;
+  try {
+    await showDialog<void>(
+      context: context,
+      builder:
+          (c) => StatefulBuilder(
+            builder: (c, setDialogState) {
+              void jumpTo(int target) {
+                final clamped = target.clamp(0, images.length - 1);
+                setDialogState(() => index = clamped);
+                if (controller.hasClients) {
+                  controller.animateToPage(
+                    clamped,
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOutCubic,
+                  );
+                }
+              }
+
+              return AlertDialog(
+                title: Text(tr(c, '套图预览')),
+                content: SizedBox(
+                  width: 340,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          maxWidth: 340,
+                          maxHeight: 400,
+                        ),
+                        child: AspectRatio(
+                          aspectRatio: 3 / 4,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(14),
+                            child: PageView.builder(
+                              controller: controller,
+                              itemCount: images.length,
+                              onPageChanged:
+                                  (v) => setDialogState(() => index = v),
+                              itemBuilder:
+                                  (_, i) => Image.memory(
+                                    images[i].bytes,
+                                    fit: BoxFit.contain,
+                                  ),
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          IconButton(
+                            onPressed:
+                                index > 0 ? () => jumpTo(index - 1) : null,
+                            icon: const Icon(CupertinoIcons.chevron_left),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                          Text(
+                            tr(c, '第 ${index + 1} / ${images.length} 张'),
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: paletteOf(c).text,
+                            ),
+                          ),
+                          IconButton(
+                            onPressed:
+                                index < images.length - 1
+                                    ? () => jumpTo(index + 1)
+                                    : null,
+                            icon: const Icon(CupertinoIcons.chevron_right),
+                            visualDensity: VisualDensity.compact,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        tr(c, '右键或长按图片可保存到本地'),
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: paletteOf(c).secondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                actions: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(c),
+                    child: Text(tr(c, '关闭')),
+                  ),
+                ],
+              );
+            },
+          ),
+    );
+  } finally {
+    controller.dispose();
+  }
+}
+
+Future<void> presentChartBatchSaveResult({
+  required BuildContext context,
+  required int savedCount,
+  required bool unsupportedPlatform,
+  required List<({Uint8List bytes, String fileName})> images,
+}) async {
+  if (!context.mounted) return;
+  if (savedCount > 0) {
+    ScaffoldMessenger.maybeOf(context)
+      ?..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(tr(context, '已保存 $savedCount 张年度套图到相册（Pictures/Poise）')),
+        ),
+      );
+    return;
+  }
+  if (unsupportedPlatform && images.isNotEmpty) {
+    await _showMultiImagePreviewDialog(context, images);
+    return;
+  }
+  ScaffoldMessenger.maybeOf(context)
+    ?..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(tr(context, '保存图表失败，请重试'))));
+}
+
+Future<void> presentChartBatchShareResult({
+  required BuildContext context,
+  required bool openedShareSheet,
+  required bool unsupportedPlatform,
+  required List<({Uint8List bytes, String fileName})> images,
+}) async {
+  if (!context.mounted) return;
+  if (openedShareSheet) return;
+  if (unsupportedPlatform && images.isNotEmpty) {
+    await _showMultiImagePreviewDialog(context, images);
+    return;
+  }
+  ScaffoldMessenger.maybeOf(context)
+    ?..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(content: Text(tr(context, '分享失败，请先保存到相册后再分享'))),
+    );
+}
+
 Future<void> showPoisePosterSheet({
   required BuildContext context,
   required AiChartSpec spec,
@@ -1003,6 +1157,14 @@ class AiChartCard extends StatelessWidget {
   final GeminiBodyService? aiService;
   final Future<void> Function(Uint8List pngBytes, String fileName) onSavePng;
   final Future<void> Function(Uint8List pngBytes, String fileName)? onSharePng;
+  final Future<void> Function(
+    List<({Uint8List bytes, String fileName})> images,
+  )?
+  onSavePngBatch;
+  final Future<void> Function(
+    List<({Uint8List bytes, String fileName})> images,
+  )?
+  onSharePngBatch;
 
   const AiChartCard({
     super.key,
@@ -1012,6 +1174,8 @@ class AiChartCard extends StatelessWidget {
     this.aiService,
     required this.onSavePng,
     this.onSharePng,
+    this.onSavePngBatch,
+    this.onSharePngBatch,
   });
 
   Widget _annualSummaryTeaser(BuildContext context) {
@@ -1170,11 +1334,13 @@ class AiChartCard extends StatelessWidget {
                           aiService: aiService,
                           onSavePng: onSavePng,
                           onSharePng: onSharePng,
+                          onSavePngBatch: onSavePngBatch,
+                          onSharePngBatch: onSharePngBatch,
                         ),
                     icon: const Icon(CupertinoIcons.rosette, size: 15),
                     label: FittedBox(
                       fit: BoxFit.scaleDown,
-                      child: Text(tr(context, '查看并导出长海报')),
+                      child: Text(tr(context, '查看并导出年度海报')),
                     ),
                   ),
                 ),

@@ -77,6 +77,17 @@ class _FakeChartScheduler implements AiScheduler {
   }
 
   @override
+  Future<AiScheduleExecutionResult> shareChartImages(
+    List<({Uint8List bytes, String fileName})> images, {
+    String? title,
+    String? text,
+  }) async =>
+      AiScheduleExecutionResult(
+        outcome: AiScheduleOutcome.openedSystemUi,
+        succeededCount: images.length,
+      );
+
+  @override
   Future<AiScheduleExecutionResult> shareTextFile(
     String content,
     String fileName, {

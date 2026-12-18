@@ -594,6 +594,46 @@ class _AiChatPageState extends State<AiChatPage> {
     );
   }
 
+  Future<void> _handleSaveChartPngBatch(
+    List<({Uint8List bytes, String fileName})> images,
+  ) async {
+    var savedCount = 0;
+    var unsupported = false;
+    for (final item in images) {
+      final result = await _scheduler.saveChartImage(item.bytes, item.fileName);
+      if (result.outcome == AiScheduleOutcome.added) {
+        savedCount++;
+      } else if (result.outcome == AiScheduleOutcome.unsupportedPlatform) {
+        unsupported = true;
+        break;
+      }
+    }
+    if (!mounted) return;
+    await presentChartBatchSaveResult(
+      context: context,
+      savedCount: savedCount,
+      unsupportedPlatform: unsupported,
+      images: images,
+    );
+  }
+
+  Future<void> _handleShareChartPngBatch(
+    List<({Uint8List bytes, String fileName})> images,
+  ) async {
+    final result = await _scheduler.shareChartImages(
+      images,
+      title: tr(context, '分享整套'),
+    );
+    if (!mounted) return;
+    await presentChartBatchShareResult(
+      context: context,
+      openedShareSheet: result.outcome == AiScheduleOutcome.openedSystemUi,
+      unsupportedPlatform:
+          result.outcome == AiScheduleOutcome.unsupportedPlatform,
+      images: images,
+    );
+  }
+
   Future<void> _regenerateLast() async {
     if (_streaming || _messages.isEmpty) return;
     var userIdx = -1;
@@ -995,6 +1035,8 @@ class _AiChatPageState extends State<AiChatPage> {
                     aiService: _service,
                     onSavePng: _handleSaveChartPng,
                     onSharePng: _handleShareChartPng,
+                    onSavePngBatch: _handleSaveChartPngBatch,
+                    onSharePngBatch: _handleShareChartPngBatch,
                   ),
                 ],
               ],
