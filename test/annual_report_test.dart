@@ -1,0 +1,321 @@
+import 'dart:convert';
+import 'dart:typed_data';
+import 'package:bodylog/ai_actions.dart';
+import 'package:bodylog/ai_chart.dart';
+import 'package:bodylog/ai_chat_page.dart';
+import 'package:bodylog/ai_scheduler.dart';
+import 'package:bodylog/ai_service.dart';
+import 'package:bodylog/annual_report.dart';
+import 'package:bodylog/design.dart';
+import 'package:bodylog/model.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class _FakeKeyVault implements AiKeyVault {
+  String? value;
+  _FakeKeyVault([this.value]);
+  @override
+  Future<String?> read() async => value;
+  @override
+  Future<void> write(String v) async => value = v;
+  @override
+  Future<void> delete() async => value = null;
+}
+
+class _FakeAnnualScheduler implements AiScheduler {
+  final List<(Uint8List bytes, String fileName)> savedImages = [];
+  final List<(Uint8List bytes, String fileName, String? title)> sharedImages = [];
+
+  @override
+  Future<AiScheduleExecutionResult> addCalendarEvents(
+    List<AiScheduleAction> events, {
+    DateTime? now,
+  }) async =>
+      const AiScheduleExecutionResult(outcome: AiScheduleOutcome.added);
+
+  @override
+  Future<AiScheduleExecutionResult> openCalendarEvent(
+    AiScheduleAction event, {
+    DateTime? now,
+  }) async =>
+      const AiScheduleExecutionResult(
+        outcome: AiScheduleOutcome.openedSystemUi,
+      );
+
+  @override
+  Future<AiScheduleExecutionResult> setAlarm(AiScheduleAction alarm) async =>
+      const AiScheduleExecutionResult(outcome: AiScheduleOutcome.added);
+
+  @override
+  Future<AiScheduleExecutionResult> saveChartImage(
+    Uint8List pngBytes,
+    String fileName,
+  ) async {
+    savedImages.add((pngBytes, fileName));
+    return const AiScheduleExecutionResult(
+      outcome: AiScheduleOutcome.added,
+      succeededCount: 1,
+    );
+  }
+
+  @override
+  Future<AiScheduleExecutionResult> shareChartImage(
+    Uint8List pngBytes,
+    String fileName, {
+    String? title,
+    String? text,
+  }) async {
+    sharedImages.add((pngBytes, fileName, title));
+    return const AiScheduleExecutionResult(
+      outcome: AiScheduleOutcome.openedSystemUi,
+      succeededCount: 1,
+    );
+  }
+}
+
+void main() {
+  test(
+    'computeAnnualReportStats computes streak, time slot, rice equivalence, BMI tiers and extras',
+    () {
+      final now = DateTime(2026, 12, 18, 9, 0);
+      final data = BodyData(
+        jin: true,
+        height: 168,
+        goal: 65.0,
+        records: [
+          Measurement(
+            id: 'a1',
+            time: DateTime(2026, 5, 1, 7, 15),
+            kg: 106.1, // 212.2 jin, BMI ~37.6
+            fat: 34.5,
+            extras: {'脂肪量': '36.6 kg', '内脏脂肪': '19.0'},
+          ),
+          Measurement(
+            id: 'a2',
+            time: DateTime(2026, 5, 2, 7, 30),
+            kg: 105.0,
+            fat: 34.0,
+            extras: {'脂肪量': '35.7 kg', '内脏脂肪': '18.5'},
+          ),
+          Measurement(
+            id: 'a3',
+            time: DateTime(2026, 5, 3, 7, 45),
+            kg: 104.2,
+            fat: 33.5,
+            extras: {'脂肪量': '34.9 kg', '内脏脂肪': '18.0'},
+          ),
+          Measurement(
+            id: 'a4',
+            time: DateTime(2026, 9, 15, 8, 10),
+            kg: 80.0,
+            fat: 25.0,
+            extras: {'脂肪量': '20.0 kg', '内脏脂肪': '10.0'},
+          ),
+          Measurement(
+            id: 'a5',
+            time: DateTime(2026, 12, 17, 7, 20),
+            kg: 66.6, // 133.2 jin, BMI ~23.6
+            fat: 18.8,
+            extras: {'脂肪量': '12.5 kg', '内脏脂肪': '5.0'},
+          ),
+        ],
+      );
+
+      expect(availableAnnualYears(data), [2026]);
+      final stats = computeAnnualReportStats(
+        data: data,
+        year: 2026,
+        english: false,
+        now: now,
+      );
+
+      expect(stats.totalLoggedDays, 5);
+      expect(stats.longestStreak, 3);
+      expect(stats.favoriteSlotLabel, '清晨 05–10点');
+      expect(stats.favoriteSlotPercent, 100);
+      expect(stats.earliestTimeLabel, '07:15');
+      expect(stats.weightDelta, closeTo(-79.0, 0.1));
+      expect(stats.funEquivalence, contains('7.9 袋 10 斤大米'));
+      expect(stats.bmiStagesImproved, 2); // Obese (3) -> Healthy (1)
+      expect(stats.extraHighlights.map((e) => e.label), ['脂肪量', '内脏脂肪']);
+      expect(stats.personaTitle, '长期主义破壁者');
+    },
+  );
+
+  test('computeAnnualReportStats handles sparse single-record data safely', () {
+    final now = DateTime(2026, 12, 18, 9, 0);
+    final data = BodyData(
+      records: [
+        Measurement(
+          id: 's1',
+          time: DateTime(2026, 12, 17),
+          dateOnly: true,
+          kg: 68.0,
+        ),
+      ],
+    );
+    final stats = computeAnnualReportStats(
+      data: data,
+      year: 2026,
+      english: true,
+      now: now,
+    );
+    expect(stats.totalLoggedDays, 1);
+    expect(stats.longestStreak, 1);
+    expect(stats.weightDelta, isNull);
+    expect(stats.favoriteSlotLabel, isNull);
+    expect(stats.extraHighlights, isEmpty);
+  });
+
+  test('parseChartsJson parses annual_summary with year and reflection', () {
+    const raw = '''
+{"charts":[{"type":"annual_summary","title":"2026 年度身体总结","year":2026,"reflection":"稳步前行的一年。"}]}
+''';
+    final parsed = parseChartsJson(raw);
+    expect(parsed.length, 1);
+    expect(parsed.first.type, AiChartType.annualSummary);
+    expect(parsed.first.year, 2026);
+    expect(parsed.first.reflection, '稳步前行的一年。');
+  });
+
+  for (final locale in const [Locale('zh'), Locale('en')]) {
+    testWidgets(
+      'AiChatPage opens annual long poster, switches to obsidianGold and exports PNG on 320px (${locale.languageCode})',
+      (tester) async {
+        await tester.binding.setSurfaceSize(const Size(320, 844));
+        addTearDown(() => tester.binding.setSurfaceSize(null));
+        SharedPreferences.setMockInitialValues({});
+
+        const reply = '''
+已为你准备好 2026 年度身体总结海报，点击下方按钮即可查看完整长图并保存。
+
+```poise-charts
+{"charts":[{"type":"annual_summary","title":"2026 年度身体总结","year":2026,"reflection":"这一年每一步都算数。"}]}
+```
+''';
+
+        final vault = _FakeKeyVault(
+          jsonEncode({
+            'keys': {'gemini': 'AQ.test-annual-key'},
+          }),
+        );
+        final client = MockClient((_) async {
+          final sse =
+              'data: ${jsonEncode({'candidates': [{'content': {'parts': [{'text': reply}]}}]})}\n\n';
+          return http.Response(
+            sse,
+            200,
+            headers: {'content-type': 'text/event-stream; charset=utf-8'},
+          );
+        });
+        final service = GeminiBodyService(client: client, vault: vault);
+        final scheduler = _FakeAnnualScheduler();
+        final data = BodyData(
+          jin: true,
+          goal: 65.0,
+          records: [
+            Measurement(
+              id: 'r1',
+              time: DateTime(2026, 4, 15, 7, 30),
+              kg: 90.0,
+              fat: 28.5,
+              extras: {'脂肪量': '25.6 kg'},
+            ),
+            Measurement(
+              id: 'r2',
+              time: DateTime(2026, 8, 20, 7, 45),
+              kg: 76.0,
+              fat: 22.0,
+              extras: {'脂肪量': '16.7 kg'},
+            ),
+            Measurement(
+              id: 'r3',
+              time: DateTime(2026, 12, 17, 7, 25),
+              kg: 66.6,
+              fat: 18.8,
+              extras: {'脂肪量': '12.5 kg'},
+            ),
+          ],
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            locale: locale,
+            supportedLocales: const [Locale('zh'), Locale('en')],
+            localizationsDelegates: GlobalMaterialLocalizations.delegates,
+            theme: appleTheme(brightness: Brightness.dark),
+            home: AiChatPage(
+              data: data,
+              initialRange: 365,
+              service: service,
+              scheduler: scheduler,
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(const ValueKey('ai-starter-0')));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const ValueKey('ai-chart-card-chart-0')), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('ai-chart-save-chart-0')));
+        await tester.pumpAndSettle();
+
+        expect(find.byType(PoiseAnnualLongPoster), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('annual-theme-obsidianGold')));
+        await tester.pumpAndSettle();
+
+        final shareBtn = find.byKey(const ValueKey('annual-poster-share-btn'));
+        final saveBtn = find.byKey(const ValueKey('annual-poster-save-btn'));
+        expect(shareBtn, findsOneWidget);
+        expect(saveBtn, findsOneWidget);
+
+        await tester.tap(shareBtn);
+        await tester.pump();
+        await tester.runAsync(() async {
+          for (var i = 0; i < 80 && scheduler.sharedImages.isEmpty; i++) {
+            await Future<void>.delayed(const Duration(milliseconds: 25));
+          }
+        });
+        await tester.pumpAndSettle();
+
+        expect(scheduler.sharedImages.length, 1);
+        final shared = scheduler.sharedImages.first;
+        expect(shared.$2, startsWith('poise_annual_2026_'));
+        expect(shared.$2, endsWith('.png'));
+        expect(shared.$1.sublist(0, 4), [0x89, 0x50, 0x4E, 0x47]);
+        // Modal remains open after direct sharing so user can also save.
+        expect(find.byType(PoiseAnnualLongPoster), findsOneWidget);
+
+        await tester.tap(saveBtn);
+        await tester.pump();
+        await tester.runAsync(() async {
+          for (var i = 0; i < 80 && scheduler.savedImages.isEmpty; i++) {
+            await Future<void>.delayed(const Duration(milliseconds: 25));
+          }
+        });
+        await tester.pumpAndSettle();
+
+        expect(scheduler.savedImages.length, 1);
+        final saved = scheduler.savedImages.first;
+        expect(saved.$2, startsWith('poise_annual_2026_'));
+        expect(saved.$2, endsWith('.png'));
+        expect(saved.$1.sublist(0, 4), [0x89, 0x50, 0x4E, 0x47]);
+
+        await tester.pump(const Duration(seconds: 5));
+        await tester.pumpAndSettle();
+
+        final err = tester.takeException();
+        expect(
+          err,
+          isNull,
+          reason: err is FlutterError ? err.toStringDeep() : err?.toString(),
+        );
+      },
+    );
+  }
+}

@@ -4,6 +4,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'ai_actions.dart';
+import 'ai_chart.dart';
 import 'ai_config_sheet.dart';
 import 'ai_scheduler.dart';
 import 'ai_service.dart';
@@ -565,6 +566,34 @@ class _AiChatPageState extends State<AiChatPage> {
     }
   }
 
+  Future<void> _handleSaveChartPng(Uint8List pngBytes, String fileName) async {
+    final result = await _scheduler.saveChartImage(pngBytes, fileName);
+    if (!mounted) return;
+    await presentChartSaveResult(
+      context: context,
+      savedToGallery: result.outcome == AiScheduleOutcome.added,
+      unsupportedPlatform:
+          result.outcome == AiScheduleOutcome.unsupportedPlatform,
+      pngBytes: pngBytes,
+    );
+  }
+
+  Future<void> _handleShareChartPng(Uint8List pngBytes, String fileName) async {
+    final result = await _scheduler.shareChartImage(
+      pngBytes,
+      fileName,
+      title: tr(context, '分享海报'),
+    );
+    if (!mounted) return;
+    await presentChartShareResult(
+      context: context,
+      openedShareSheet: result.outcome == AiScheduleOutcome.openedSystemUi,
+      unsupportedPlatform:
+          result.outcome == AiScheduleOutcome.unsupportedPlatform,
+      pngBytes: pngBytes,
+    );
+  }
+
   Future<void> _regenerateLast() async {
     if (_streaming || _messages.isEmpty) return;
     var userIdx = -1;
@@ -882,7 +911,8 @@ class _AiChatPageState extends State<AiChatPage> {
     final waitingFirstToken =
         isStreamingThis &&
         parsed.visibleText.isEmpty &&
-        !parsed.hasPendingActionsBlock;
+        !parsed.hasPendingActionsBlock &&
+        !parsed.hasPendingChartsBlock;
 
     return Align(
       alignment: Alignment.centerLeft,
@@ -931,6 +961,43 @@ class _AiChatPageState extends State<AiChatPage> {
                           ? Theme.of(context).colorScheme.error
                           : p.text,
                 ),
+              if (isStreamingThis && parsed.hasPendingChartsBlock) ...[
+                if (parsed.visibleText.isNotEmpty) const SizedBox(height: 10),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: 12,
+                      height: 12,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 1.8,
+                        color: p.accentColor,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        tr(context, '正在生成数据图表…'),
+                        style: TextStyle(fontSize: 12, color: p.secondary),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              if (!isStreamingThis && parsed.charts.isNotEmpty) ...[
+                for (var i = 0; i < parsed.charts.length; i++) ...[
+                  if (parsed.visibleText.isNotEmpty || i > 0)
+                    const SizedBox(height: 10),
+                  AiChartCard(
+                    spec: parsed.charts[i],
+                    data: widget.data,
+                    fallbackRangeDays: msg.rangeDays,
+                    aiService: _service,
+                    onSavePng: _handleSaveChartPng,
+                    onSharePng: _handleShareChartPng,
+                  ),
+                ],
+              ],
               if (isStreamingThis && parsed.hasPendingActionsBlock) ...[
                 if (parsed.visibleText.isNotEmpty) const SizedBox(height: 10),
                 Row(

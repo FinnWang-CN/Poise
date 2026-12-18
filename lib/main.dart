@@ -1,8 +1,10 @@
+import 'ai_chart.dart';
 import 'ai_chat_page.dart';
 import 'ai_config_sheet.dart';
 import 'ai_floating_button.dart';
 import 'ai_scheduler.dart';
 import 'ai_service.dart';
+import 'annual_report.dart';
 import 'calendar_month_transition.dart';
 import 'comparison_page.dart';
 import 'support_author.dart';
@@ -18,8 +20,8 @@ import 'design.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
-import 'package:fl_chart/fl_chart.dart';
 import 'model.dart';
+import 'poise_charts.dart';
 import 'store.dart';
 import 'health_page.dart';
 import 'file_import_page.dart';
@@ -1137,33 +1139,24 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             : '';
     final values = daily.map((r) => r.value).toList();
     final delta = values.length > 1 ? values.last - values.first : null;
-    final spots =
-        daily
-            .map(
-              (r) => FlSpot(
-                DateTime.utc(r.time.year, r.time.month, r.time.day)
-                    .difference(
-                      DateTime.utc(start.year, start.month, start.day),
-                    )
-                    .inDays
-                    .toDouble(),
-                r.value,
-              ),
-            )
-            .toList();
     final goal = data.displayWeight(data.goal);
-    final bounds = [
-      ...values,
-      if (activeMetric == 0 && values.isNotEmpty) goal,
-    ];
-    final minY =
-        bounds.isEmpty
-            ? 0.0
-            : bounds.reduce(min) - (activeMetric == 0 ? 1 : 0.5);
-    final maxY =
-        bounds.isEmpty
-            ? 1.0
-            : bounds.reduce(max) + (activeMetric == 0 ? 1 : 0.5);
+    final metricKey =
+        activeMetric == 3 && chosen != null
+            ? chosen
+            : activeMetric == 1
+            ? 'fat'
+            : activeMetric == 2
+            ? 'bmi'
+            : 'weight';
+    final trendChartTitle =
+        activeMetric == 3 && chosen != null
+            ? chosen
+            : activeMetric == 1
+            ? tr(context, '体脂率')
+            : activeMetric == 2
+            ? 'BMI'
+            : tr(context, '体重');
+    final cp = PoiseChartPalette.fromBrightness(Theme.of(context).brightness);
     return ListView(
       padding: EdgeInsets.fromLTRB(20, 8, 20, 24),
       children: [
@@ -1184,6 +1177,108 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 icon: Icon(CupertinoIcons.arrow_right_arrow_left, size: 16),
                 label: Text(tr(context, '数据对比')),
               ),
+              if (data.allRecords.isNotEmpty)
+                TextButton.icon(
+                  key: const ValueKey('trends-annual-report'),
+                  onPressed: () {
+                    final scheduler =
+                        widget.aiScheduler ?? const PlatformAiScheduler();
+                    showAnnualReportSheet(
+                      context: context,
+                      data: data,
+                      aiService: aiService,
+                      onSavePng: (bytes, fileName) async {
+                        final res = await scheduler.saveChartImage(
+                          bytes,
+                          fileName,
+                        );
+                        if (!mounted) return;
+                        await presentChartSaveResult(
+                          context: context,
+                          savedToGallery: res.outcome == AiScheduleOutcome.added,
+                          unsupportedPlatform:
+                              res.outcome ==
+                              AiScheduleOutcome.unsupportedPlatform,
+                          pngBytes: bytes,
+                        );
+                      },
+                      onSharePng: (bytes, fileName) async {
+                        final res = await scheduler.shareChartImage(
+                          bytes,
+                          fileName,
+                          title: tr(context, '分享海报'),
+                        );
+                        if (!mounted) return;
+                        await presentChartShareResult(
+                          context: context,
+                          openedShareSheet:
+                              res.outcome == AiScheduleOutcome.openedSystemUi,
+                          unsupportedPlatform:
+                              res.outcome ==
+                              AiScheduleOutcome.unsupportedPlatform,
+                          pngBytes: bytes,
+                        );
+                      },
+                    );
+                  },
+                  icon: Icon(CupertinoIcons.rosette, size: 16),
+                  label: Text(tr(context, '年度总结')),
+                ),
+              if (daily.isNotEmpty)
+                TextButton.icon(
+                  key: const ValueKey('trends-export-poster'),
+                  onPressed: () {
+                    final scheduler =
+                        widget.aiScheduler ?? const PlatformAiScheduler();
+                    showPoisePosterSheet(
+                      context: context,
+                      spec: AiChartSpec(
+                        id: 'trends-poster',
+                        type: AiChartType.line,
+                        title: trendChartTitle,
+                        metric: metricKey,
+                        rangeDays: range,
+                        showGoal: activeMetric == 0,
+                      ),
+                      data: data,
+                      fallbackRangeDays: range,
+                      onSavePng: (bytes, fileName) async {
+                        final res = await scheduler.saveChartImage(
+                          bytes,
+                          fileName,
+                        );
+                        if (!mounted) return;
+                        await presentChartSaveResult(
+                          context: context,
+                          savedToGallery: res.outcome == AiScheduleOutcome.added,
+                          unsupportedPlatform:
+                              res.outcome ==
+                              AiScheduleOutcome.unsupportedPlatform,
+                          pngBytes: bytes,
+                        );
+                      },
+                      onSharePng: (bytes, fileName) async {
+                        final res = await scheduler.shareChartImage(
+                          bytes,
+                          fileName,
+                          title: tr(context, '分享海报'),
+                        );
+                        if (!mounted) return;
+                        await presentChartShareResult(
+                          context: context,
+                          openedShareSheet:
+                              res.outcome == AiScheduleOutcome.openedSystemUi,
+                          unsupportedPlatform:
+                              res.outcome ==
+                              AiScheduleOutcome.unsupportedPlatform,
+                          pngBytes: bytes,
+                        );
+                      },
+                    );
+                  },
+                  icon: Icon(CupertinoIcons.photo, size: 16),
+                  label: Text(tr(context, '导出海报')),
+                ),
             ],
           ),
         ),
@@ -1255,133 +1350,31 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 ],
               ),
               SizedBox(height: 18),
-              if (spots.isEmpty)
+              if (daily.isEmpty)
                 empty(
                   '这个区间还没有数据',
                   activeMetric == 1 ? '填写体脂率后，就能在这里看见趋势。' : '添加记录后，变化会在这里呈现。',
                 )
               else
-                SizedBox(
-                  height: 240,
-                  child: LineChart(
-                    LineChartData(
-                      minX: 0,
-                      maxX: (range - 1).toDouble(),
-                      minY: minY,
-                      maxY: maxY,
-                      clipData: FlClipData.all(),
-                      borderData: FlBorderData(show: false),
-                      gridData: FlGridData(
-                        drawVerticalLine: false,
-                        getDrawingHorizontalLine:
-                            (_) => FlLine(
-                              color: paletteOf(
-                                context,
-                              ).line.withValues(alpha: .6),
-                              strokeWidth: .7,
-                              dashArray: [3, 4],
-                            ),
-                      ),
-                      titlesData: FlTitlesData(
-                        topTitles: AxisTitles(
-                          sideTitles: SideTitles(showTitles: false),
-                        ),
-                        rightTitles: AxisTitles(
-                          sideTitles: SideTitles(showTitles: false),
-                        ),
-                        leftTitles: AxisTitles(
-                          sideTitles: SideTitles(
-                            showTitles: true,
-                            reservedSize: 42,
-                            getTitlesWidget:
-                                (v, meta) => Text(
-                                  tr(context, v.toStringAsFixed(1)),
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    color: paletteOf(context).secondary,
-                                  ),
-                                ),
-                          ),
-                        ),
-                        bottomTitles: AxisTitles(
-                          sideTitles: SideTitles(
-                            showTitles: true,
-                            reservedSize: 28,
-                            interval: (range - 1) / 3,
-                            getTitlesWidget: (v, meta) {
-                              final d = start.add(Duration(days: v.round()));
-                              return Padding(
-                                padding: EdgeInsets.only(top: 8),
-                                child: Text(
-                                  tr(context, '${d.month}/${d.day}'),
-                                  style: TextStyle(
-                                    fontSize: 10,
-                                    color: paletteOf(context).secondary,
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                      ),
-                      extraLinesData: ExtraLinesData(
-                        horizontalLines: [
-                          if (activeMetric == 0)
-                            HorizontalLine(
-                              y: goal,
-                              color: Colors.orange,
-                              strokeWidth: 1,
-                              dashArray: [5, 5],
-                            ),
-                        ],
-                      ),
-                      lineTouchData: LineTouchData(
-                        touchTooltipData: LineTouchTooltipData(
-                          getTooltipItems:
-                              (items) =>
-                                  items.map((s) {
-                                    final d = start.add(
-                                      Duration(days: s.x.round()),
-                                    );
-                                    return LineTooltipItem(
-                                      tr(
-                                        context,
-                                        '${d.month}/${d.day}\n${s.y.toStringAsFixed(1)} $unit',
-                                      ),
-                                      TextStyle(color: Colors.white),
-                                    );
-                                  }).toList(),
-                        ),
-                      ),
-                      lineBarsData: [
-                        LineChartBarData(
-                          spots: spots,
-                          isCurved: spots.length > 2,
-                          curveSmoothness: .18,
-                          preventCurveOverShooting: true,
-                          preventCurveOvershootingThreshold: 4,
-                          isStrokeCapRound: true,
-                          isStrokeJoinRound: true,
-                          color: paletteOf(context).accentColor,
-                          barWidth: 2.5,
-                          dotData: FlDotData(show: daily.length < 10),
-                          belowBarData: BarAreaData(
-                            show: true,
-                            gradient: LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [
-                                paletteOf(
-                                  context,
-                                ).accentColor.withValues(alpha: .15),
-                                paletteOf(
-                                  context,
-                                ).accentColor.withValues(alpha: .01),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
+                Container(
+                  padding: const EdgeInsets.fromLTRB(10, 12, 10, 8),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(16),
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [cp.bgTop, cp.bgBottom],
+                    ),
+                    border: Border.all(color: cp.border, width: .8),
+                  ),
+                  child: SizedBox(
+                    height: 230,
+                    child: PoiseTrendCanvas(
+                      points: daily,
+                      unit: unit,
+                      goalValue: activeMetric == 0 ? goal : null,
+                      english: isEnglish(context),
+                      palette: cp,
                     ),
                   ),
                 ),

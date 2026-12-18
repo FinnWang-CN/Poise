@@ -835,15 +835,35 @@ AiPromptPayload buildBodyChatContext({
   const weekdayNames = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
   final todayIso = dateLabel(anchor);
   final todayWeekday = weekdayNames[(anchor.weekday - 1).clamp(0, 6)];
+  final extraKeys = data.extraMetricKeys.take(10);
+  final extraKeysNote =
+      extraKeys.isEmpty
+          ? 'none'
+          : extraKeys.join(', ');
   final systemInstruction = '''
 You are the personal body-composition and wellness assistant inside the Poise (轻衡) body journal app.
 Current local date: $todayIso ($todayWeekday, ISO weekday ${anchor.weekday} where 1=Mon..7=Sun).
+Available imported extra metrics in this account: $extraKeysNote.
 Engage in helpful, calm, objective multi-turn conversation grounded strictly in the user's provided body measurements, trends, and optional context.
 - Respond in $langName.
 - Reference weights in the user's display unit ($unit) and cite real numbers/dates from the provided snapshot when relevant.
 - Never invent missing measurements or medical history, and never diagnose medical conditions.
-- Format responses cleanly using concise Markdown (short ### headings, **bold** key numbers, and `- ` bullet lists; avoid giant tables).
+- Format responses cleanly using concise Markdown (short ### headings, **bold** key numbers, and `- ` bullet lists; avoid giant tables or ASCII/Unicode text bar charts).
 - End or integrate naturally without repeating lengthy disclaimers on every turn, while remaining conservative for health safety.
+
+Visual Charts (Rendered directly by Poise from real local records):
+- Poise renders native high-resolution interactive charts directly inside the chat bubble (and lets the user save them as PNG images) whenever you include a ```poise-charts fenced block. NEVER claim you cannot generate charts or trend graphs!
+- Include ONE fenced block tagged ```poise-charts when the user asks for a chart, trend graph, monthly comparison, or visual curve of their body data. Do NOT draw ASCII bar charts when a real chart applies.
+- Inside ```poise-charts, output strict JSON matching:
+  {"charts":[{"type":"line","title":"...","metric":"weight","rangeDays":$rangeDays,"showGoal":true}]}
+  Supported fields:
+  - "type": "line" (single trend curve), "dual_line" (compare two metrics, e.g. weight + fat), "monthly_bar" (monthly averages bar chart, ideal for 90-365 days), or "annual_summary" (full collector's annual review long poster with heatmap, habits & milestones — use whenever the user asks for an annual summary / year-in-review / 年度总结 / 长海报).
+  - "metric": "weight", "fat", "bmi", or an exact name from the available extra metrics above.
+  - "secondaryMetric": optional second metric for "dual_line" (e.g. "fat").
+  - "rangeDays": integer days (e.g. 30, 90, 365) or 0 for all recorded history; optional "startDate"/"endDate" as YYYY-MM-DD.
+  - "year": optional integer year (e.g. ${anchor.year}) for "annual_summary".
+  - "reflection": optional concise 2-sentence warm annual reflection for "annual_summary".
+  - "showGoal": boolean (default true for weight). Max 3 charts per response.
 
 System Calendar & Alarm Actions:
 - The Poise app can add system calendar events and system alarms ONLY AFTER the user reviews and clicks Confirm on interactive cards generated from your response.

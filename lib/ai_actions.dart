@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:math' as math;
+import 'ai_chart.dart';
 
 enum AiScheduleActionType { calendarEvent, alarm }
 
@@ -176,12 +177,16 @@ class AiScheduleAction {
 class ParsedAiMessage {
   final String visibleText;
   final List<AiScheduleAction> actions;
+  final List<AiChartSpec> charts;
   final bool hasPendingActionsBlock;
+  final bool hasPendingChartsBlock;
 
   const ParsedAiMessage({
     required this.visibleText,
     required this.actions,
+    this.charts = const [],
     this.hasPendingActionsBlock = false,
+    this.hasPendingChartsBlock = false,
   });
 }
 
@@ -190,8 +195,13 @@ final _closedActionFencePattern = RegExp(
   caseSensitive: false,
 );
 
-final _openActionFencePattern = RegExp(
-  r'```\s*poise(?:-actions?)?\b[\s\S]*$',
+final _closedChartFencePattern = RegExp(
+  r'```\s*poise-charts\b[^\n]*\r?\n([\s\S]*?)```',
+  caseSensitive: false,
+);
+
+final _openPoiseFencePattern = RegExp(
+  r'```\s*poise(?:-(actions?|charts?))?\b[\s\S]*$',
   caseSensitive: false,
 );
 
@@ -201,41 +211,63 @@ ParsedAiMessage parseAiMessageContent(String raw, {bool isStreaming = false}) {
   }
 
   final actions = <AiScheduleAction>[];
+  final charts = <AiChartSpec>[];
+
   var visible = raw.replaceAllMapped(_closedActionFencePattern, (match) {
     final body = match.group(1)?.trim() ?? '';
     actions.addAll(_parseActionsJson(body, startIndex: actions.length));
     return '';
   });
 
-  var hasPending = false;
-  final openMatch = _openActionFencePattern.firstMatch(visible);
-  if (openMatch != null) {
+  visible = visible.replaceAllMapped(_closedChartFencePattern, (match) {
+    final body = match.group(1)?.trim() ?? '';
+    charts.addAll(parseChartsJson(body, startIndex: charts.length));
+    return '';
+  });
+
+  var hasPendingActions = false;
+  var hasPendingCharts = false;
+
+  // Handle unclosed poise fences (either still streaming or truncated output).
+  while (true) {
+    final openMatch = _openPoiseFencePattern.firstMatch(visible);
+    if (openMatch == null) break;
+    final tagKind = (openMatch.group(1) ?? '').toLowerCase();
+    final isChartTag = tagKind.startsWith('chart');
     if (isStreaming) {
-      hasPending = true;
-      visible = visible.substring(0, openMatch.start);
-    } else {
-      final tail = visible.substring(openMatch.start);
-      final newlineIdx = tail.indexOf('\n');
-      if (newlineIdx != -1) {
-        final maybeJson = tail.substring(newlineIdx + 1).trim();
-        final recovered = _parseActionsJson(
-          maybeJson,
-          startIndex: actions.length,
-        );
-        if (recovered.isNotEmpty) {
-          actions.addAll(recovered);
-        }
-        visible = visible.substring(0, openMatch.start);
+      if (isChartTag) {
+        hasPendingCharts = true;
+      } else {
+        hasPendingActions = true;
       }
+      visible = visible.substring(0, openMatch.start);
+      break;
     }
-  } else if (isStreaming) {
-    // Hide partial opening fence like "```p" / "```poise" at the very end while streaming.
+    final tail = visible.substring(openMatch.start);
+    final newlineIdx = tail.indexOf('\n');
+    if (newlineIdx == -1) break;
+    final maybeJson = tail.substring(newlineIdx + 1).trim();
+    if (isChartTag) {
+      charts.addAll(parseChartsJson(maybeJson, startIndex: charts.length));
+    } else {
+      actions.addAll(_parseActionsJson(maybeJson, startIndex: actions.length));
+    }
+    visible = visible.substring(0, openMatch.start);
+  }
+
+  if (isStreaming && !hasPendingActions && !hasPendingCharts) {
+    // Hide partial opening fence like "```p" / "```poise-" at the very end while streaming.
     final partialFence = RegExp(
-      r'```\s*p(?:o(?:i(?:s(?:e(?:-a(?:c(?:t(?:i(?:o(?:n(?:s)?)?)?)?)?)?)?)?)?)?)?$',
+      r'```\s*p(?:o(?:i(?:s(?:e(?:-(?:a(?:c(?:t(?:i(?:o(?:n(?:s)?)?)?)?)?)?|c(?:h(?:a(?:r(?:t(?:s)?)?)?)?)?))?)?)?)?)?$',
       caseSensitive: false,
     ).firstMatch(visible);
     if (partialFence != null) {
-      hasPending = true;
+      final matched = partialFence.group(0)?.toLowerCase() ?? '';
+      if (matched.contains('-c')) {
+        hasPendingCharts = true;
+      } else {
+        hasPendingActions = true;
+      }
       visible = visible.substring(0, partialFence.start);
     }
   }
@@ -243,7 +275,9 @@ ParsedAiMessage parseAiMessageContent(String raw, {bool isStreaming = false}) {
   return ParsedAiMessage(
     visibleText: visible.trim(),
     actions: actions.length > 12 ? actions.sublist(0, 12) : actions,
-    hasPendingActionsBlock: hasPending,
+    charts: charts.length > 3 ? charts.sublist(0, 3) : charts,
+    hasPendingActionsBlock: hasPendingActions,
+    hasPendingChartsBlock: hasPendingCharts,
   );
 }
 

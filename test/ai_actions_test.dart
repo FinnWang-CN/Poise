@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'package:bodylog/ai_actions.dart';
 import 'package:bodylog/ai_chat_page.dart';
 import 'package:bodylog/ai_scheduler.dart';
@@ -27,6 +28,8 @@ class _FakeAiScheduler implements AiScheduler {
   final List<List<AiScheduleAction>> addedCalendars = [];
   final List<AiScheduleAction> openedCalendars = [];
   final List<AiScheduleAction> setAlarms = [];
+  final List<(Uint8List, String)> savedImages = [];
+  final List<(Uint8List, String, String?)> sharedImages = [];
   AiScheduleOutcome calendarOutcome;
 
   _FakeAiScheduler({this.calendarOutcome = AiScheduleOutcome.added});
@@ -68,6 +71,32 @@ class _FakeAiScheduler implements AiScheduler {
     setAlarms.add(alarm);
     return const AiScheduleExecutionResult(
       outcome: AiScheduleOutcome.added,
+      succeededCount: 1,
+    );
+  }
+
+  @override
+  Future<AiScheduleExecutionResult> saveChartImage(
+    Uint8List pngBytes,
+    String fileName,
+  ) async {
+    savedImages.add((pngBytes, fileName));
+    return const AiScheduleExecutionResult(
+      outcome: AiScheduleOutcome.added,
+      succeededCount: 1,
+    );
+  }
+
+  @override
+  Future<AiScheduleExecutionResult> shareChartImage(
+    Uint8List pngBytes,
+    String fileName, {
+    String? title,
+    String? text,
+  }) async {
+    sharedImages.add((pngBytes, fileName, title));
+    return const AiScheduleExecutionResult(
+      outcome: AiScheduleOutcome.openedSystemUi,
       succeededCount: 1,
     );
   }

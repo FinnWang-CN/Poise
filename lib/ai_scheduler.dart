@@ -43,6 +43,18 @@ abstract class AiScheduler {
   });
 
   Future<AiScheduleExecutionResult> setAlarm(AiScheduleAction alarm);
+
+  Future<AiScheduleExecutionResult> saveChartImage(
+    Uint8List pngBytes,
+    String fileName,
+  );
+
+  Future<AiScheduleExecutionResult> shareChartImage(
+    Uint8List pngBytes,
+    String fileName, {
+    String? title,
+    String? text,
+  });
 }
 
 class PlatformAiScheduler implements AiScheduler {
@@ -199,6 +211,101 @@ class PlatformAiScheduler implements AiScheduler {
         );
       }
       if (status == 'opened_ui') {
+        return const AiScheduleExecutionResult(
+          outcome: AiScheduleOutcome.openedSystemUi,
+          succeededCount: 1,
+        );
+      }
+      return AiScheduleExecutionResult(
+        outcome: AiScheduleOutcome.failed,
+        detail: raw?['error']?.toString(),
+      );
+    } on MissingPluginException {
+      return const AiScheduleExecutionResult(
+        outcome: AiScheduleOutcome.unsupportedPlatform,
+      );
+    } on PlatformException catch (e) {
+      return AiScheduleExecutionResult(
+        outcome: AiScheduleOutcome.failed,
+        detail: e.message,
+      );
+    }
+  }
+
+  @override
+  Future<AiScheduleExecutionResult> saveChartImage(
+    Uint8List pngBytes,
+    String fileName,
+  ) async {
+    if (pngBytes.isEmpty) {
+      return const AiScheduleExecutionResult(
+        outcome: AiScheduleOutcome.failed,
+        detail: 'Empty image bytes',
+      );
+    }
+    if (!_isAndroid) {
+      return const AiScheduleExecutionResult(
+        outcome: AiScheduleOutcome.unsupportedPlatform,
+      );
+    }
+    try {
+      final raw = await _channel.invokeMapMethod<String, dynamic>(
+        'saveImageToGallery',
+        {'bytes': pngBytes, 'fileName': fileName},
+      );
+      final status = raw?['status']?.toString() ?? '';
+      if (status == 'saved') {
+        return const AiScheduleExecutionResult(
+          outcome: AiScheduleOutcome.added,
+          succeededCount: 1,
+        );
+      }
+      return AiScheduleExecutionResult(
+        outcome: AiScheduleOutcome.failed,
+        detail: raw?['error']?.toString(),
+      );
+    } on MissingPluginException {
+      return const AiScheduleExecutionResult(
+        outcome: AiScheduleOutcome.unsupportedPlatform,
+      );
+    } on PlatformException catch (e) {
+      return AiScheduleExecutionResult(
+        outcome: AiScheduleOutcome.failed,
+        detail: e.message,
+      );
+    }
+  }
+
+  @override
+  Future<AiScheduleExecutionResult> shareChartImage(
+    Uint8List pngBytes,
+    String fileName, {
+    String? title,
+    String? text,
+  }) async {
+    if (pngBytes.isEmpty) {
+      return const AiScheduleExecutionResult(
+        outcome: AiScheduleOutcome.failed,
+        detail: 'Empty image bytes',
+      );
+    }
+    if (!_isAndroid) {
+      return const AiScheduleExecutionResult(
+        outcome: AiScheduleOutcome.unsupportedPlatform,
+      );
+    }
+    try {
+      final raw = await _channel.invokeMapMethod<String, dynamic>(
+        'shareImage',
+        {
+          'bytes': pngBytes,
+          'fileName': fileName,
+          if (title != null && title.isNotEmpty) 'title': title,
+          if (text != null && text.isNotEmpty) 'text': text,
+        },
+      );
+      final status = raw?['status']?.toString() ?? '';
+      if (status == 'shared') {
         return const AiScheduleExecutionResult(
           outcome: AiScheduleOutcome.openedSystemUi,
           succeededCount: 1,

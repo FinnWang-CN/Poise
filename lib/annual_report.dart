@@ -1,0 +1,3311 @@
+import 'dart:async';
+import 'dart:math' as math;
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+import 'package:flutter/cupertino.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'ai_service.dart';
+import 'design.dart';
+import 'language.dart';
+import 'model.dart';
+import 'poise_charts.dart';
+
+enum AnnualPosterTheme { midnightTeal, obsidianGold, porcelainLight }
+
+PoiseChartPalette annualPosterPalette(AnnualPosterTheme theme) {
+  switch (theme) {
+    case AnnualPosterTheme.midnightTeal:
+      return PoiseChartPalette(
+        dark: true,
+        bgTop: const Color(0xFF070E14),
+        bgBottom: const Color(0xFF05090D),
+        glow: const Color(0xFF2EE6C5).withValues(alpha: .16),
+        cardSurface: Colors.white.withValues(alpha: .048),
+        border: const Color(0xFF2EE6C5).withValues(alpha: .18),
+        primary: const Color(0xFF2EE6C5),
+        secondary: const Color(0xFF8B7BFF),
+        goal: const Color(0xFFF5C76A),
+        text: const Color(0xFFF4F8F8),
+        muted: const Color(0xFF8EA6AC),
+        grid: Colors.white.withValues(alpha: .07),
+        tooltipBg: const Color(0xFF0E1D24),
+      );
+    case AnnualPosterTheme.obsidianGold:
+      return PoiseChartPalette(
+        dark: true,
+        bgTop: const Color(0xFF17120B),
+        bgBottom: const Color(0xFF080604),
+        glow: const Color(0xFFF2C96B).withValues(alpha: .17),
+        cardSurface: const Color(0xFFF2C96B).withValues(alpha: .055),
+        border: const Color(0xFFF2C96B).withValues(alpha: .20),
+        primary: const Color(0xFFF2C96B),
+        secondary: const Color(0xFF6EE7C8),
+        goal: const Color(0xFF6EE7C8),
+        text: const Color(0xFFFAF4E8),
+        muted: const Color(0xFFAA9D86),
+        grid: const Color(0xFFF2C96B).withValues(alpha: .08),
+        tooltipBg: const Color(0xFF201910),
+      );
+    case AnnualPosterTheme.porcelainLight:
+      return PoiseChartPalette(
+        dark: false,
+        bgTop: const Color(0xFFF9F7F2),
+        bgBottom: const Color(0xFFEFF3F1),
+        glow: const Color(0xFF0E7C71).withValues(alpha: .10),
+        cardSurface: Colors.white.withValues(alpha: .76),
+        border: const Color(0xFF0E7C71).withValues(alpha: .16),
+        primary: const Color(0xFF0E7C71),
+        secondary: const Color(0xFFD97757),
+        goal: const Color(0xFFC88A2E),
+        text: const Color(0xFF121C1B),
+        muted: const Color(0xFF5D6C6B),
+        grid: const Color(0xFF0E7C71).withValues(alpha: .08),
+        tooltipBg: Colors.white,
+      );
+  }
+}
+
+class _AnnualThemeVisuals {
+  final PoiseChartPalette base;
+  final Color bgMid;
+  final Color auroraSecondary;
+  final Color medalLight;
+  final Color medalMid;
+  final Color medalDark;
+  final List<Color> heroGradient;
+
+  const _AnnualThemeVisuals({
+    required this.base,
+    required this.bgMid,
+    required this.auroraSecondary,
+    required this.medalLight,
+    required this.medalMid,
+    required this.medalDark,
+    required this.heroGradient,
+  });
+
+  factory _AnnualThemeVisuals.of(AnnualPosterTheme theme) {
+    final p = annualPosterPalette(theme);
+    switch (theme) {
+      case AnnualPosterTheme.midnightTeal:
+        return _AnnualThemeVisuals(
+          base: p,
+          bgMid: const Color(0xFF09141C),
+          auroraSecondary: const Color(0xFF7C6BFF),
+          medalLight: const Color(0xFFA4FFF0),
+          medalMid: const Color(0xFF2EE6C5),
+          medalDark: const Color(0xFF0B4E4B),
+          heroGradient: const [
+            Color(0xFFFFFFFF),
+            Color(0xFF8FF7E4),
+            Color(0xFF2EE6C5),
+          ],
+        );
+      case AnnualPosterTheme.obsidianGold:
+        return _AnnualThemeVisuals(
+          base: p,
+          bgMid: const Color(0xFF100C07),
+          auroraSecondary: const Color(0xFFE87A5D),
+          medalLight: const Color(0xFFFFF0C2),
+          medalMid: const Color(0xFFF2C96B),
+          medalDark: const Color(0xFF7D5717),
+          heroGradient: const [
+            Color(0xFFFFF9EA),
+            Color(0xFFF6D98C),
+            Color(0xFFDAA43E),
+          ],
+        );
+      case AnnualPosterTheme.porcelainLight:
+        return _AnnualThemeVisuals(
+          base: p,
+          bgMid: const Color(0xFFF4F6F4),
+          auroraSecondary: const Color(0xFFD97757),
+          medalLight: const Color(0xFF39B5A6),
+          medalMid: const Color(0xFF0E7C71),
+          medalDark: const Color(0xFF084B44),
+          heroGradient: const [
+            Color(0xFF102422),
+            Color(0xFF0E7C71),
+            Color(0xFF1DA493),
+          ],
+        );
+    }
+  }
+}
+
+class ExtraMetricHighlight {
+  final String key;
+  final String label;
+  final String unit;
+  final double first;
+  final double latest;
+  final double delta;
+
+  const ExtraMetricHighlight({
+    required this.key,
+    required this.label,
+    required this.unit,
+    required this.first,
+    required this.latest,
+    required this.delta,
+  });
+}
+
+class AnnualReportStats {
+  final int? year;
+  final DateTime windowStart;
+  final DateTime windowEnd;
+  final DateTime? firstRecordDate;
+  final DateTime? lastRecordDate;
+  final List<TrendEntry> weightPoints;
+  final List<TrendEntry> fatPoints;
+  final List<TrendEntry> bmiPoints;
+  final List<PoiseBarDatum> monthlyBars;
+  final int totalLoggedDays;
+  final int spanDays;
+  final int longestStreak;
+  final Map<DateTime, int> recordedDayCounts;
+  final String? favoriteSlotLabel;
+  final int favoriteSlotPercent;
+  final List<int> timeSlotCounts;
+  final String? earliestTimeLabel;
+  final String? bestMonthLabel;
+  final String? bestMonthSummary;
+  final double? weightFirst;
+  final double? weightLatest;
+  final double? weightLowest;
+  final double? weightDelta;
+  final double goalDisplay;
+  final String weightUnit;
+  final String? funEquivalence;
+  final double? fatFirst;
+  final double? fatLatest;
+  final double? fatDelta;
+  final double? bmiStart;
+  final double? bmiLatest;
+  final String? bmiStartStage;
+  final String? bmiLatestStage;
+  final int bmiStagesImproved;
+  final List<ExtraMetricHighlight> extraHighlights;
+  final String personaTitle;
+  final String personaBadge;
+  final String defaultReflection;
+
+  const AnnualReportStats({
+    required this.year,
+    required this.windowStart,
+    required this.windowEnd,
+    required this.firstRecordDate,
+    required this.lastRecordDate,
+    required this.weightPoints,
+    required this.fatPoints,
+    required this.bmiPoints,
+    required this.monthlyBars,
+    required this.totalLoggedDays,
+    required this.spanDays,
+    required this.longestStreak,
+    required this.recordedDayCounts,
+    required this.favoriteSlotLabel,
+    required this.favoriteSlotPercent,
+    this.timeSlotCounts = const [0, 0, 0, 0],
+    required this.earliestTimeLabel,
+    required this.bestMonthLabel,
+    required this.bestMonthSummary,
+    required this.weightFirst,
+    required this.weightLatest,
+    required this.weightLowest,
+    required this.weightDelta,
+    required this.goalDisplay,
+    required this.weightUnit,
+    required this.funEquivalence,
+    required this.fatFirst,
+    required this.fatLatest,
+    required this.fatDelta,
+    required this.bmiStart,
+    required this.bmiLatest,
+    required this.bmiStartStage,
+    required this.bmiLatestStage,
+    required this.bmiStagesImproved,
+    required this.extraHighlights,
+    required this.personaTitle,
+    required this.personaBadge,
+    required this.defaultReflection,
+  });
+
+  bool get hasBodyComposition =>
+      fatFirst != null || bmiStart != null || extraHighlights.isNotEmpty;
+}
+
+List<int> availableAnnualYears(BodyData data) {
+  final years = <int>{};
+  for (final r in data.allRecords) {
+    years.add(r.time.year);
+  }
+  final list = years.toList()..sort((a, b) => b.compareTo(a));
+  return list;
+}
+
+int _bmiTierIndex(double bmi) {
+  if (bmi < 18.5) return 0; // Underweight
+  if (bmi < 24.0) return 1; // Normal (Chinese WS/T 428)
+  if (bmi < 28.0) return 2; // Overweight
+  return 3; // Obese
+}
+
+String _bmiTierName(int tier, {required bool english}) {
+  if (english) {
+    switch (tier) {
+      case 0:
+        return 'Underweight';
+      case 1:
+        return 'Healthy';
+      case 2:
+        return 'Overweight';
+      default:
+        return 'Obese';
+    }
+  }
+  switch (tier) {
+    case 0:
+      return '偏瘦';
+    case 1:
+      return '正常';
+    case 2:
+      return '超重';
+    default:
+      return '偏高';
+  }
+}
+
+AnnualReportStats computeAnnualReportStats({
+  required BodyData data,
+  int? year,
+  required bool english,
+  DateTime? now,
+}) {
+  final anchor = dayOf(now ?? DateTime.now());
+  final DateTime windowStart;
+  final DateTime windowEnd;
+  if (year != null) {
+    windowStart = DateTime(year, 1, 1);
+    final yearEnd = DateTime(year, 12, 31);
+    windowEnd = yearEnd.isAfter(anchor) ? anchor : yearEnd;
+  } else {
+    windowEnd = anchor;
+    windowStart = DateTime(anchor.year, anchor.month, anchor.day - 364);
+  }
+
+  final weightPoints = data.trend(0, windowStart, windowEnd);
+  final fatPoints = data.trend(1, windowStart, windowEnd);
+  final bmiPoints = data.trend(2, windowStart, windowEnd);
+
+  final dailyRecords = data.daily(windowStart, windowEnd);
+  final dayCounts = <DateTime, int>{};
+  for (final r in data.allRecords) {
+    final d = dayOf(r.time);
+    if (!d.isBefore(windowStart) && !d.isAfter(windowEnd)) {
+      dayCounts[d] = (dayCounts[d] ?? 0) + 1;
+    }
+  }
+  for (final p in weightPoints) {
+    final d = dayOf(p.time);
+    dayCounts.putIfAbsent(d, () => 1);
+  }
+  for (final p in fatPoints) {
+    final d = dayOf(p.time);
+    dayCounts.putIfAbsent(d, () => 1);
+  }
+
+  final loggedDays = dayCounts.keys.toList()..sort();
+  final totalLoggedDays = loggedDays.length;
+  final firstRecordDate = loggedDays.isEmpty ? null : loggedDays.first;
+  final lastRecordDate = loggedDays.isEmpty ? null : loggedDays.last;
+  final spanDays =
+      firstRecordDate != null && lastRecordDate != null
+          ? lastRecordDate.difference(firstRecordDate).inDays + 1
+          : 0;
+
+  var longestStreak = 0;
+  var currentStreak = 0;
+  DateTime? prevDay;
+  for (final d in loggedDays) {
+    if (prevDay != null && d.difference(prevDay).inDays == 1) {
+      currentStreak++;
+    } else {
+      currentStreak = 1;
+    }
+    if (currentStreak > longestStreak) longestStreak = currentStreak;
+    prevDay = d;
+  }
+
+  // Monthly averages
+  final monthGroups = <String, List<TrendEntry>>{};
+  for (final p in weightPoints) {
+    final k = '${p.time.year}-${p.time.month.toString().padLeft(2, '0')}';
+    monthGroups.putIfAbsent(k, () => <TrendEntry>[]).add(p);
+  }
+  final monthKeys = monthGroups.keys.toList()..sort();
+  final clippedMonthKeys =
+      monthKeys.length > 12
+          ? monthKeys.sublist(monthKeys.length - 12)
+          : monthKeys;
+  const enMonths = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+  final monthlyBars = <PoiseBarDatum>[
+    for (final k in clippedMonthKeys)
+      () {
+        final entries = monthGroups[k]!;
+        final m = entries.first.time.month;
+        final avg =
+            entries.map((e) => e.value).reduce((a, b) => a + b) /
+            entries.length;
+        return PoiseBarDatum(
+          shortLabel: english ? enMonths[(m - 1).clamp(0, 11)] : '$m月',
+          fullLabel: k,
+          value: avg,
+          count: entries.length,
+        );
+      }(),
+  ];
+
+  // Best month (largest drop across months or inside a month, else most logged days)
+  String? bestMonthLabel;
+  String? bestMonthSummary;
+  if (monthKeys.length >= 2) {
+    String? bestKey;
+    double? bestDrop;
+    for (var i = 0; i < monthKeys.length; i++) {
+      final k = monthKeys[i];
+      final entries = monthGroups[k]!;
+      final prevEnd =
+          i > 0 ? monthGroups[monthKeys[i - 1]]!.last.value : entries.first.value;
+      final drop = entries.last.value - prevEnd;
+      if (bestDrop == null || drop < bestDrop) {
+        bestDrop = drop;
+        bestKey = k;
+      }
+    }
+    if (bestKey != null && bestDrop != null && bestDrop < -0.1) {
+      final m = int.parse(bestKey.split('-')[1]);
+      bestMonthLabel = english ? enMonths[(m - 1).clamp(0, 11)] : '$m 月';
+      bestMonthSummary =
+          '${bestDrop.toStringAsFixed(1)} ${data.unit}';
+    }
+  }
+  if (bestMonthLabel == null && monthKeys.isNotEmpty) {
+    var topKey = monthKeys.first;
+    for (final k in monthKeys) {
+      if (monthGroups[k]!.length > monthGroups[topKey]!.length) {
+        topKey = k;
+      }
+    }
+    final m = int.parse(topKey.split('-')[1]);
+    bestMonthLabel = english ? enMonths[(m - 1).clamp(0, 11)] : '$m 月';
+    bestMonthSummary =
+        english
+            ? '${monthGroups[topKey]!.length} logs'
+            : '记录 ${monthGroups[topKey]!.length} 天';
+  }
+
+  // Favorite weigh-in time slot (from records with explicit time, ignoring dateOnly)
+  final timed = [
+    for (final r in dailyRecords)
+      if (!r.dateOnly) r,
+  ];
+  String? favoriteSlotLabel;
+  var favoriteSlotPercent = 0;
+  var slotCounts = <int>[0, 0, 0, 0];
+  String? earliestTimeLabel;
+  if (timed.isNotEmpty) {
+    // 0: Morning (5-10), 1: Midday (11-16), 2: Evening (17-21), 3: Late Night (22-4)
+    var earliestMins = 24 * 60;
+    for (final r in timed) {
+      final h = r.time.hour;
+      final mins = h * 60 + r.time.minute;
+      if (mins < earliestMins) earliestMins = mins;
+      if (h >= 5 && h <= 10) {
+        slotCounts[0]++;
+      } else if (h >= 11 && h <= 16) {
+        slotCounts[1]++;
+      } else if (h >= 17 && h <= 21) {
+        slotCounts[2]++;
+      } else {
+        slotCounts[3]++;
+      }
+    }
+    var topSlot = 0;
+    for (var i = 1; i < 4; i++) {
+      if (slotCounts[i] > slotCounts[topSlot]) topSlot = i;
+    }
+    favoriteSlotPercent = ((slotCounts[topSlot] / timed.length) * 100).round();
+    favoriteSlotLabel =
+        english
+            ? ['Morning', 'Afternoon', 'Evening', 'Night'][topSlot]
+            : ['清晨 05–10点', '午间 11–16点', '傍晚 17–21点', '深夜 22–04点'][topSlot];
+    final eh = (earliestMins ~/ 60).toString().padLeft(2, '0');
+    final em = (earliestMins % 60).toString().padLeft(2, '0');
+    earliestTimeLabel = '$eh:$em';
+  }
+
+  final weightFirst = weightPoints.isEmpty ? null : weightPoints.first.value;
+  final weightLatest = weightPoints.isEmpty ? null : weightPoints.last.value;
+  final weightLowest =
+      weightPoints.isEmpty
+          ? null
+          : weightPoints.map((e) => e.value).reduce(math.min);
+  final weightDelta =
+      weightPoints.length > 1 ? weightLatest! - weightFirst! : null;
+
+  String? funEquivalence;
+  if (weightDelta != null) {
+    final lostKg = data.jin ? (-weightDelta / 2.0) : -weightDelta;
+    if (lostKg >= 5.0) {
+      final bags = (lostKg / 5.0).toStringAsFixed(1);
+      funEquivalence =
+          english
+              ? 'Lighter by ~$bags 5kg rice bags'
+              : '约等于卸下 $bags 袋 10 斤大米';
+    } else if (lostKg >= 1.0) {
+      final bottles = (lostKg * 2).round();
+      funEquivalence =
+          english
+              ? 'Lighter by ~$bottles bottles of 500ml water'
+              : '约等于轻了 $bottles 瓶矿泉水';
+    } else if (lostKg.abs() < 1.0 && spanDays >= 14) {
+      funEquivalence =
+          english
+              ? 'Held a steady, balanced rhythm'
+              : '长期维持了稳健的身体节律';
+    }
+  }
+
+  final fatFirst = fatPoints.isEmpty ? null : fatPoints.first.value;
+  final fatLatest = fatPoints.isEmpty ? null : fatPoints.last.value;
+  final fatDelta = fatPoints.length > 1 ? fatLatest! - fatFirst! : null;
+
+  final bmiStart = bmiPoints.isEmpty ? null : bmiPoints.first.value;
+  final bmiLatest = bmiPoints.isEmpty ? null : bmiPoints.last.value;
+  String? bmiStartStage;
+  String? bmiLatestStage;
+  var bmiStagesImproved = 0;
+  if (bmiStart != null && bmiLatest != null) {
+    final sTier = _bmiTierIndex(bmiStart);
+    final eTier = _bmiTierIndex(bmiLatest);
+    bmiStartStage = _bmiTierName(sTier, english: english);
+    bmiLatestStage = _bmiTierName(eTier, english: english);
+    if (eTier == 1 && sTier > 1) {
+      bmiStagesImproved = sTier - eTier;
+    } else if (sTier > eTier && eTier >= 1) {
+      bmiStagesImproved = sTier - eTier;
+    }
+  }
+
+  // Extract up to 3 rich body-composition highlights from imported extras.
+  const priorityExtras = [
+    '脂肪量',
+    '肌肉率',
+    '骨骼肌',
+    '肌肉量',
+    '内脏脂肪',
+    '基础代谢',
+    '水分率',
+  ];
+  final candidateKeys = <String>[
+    for (final k in priorityExtras)
+      if (data.extraMetricKeys.contains(k)) k,
+    for (final k in data.extraMetricKeys)
+      if (!priorityExtras.contains(k)) k,
+  ];
+  final extraHighlights = <ExtraMetricHighlight>[];
+  for (final k in candidateKeys) {
+    final series = data.extraTrend(k, windowStart, windowEnd);
+    if (series.length < 2) continue;
+    final first = series.first.value;
+    final latest = series.last.value;
+    extraHighlights.add(
+      ExtraMetricHighlight(
+        key: k,
+        label: k,
+        unit: data.extraUnit(k),
+        first: first,
+        latest: latest,
+        delta: latest - first,
+      ),
+    );
+    if (extraHighlights.length >= 3) break;
+  }
+
+  // Persona & curated reflection
+  final lostKg =
+      weightDelta != null ? (data.jin ? -weightDelta / 2.0 : -weightDelta) : 0.0;
+  String personaTitle;
+  String personaBadge;
+  String defaultReflection;
+  if (lostKg >= 15.0) {
+    personaTitle = english ? 'Milestone Transformer' : '长期主义破壁者';
+    personaBadge = english ? 'EPIC SHIFT' : '年度重磅蜕变';
+    defaultReflection =
+        english
+            ? 'Every morning step on the scale compounded into a remarkable transformation. Calm consistency beats short bursts every time.'
+            : '每一次平静站上秤面，都在替你攒下惊人的复利；不急不躁的长期主义，最终兑现了最扎实的改变。';
+  } else if (lostKg >= 4.0) {
+    personaTitle = english ? 'Steady Sculptor' : '稳步重塑行者';
+    personaBadge = english ? 'STEADY PROGRESS' : '稳态减脂派';
+    defaultReflection =
+        english
+            ? 'You turned daily discipline into steady momentum without extreme swings. Keep trusting the long-term curve.'
+            : '没有盲目冒进，你用清醒稳定的节奏把日常自律变成了看得到的身材变化。';
+  } else if (longestStreak >= 21 || totalLoggedDays >= 60) {
+    personaTitle = english ? 'Rhythm Keeper' : '自律节律守护者';
+    personaBadge = english ? 'IRON HABIT' : '高黏性习惯';
+    defaultReflection =
+        english
+            ? 'Keeping tabs on your body even on busy days is the hardest habit of all—and you made it second nature.'
+            : '无论工作生活怎么忙碌，你始终记得回望自己的身体状态——这种觉察本身就是最好的掌控感。';
+  } else {
+    personaTitle = english ? 'Mindful Explorer' : '轻盈觉察起点';
+    personaBadge = english ? 'FRESH START' : '新程启航';
+    defaultReflection =
+        english
+            ? 'Every recorded point is an honest conversation with yourself. The best trend begins with showing up.'
+            : '记录从不在于多少，而在于每一次愿意坦诚面对自己；好的变化，正在慢慢发生。';
+  }
+
+  return AnnualReportStats(
+    year: year,
+    windowStart: windowStart,
+    windowEnd: windowEnd,
+    firstRecordDate: firstRecordDate,
+    lastRecordDate: lastRecordDate,
+    weightPoints: weightPoints,
+    fatPoints: fatPoints,
+    bmiPoints: bmiPoints,
+    monthlyBars: monthlyBars,
+    totalLoggedDays: totalLoggedDays,
+    spanDays: spanDays,
+    longestStreak: longestStreak,
+    recordedDayCounts: dayCounts,
+    favoriteSlotLabel: favoriteSlotLabel,
+    favoriteSlotPercent: favoriteSlotPercent,
+    timeSlotCounts: List.unmodifiable(slotCounts),
+    earliestTimeLabel: earliestTimeLabel,
+    bestMonthLabel: bestMonthLabel,
+    bestMonthSummary: bestMonthSummary,
+    weightFirst: weightFirst,
+    weightLatest: weightLatest,
+    weightLowest: weightLowest,
+    weightDelta: weightDelta,
+    goalDisplay: data.displayWeight(data.goal),
+    weightUnit: data.unit,
+    funEquivalence: funEquivalence,
+    fatFirst: fatFirst,
+    fatLatest: fatLatest,
+    fatDelta: fatDelta,
+    bmiStart: bmiStart,
+    bmiLatest: bmiLatest,
+    bmiStartStage: bmiStartStage,
+    bmiLatestStage: bmiLatestStage,
+    bmiStagesImproved: bmiStagesImproved,
+    extraHighlights: extraHighlights,
+    personaTitle: personaTitle,
+    personaBadge: personaBadge,
+    defaultReflection: defaultReflection,
+  );
+}
+
+class PoiseYearHeatmap extends StatelessWidget {
+  final DateTime windowStart;
+  final DateTime windowEnd;
+  final Map<DateTime, int> dayCounts;
+  final PoiseChartPalette palette;
+  final bool english;
+
+  const PoiseYearHeatmap({
+    super.key,
+    required this.windowStart,
+    required this.windowEnd,
+    required this.dayCounts,
+    required this.palette,
+    this.english = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final fontFamily =
+        DefaultTextStyle.of(context).style.fontFamily ?? 'NotoSansSC';
+    return LayoutBuilder(
+      builder:
+          (context, constraints) => CustomPaint(
+            size: Size(constraints.maxWidth, constraints.maxHeight),
+            painter: _PoiseYearHeatmapPainter(
+              windowStart: windowStart,
+              windowEnd: windowEnd,
+              dayCounts: dayCounts,
+              palette: palette,
+              english: english,
+              fontFamily: fontFamily,
+            ),
+          ),
+    );
+  }
+}
+
+class _PoiseYearHeatmapPainter extends CustomPainter {
+  final DateTime windowStart;
+  final DateTime windowEnd;
+  final Map<DateTime, int> dayCounts;
+  final PoiseChartPalette palette;
+  final bool english;
+  final String fontFamily;
+
+  _PoiseYearHeatmapPainter({
+    required this.windowStart,
+    required this.windowEnd,
+    required this.dayCounts,
+    required this.palette,
+    required this.english,
+    required this.fontFamily,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.width <= 40 || size.height <= 40) return;
+
+    // Align grid start to Monday of windowStart's week, capped at 53 columns.
+    final rawStart = dayOf(windowStart);
+    final rawEnd = dayOf(windowEnd);
+    final alignedStart = DateTime(
+      rawStart.year,
+      rawStart.month,
+      rawStart.day - (rawStart.weekday - 1),
+    );
+    final totalDays = math.max(7, rawEnd.difference(alignedStart).inDays + 1);
+    var weeks = (totalDays / 7).ceil().clamp(12, 53);
+    final gridStart =
+        totalDays > 53 * 7
+            ? DateTime(
+              rawEnd.year,
+              rawEnd.month,
+              rawEnd.day - (53 * 7 - (7 - rawEnd.weekday)) + 1,
+            )
+            : alignedStart;
+    if (totalDays > 53 * 7) weeks = 53;
+
+    const topLabelH = 14.0;
+    const gap = 1.6;
+    final cellByW = (size.width - gap * (weeks - 1)) / weeks;
+    final cellByH = (size.height - topLabelH - gap * 6) / 7;
+    final cell = math.min(cellByW, cellByH).clamp(2.5, 9.0);
+    final gridW = weeks * cell + (weeks - 1) * gap;
+    final offsetX = (size.width - gridW) / 2;
+
+    final emptyColor =
+        palette.dark
+            ? Colors.white.withValues(alpha: .065)
+            : const Color(0xFF147A70).withValues(alpha: .09);
+    final midColor = palette.primary.withValues(alpha: palette.dark ? .55 : .58);
+    final fullColor = palette.primary;
+
+    final labelStyle = TextStyle(
+      fontFamily: fontFamily,
+      fontSize: 8.5,
+      color: palette.muted,
+      fontFeatures: const [ui.FontFeature.tabularFigures()],
+    );
+
+    int? lastLabeledMonth;
+    double lastLabelEndX = -999;
+
+    for (var col = 0; col < weeks; col++) {
+      final rawWeekAnchor = DateTime(
+        gridStart.year,
+        gridStart.month,
+        gridStart.day + col * 7,
+      );
+      final weekAnchor =
+          rawWeekAnchor.isBefore(rawStart) ? rawStart : rawWeekAnchor;
+      if (col == 0 || weekAnchor.month != lastLabeledMonth) {
+        final colX = offsetX + col * (cell + gap);
+        if (colX - lastLabelEndX >= 22 && colX + 16 <= offsetX + gridW + 4) {
+          final text = '${weekAnchor.month}${english ? '' : '月'}';
+          final tp = TextPainter(
+            text: TextSpan(
+              text:
+                  english
+                      ? const [
+                        'J',
+                        'F',
+                        'M',
+                        'A',
+                        'M',
+                        'J',
+                        'J',
+                        'A',
+                        'S',
+                        'O',
+                        'N',
+                        'D',
+                      ][(weekAnchor.month - 1).clamp(0, 11)]
+                      : text,
+              style: labelStyle,
+            ),
+            textDirection: ui.TextDirection.ltr,
+          )..layout();
+          tp.paint(canvas, Offset(colX, 0));
+          lastLabelEndX = colX + tp.width;
+          lastLabeledMonth = weekAnchor.month;
+        }
+      }
+
+      for (var row = 0; row < 7; row++) {
+        final day = DateTime(
+          gridStart.year,
+          gridStart.month,
+          gridStart.day + col * 7 + row,
+        );
+        if (day.isBefore(rawStart) || day.isAfter(rawEnd)) continue;
+        final count = dayCounts[day] ?? 0;
+        final color =
+            count == 0
+                ? emptyColor
+                : count == 1
+                ? midColor
+                : fullColor;
+        final rect = RRect.fromRectAndRadius(
+          Rect.fromLTWH(
+            offsetX + col * (cell + gap),
+            topLabelH + row * (cell + gap),
+            cell,
+            cell,
+          ),
+          Radius.circular((cell * 0.28).clamp(1.0, 2.2)),
+        );
+        canvas.drawRRect(rect, Paint()..color = color);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _PoiseYearHeatmapPainter old) =>
+      old.dayCounts != dayCounts ||
+      old.windowStart != windowStart ||
+      old.windowEnd != windowEnd ||
+      old.palette.primary != palette.primary;
+}
+
+class PoiseAnnualLongPoster extends StatelessWidget {
+  final AnnualReportStats stats;
+  final AnnualPosterTheme theme;
+  final String? customReflection;
+
+  const PoiseAnnualLongPoster({
+    super.key,
+    required this.stats,
+    required this.theme,
+    this.customReflection,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final english = isEnglish(context);
+    final v = _AnnualThemeVisuals.of(theme);
+    final p = v.base;
+    final fontFamily =
+        DefaultTextStyle.of(context).style.fontFamily ?? 'NotoSansSC';
+
+    final spanText =
+        stats.firstRecordDate != null && stats.lastRecordDate != null
+            ? '${dateLabel(stats.firstRecordDate!).replaceAll('-', '.')} – ${dateLabel(stats.lastRecordDate!).replaceAll('-', '.')}'
+            : '${dateLabel(stats.windowStart).replaceAll('-', '.')} – ${dateLabel(stats.windowEnd).replaceAll('-', '.')}';
+
+    final heroValue =
+        stats.weightDelta != null && stats.weightDelta!.abs() >= 0.05
+            ? '${stats.weightDelta! > 0 ? '+' : ''}${stats.weightDelta!.toStringAsFixed(1)}'
+            : stats.weightLatest != null
+            ? stats.weightLatest!.toStringAsFixed(1)
+            : '${stats.totalLoggedDays}';
+    final heroUnit =
+        stats.weightDelta != null || stats.weightLatest != null
+            ? stats.weightUnit
+            : tr(context, '天');
+    final heroCaption =
+        stats.weightDelta != null
+            ? tr(context, '全年体重变化')
+            : stats.weightLatest != null
+            ? tr(context, '年度最新体重')
+            : tr(context, '全年记录天数');
+
+    final reflectionText =
+        customReflection != null && customReflection!.trim().isNotEmpty
+            ? customReflection!.trim()
+            : stats.defaultReflection;
+
+    // Goal completion ring vs check-in rate fallback.
+    final double ringRatio;
+    final String ringCaption;
+    final String? goalDistanceNote;
+    if (stats.weightFirst != null &&
+        stats.weightLatest != null &&
+        (stats.weightFirst! - stats.goalDisplay).abs() >= 0.3 &&
+        ((stats.weightFirst! - stats.goalDisplay) *
+                (stats.weightFirst! - stats.weightLatest!)) >
+            0) {
+      ringRatio = ((stats.weightFirst! - stats.weightLatest!) /
+              (stats.weightFirst! - stats.goalDisplay))
+          .clamp(0.0, 1.0);
+      ringCaption = tr(context, '目标达成');
+      final diff = stats.weightLatest! - stats.goalDisplay;
+      goalDistanceNote =
+          diff.abs() < 0.05
+              ? tr(context, '已达标')
+              : '${tr(context, '距目标')} ${formatPoiseDelta(diff, unit: stats.weightUnit)}';
+    } else {
+      final denom = math.max(1, stats.spanDays);
+      ringRatio = (stats.totalLoggedDays / denom).clamp(0.0, 1.0);
+      ringCaption = tr(context, '打卡率');
+      goalDistanceNote =
+          stats.weightLatest != null
+              ? '${tr(context, '距目标')} ${formatPoiseDelta(stats.weightLatest! - stats.goalDisplay, unit: stats.weightUnit)}'
+              : null;
+    }
+
+    return Container(
+      width: 360,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(26),
+        border: Border.all(color: p.border, width: 1.0),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: CustomPaint(
+              painter: _AnnualAuroraBackdropPainter(visuals: v),
+            ),
+          ),
+          Positioned(
+            top: 34,
+            right: 12,
+            child: IgnorePointer(
+              child: Text(
+                stats.year?.toString() ?? '365',
+                style: TextStyle(
+                  fontSize: 90,
+                  height: 0.92,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: -4,
+                  color: p.primary.withValues(alpha: p.dark ? .085 : .065),
+                  fontFeatures: const [ui.FontFeature.tabularFigures()],
+                ),
+              ),
+            ),
+          ),
+          Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 22, 20, 0),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // Act 1: Magazine Cover Hero Stage
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        Flexible(
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 25,
+                                height: 25,
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                    colors: [
+                                      p.primary.withValues(alpha: .28),
+                                      v.auroraSecondary.withValues(alpha: .20),
+                                    ],
+                                  ),
+                                  borderRadius: BorderRadius.circular(8),
+                                  border: Border.all(
+                                    color: p.primary.withValues(alpha: .45),
+                                    width: .8,
+                                  ),
+                                ),
+                                child: Icon(
+                                  CupertinoIcons.sparkles,
+                                  size: 13.5,
+                                  color: p.primary,
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  tr(context, '轻衡 · Poise'),
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: p.text,
+                                    letterSpacing: .3,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: p.cardSurface,
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: p.primary.withValues(alpha: .30),
+                                width: .7,
+                              ),
+                            ),
+                            child: Text(
+                              stats.year != null
+                                  ? '${stats.year} ANNUAL REVIEW'
+                                  : 'YEAR IN REVIEW',
+                              style: TextStyle(
+                                fontSize: 9.2,
+                                fontWeight: FontWeight.w800,
+                                color: p.primary,
+                                letterSpacing: .9,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 20),
+                    Text(
+                      heroCaption,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: p.muted,
+                        letterSpacing: .4,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.baseline,
+                      textBaseline: TextBaseline.alphabetic,
+                      children: [
+                        Flexible(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: ShaderMask(
+                              blendMode: BlendMode.srcIn,
+                              shaderCallback:
+                                  (bounds) => LinearGradient(
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                    colors: v.heroGradient,
+                                  ).createShader(bounds),
+                              child: Text(
+                                heroValue,
+                                style: const TextStyle(
+                                  fontSize: 54,
+                                  height: 0.98,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: -1.8,
+                                  color: Colors.white,
+                                  fontFeatures: [
+                                    ui.FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (heroUnit.isNotEmpty) ...[
+                          const SizedBox(width: 7),
+                          Text(
+                            heroUnit,
+                            style: TextStyle(
+                              fontSize: 18,
+                              fontWeight: FontWeight.w800,
+                              color: p.primary,
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    if (stats.funEquivalence != null) ...[
+                      const SizedBox(height: 10),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 11,
+                          vertical: 5.5,
+                        ),
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            colors: [
+                              p.primary.withValues(alpha: p.dark ? .18 : .13),
+                              v.auroraSecondary.withValues(
+                                alpha: p.dark ? .12 : .07,
+                              ),
+                            ],
+                          ),
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: p.primary.withValues(alpha: .36),
+                            width: .7,
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              CupertinoIcons.rosette,
+                              size: 13.5,
+                              color: p.primary,
+                            ),
+                            const SizedBox(width: 6),
+                            Flexible(
+                              child: Text(
+                                stats.funEquivalence!,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: p.text,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 14),
+                    // Hero Contrast + Goal Progress Ring Glass Strip
+                    Container(
+                      padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
+                      decoration: BoxDecoration(
+                        color: p.cardSurface,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: p.border, width: .7),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (stats.weightFirst != null &&
+                                    stats.weightLatest != null &&
+                                    stats.weightPoints.length >= 2)
+                                  FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    alignment: Alignment.centerLeft,
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.center,
+                                      children: [
+                                        Text(
+                                          stats.weightFirst!.toStringAsFixed(1),
+                                          style: TextStyle(
+                                            fontSize: 17,
+                                            fontWeight: FontWeight.w700,
+                                            color: p.muted,
+                                            fontFeatures: const [
+                                              ui.FontFeature.tabularFigures(),
+                                            ],
+                                          ),
+                                        ),
+                                        Padding(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 6,
+                                          ),
+                                          child: Icon(
+                                            CupertinoIcons.arrow_right,
+                                            size: 13,
+                                            color: p.primary,
+                                          ),
+                                        ),
+                                        Text(
+                                          formatPoiseValue(
+                                            stats.weightLatest!,
+                                            unit: stats.weightUnit,
+                                          ),
+                                          style: TextStyle(
+                                            fontSize: 20,
+                                            fontWeight: FontWeight.w800,
+                                            color: p.text,
+                                            fontFeatures: const [
+                                              ui.FontFeature.tabularFigures(),
+                                            ],
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  )
+                                else
+                                  Text(
+                                    '${stats.totalLoggedDays} ${tr(context, '天')}',
+                                    style: TextStyle(
+                                      fontSize: 20,
+                                      fontWeight: FontWeight.w800,
+                                      color: p.text,
+                                      fontFeatures: const [
+                                        ui.FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                const SizedBox(height: 5),
+                                Text(
+                                  spanText,
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    color: p.muted,
+                                    fontFeatures: const [
+                                      ui.FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                                if (goalDistanceNote != null) ...[
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    goalDistanceNote,
+                                    style: TextStyle(
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: p.primary,
+                                      fontFeatures: const [
+                                        ui.FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          SizedBox(
+                            width: 68,
+                            height: 68,
+                            child: CustomPaint(
+                              painter: _GoalProgressRingPainter(
+                                ratio: ringRatio,
+                                caption: ringCaption,
+                                visuals: v,
+                                fontFamily: fontFamily,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+
+                    // Act 2: Main Transformation Curve (Open Borderless Stage)
+                    if (stats.weightPoints.isNotEmpty) ...[
+                      const SizedBox(height: 22),
+                      _editorialDivider(
+                        p,
+                        '01',
+                        tr(context, '体重蜕变曲线'),
+                        'JOURNEY',
+                      ),
+                      const SizedBox(height: 10),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.fromLTRB(6, 12, 6, 8),
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              p.primary.withValues(alpha: p.dark ? .06 : .04),
+                              Colors.transparent,
+                            ],
+                          ),
+                          border: Border(
+                            top: BorderSide(color: p.border, width: .7),
+                            bottom: BorderSide(color: p.border, width: .7),
+                          ),
+                        ),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            SizedBox(
+                              height: 198,
+                              child: PoiseTrendCanvas(
+                                points: stats.weightPoints,
+                                unit: stats.weightUnit,
+                                goalValue: stats.goalDisplay,
+                                english: english,
+                                palette: p,
+                                interactive: false,
+                                showCallouts: true,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Container(height: .6, color: p.border),
+                            const SizedBox(height: 10),
+                            _heroStatStrip(context, p),
+                            const SizedBox(height: 2),
+                          ],
+                        ),
+                      ),
+                    ],
+
+                    // Act 3: Monthly Rhythm & 52-Week Heatmap
+                    if (stats.monthlyBars.length >= 2 ||
+                        stats.totalLoggedDays > 0) ...[
+                      const SizedBox(height: 22),
+                      _editorialDivider(
+                        p,
+                        '02',
+                        tr(context, '月度节奏与称重足迹'),
+                        'RHYTHM',
+                      ),
+                      const SizedBox(height: 10),
+                      _posterBox(
+                        p,
+                        padding: const EdgeInsets.fromLTRB(12, 14, 12, 12),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            if (stats.monthlyBars.length >= 2) ...[
+                              SizedBox(
+                                height: 148,
+                                child: PoiseMonthlyBarCanvas(
+                                  bars: stats.monthlyBars,
+                                  unit: stats.weightUnit,
+                                  english: english,
+                                  palette: p,
+                                  interactive: false,
+                                ),
+                              ),
+                              Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 12,
+                                ),
+                                child: Container(height: .6, color: p.border),
+                              ),
+                            ],
+                            Row(
+                              children: [
+                                Expanded(
+                                  child: Text(
+                                    tr(context, '年度称重热力图'),
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w700,
+                                      color: p.text,
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                  ),
+                                ),
+                                if (stats.longestStreak > 0) ...[
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: p.primary.withValues(
+                                        alpha: p.dark ? .15 : .10,
+                                      ),
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      '${tr(context, '最长连续')} ${stats.longestStreak} ${tr(context, '天')}',
+                                      style: TextStyle(
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: p.primary,
+                                        fontFeatures: const [
+                                          ui.FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                ],
+                                Text(
+                                  '${stats.totalLoggedDays} ${tr(context, '天')}',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w800,
+                                    color: p.text,
+                                    fontFeatures: const [
+                                      ui.FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 8),
+                            SizedBox(
+                              height: 76,
+                              child: PoiseYearHeatmap(
+                                windowStart: stats.windowStart,
+                                windowEnd: stats.windowEnd,
+                                dayCounts: stats.recordedDayCounts,
+                                palette: p,
+                                english: english,
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.end,
+                              children: [
+                                Text(
+                                  tr(context, '少'),
+                                  style: TextStyle(
+                                    fontSize: 9,
+                                    color: p.muted,
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                for (final alpha in const [
+                                  0.08,
+                                  0.32,
+                                  0.58,
+                                  0.82,
+                                  1.0,
+                                ])
+                                  Container(
+                                    width: 7,
+                                    height: 7,
+                                    margin: const EdgeInsets.only(right: 2.5),
+                                    decoration: BoxDecoration(
+                                      color:
+                                          alpha < 0.15
+                                              ? (p.dark
+                                                  ? Colors.white.withValues(
+                                                    alpha: .08,
+                                                  )
+                                                  : const Color(
+                                                    0xFF147A70,
+                                                  ).withValues(alpha: .10))
+                                              : p.primary.withValues(
+                                                alpha: alpha,
+                                              ),
+                                      borderRadius: BorderRadius.circular(2),
+                                    ),
+                                  ),
+                                const SizedBox(width: 2),
+                                Text(
+                                  tr(context, '多'),
+                                  style: TextStyle(
+                                    fontSize: 9,
+                                    color: p.muted,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+
+                    // Act 4: Body Composition Leap (Visual BMI Scale + Proportional Tracks)
+                    if (stats.hasBodyComposition) ...[
+                      const SizedBox(height: 22),
+                      _editorialDivider(
+                        p,
+                        '03',
+                        tr(context, '体成分跃迁'),
+                        'BODY SHIFT',
+                      ),
+                      const SizedBox(height: 10),
+                      _buildCompositionShowcase(
+                        context,
+                        v,
+                        english,
+                        fontFamily,
+                      ),
+                    ],
+
+                    // Act 5: Personal Weighing Rhythm
+                    const SizedBox(height: 22),
+                    _editorialDivider(
+                      p,
+                      '04',
+                      tr(context, '你的称重节律'),
+                      'HABITS',
+                    ),
+                    const SizedBox(height: 10),
+                    _buildHabitsShowcase(context, v, english),
+
+                    // Act 6: 3D Metallic Honor Medal & Persona Reflection
+                    const SizedBox(height: 26),
+                    Center(
+                      child: SizedBox(
+                        width: 96,
+                        height: 96,
+                        child: CustomPaint(
+                          painter: _AnnualHonorMedalPainter(
+                            yearText: stats.year?.toString() ?? '365',
+                            visuals: v,
+                            fontFamily: fontFamily,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Center(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 3.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: p.primary.withValues(alpha: p.dark ? .18 : .12),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: p.primary.withValues(alpha: .36),
+                            width: .7,
+                          ),
+                        ),
+                        child: Text(
+                          stats.personaBadge,
+                          style: TextStyle(
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w800,
+                            color: p.primary,
+                            letterSpacing: .8,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 7),
+                    Center(
+                      child: ShaderMask(
+                        blendMode: BlendMode.srcIn,
+                        shaderCallback:
+                            (bounds) => LinearGradient(
+                              colors: v.heroGradient,
+                            ).createShader(bounds),
+                        child: Text(
+                          stats.personaTitle,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 22,
+                            fontWeight: FontWeight.w900,
+                            color: Colors.white,
+                            letterSpacing: .2,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            p.primary.withValues(alpha: p.dark ? .11 : .08),
+                            p.cardSurface,
+                          ],
+                        ),
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(
+                          color: p.primary.withValues(alpha: .28),
+                          width: .8,
+                        ),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            '“',
+                            style: TextStyle(
+                              fontSize: 24,
+                              height: 0.9,
+                              fontWeight: FontWeight.w900,
+                              color: p.primary.withValues(alpha: .42),
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            reflectionText,
+                            style: TextStyle(
+                              fontSize: 12,
+                              height: 1.6,
+                              color: p.text.withValues(alpha: .92),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+
+              // Collector's Ticket Stub Footer
+              const SizedBox(height: 16),
+              SizedBox(
+                height: 22,
+                width: double.infinity,
+                child: CustomPaint(
+                  painter: _TicketStubDividerPainter(
+                    lineColor: p.border,
+                    notchColor: p.bgBottom,
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 18),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            'NO.${stats.year ?? 365} · ${stats.totalLoggedDays} DAYS',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1.0,
+                              color: p.primary,
+                              fontFeatures: const [
+                                ui.FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            tr(context, '轻衡 · Poise · 记录每一次轻盈的变化'),
+                            style: TextStyle(
+                              fontSize: 9.5,
+                              color: p.muted.withValues(alpha: .85),
+                              letterSpacing: .3,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    SizedBox(
+                      width: 54,
+                      height: 22,
+                      child: CustomPaint(
+                        painter: _MiniBarcodePainter(
+                          color: p.muted.withValues(alpha: .55),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _editorialDivider(
+    PoiseChartPalette p,
+    String num,
+    String title,
+    String kicker,
+  ) => Row(
+    children: [
+      Text(
+        num,
+        style: TextStyle(
+          fontSize: 11,
+          fontWeight: FontWeight.w900,
+          color: p.primary,
+          letterSpacing: .6,
+          fontFeatures: const [ui.FontFeature.tabularFigures()],
+        ),
+      ),
+      const SizedBox(width: 7),
+      Expanded(
+        child: LayoutBuilder(
+          builder: (context, constraints) => Row(
+            children: [
+              ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: math.max(40.0, constraints.maxWidth - 24.0),
+                ),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      fontWeight: FontWeight.w800,
+                      color: p.text,
+                    ),
+                    maxLines: 1,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(child: Container(height: .6, color: p.border)),
+            ],
+          ),
+        ),
+      ),
+      const SizedBox(width: 8),
+      Text(
+        kicker,
+        style: TextStyle(
+          fontSize: 8.5,
+          fontWeight: FontWeight.w700,
+          color: p.muted.withValues(alpha: .78),
+          letterSpacing: 1.0,
+        ),
+      ),
+    ],
+  );
+
+  Widget _heroStatStrip(BuildContext context, PoiseChartPalette p) {
+    final items = <(String, String)>[
+      (
+        tr(context, '年度最低'),
+        stats.weightLowest != null
+            ? formatPoiseValue(stats.weightLowest!, unit: stats.weightUnit)
+            : '—',
+      ),
+      (tr(context, '累计记录'), '${stats.totalLoggedDays} ${tr(context, '天')}'),
+      (
+        tr(context, '高光月份'),
+        stats.bestMonthLabel != null
+            ? '${stats.bestMonthLabel}${stats.bestMonthSummary != null ? ' (${stats.bestMonthSummary})' : ''}'
+            : '—',
+      ),
+    ];
+    return IntrinsicHeight(
+      child: Row(
+        children: [
+          for (var i = 0; i < items.length; i++) ...[
+            if (i > 0) Container(width: .6, color: p.border),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      items[i].$1,
+                      style: TextStyle(fontSize: 9.5, color: p.muted),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    const SizedBox(height: 3),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        items[i].$2,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                          color: p.text,
+                          fontFeatures: const [ui.FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _posterBox(
+    PoiseChartPalette p, {
+    required Widget child,
+    EdgeInsetsGeometry padding = const EdgeInsets.all(12),
+  }) => Container(
+    width: double.infinity,
+    padding: padding,
+    decoration: BoxDecoration(
+      color: p.cardSurface,
+      borderRadius: BorderRadius.circular(16),
+      border: Border.all(color: p.border, width: .7),
+    ),
+    child: child,
+  );
+
+  Widget _buildCompositionShowcase(
+    BuildContext context,
+    _AnnualThemeVisuals v,
+    bool english,
+    String fontFamily,
+  ) {
+    final p = v.base;
+    final rows = <_CompositionTrackData>[];
+
+    if (stats.fatLatest != null) {
+      final deltaText =
+          stats.fatDelta != null
+              ? '${stats.fatDelta! > 0 ? '+' : ''}${stats.fatDelta!.toStringAsFixed(1)}%'
+              : null;
+      rows.add(
+        _CompositionTrackData(
+          label: tr(context, '体脂率'),
+          latestText: '${stats.fatLatest!.toStringAsFixed(1)}%',
+          badgeText: deltaText,
+          firstText:
+              stats.fatFirst != null
+                  ? '${stats.fatFirst!.toStringAsFixed(1)}%'
+                  : null,
+          firstVal: stats.fatFirst,
+          latestVal: stats.fatLatest!,
+          accent: p.secondary,
+        ),
+      );
+    }
+
+    for (final ex in stats.extraHighlights) {
+      final sign = ex.delta > 0 ? '+' : '';
+      final uSuffix = ex.unit.isEmpty ? '' : ' ${ex.unit}';
+      rows.add(
+        _CompositionTrackData(
+          label: ex.label,
+          latestText: '${ex.latest.toStringAsFixed(1)}$uSuffix',
+          badgeText: '$sign${ex.delta.toStringAsFixed(1)}$uSuffix',
+          firstText: ex.first.toStringAsFixed(1),
+          firstVal: ex.first,
+          latestVal: ex.latest,
+          accent:
+              ex.delta >= 0 && (ex.label.contains('肌') || ex.label.contains('骨'))
+                  ? p.primary
+                  : ex.delta < 0
+                  ? p.primary
+                  : v.auroraSecondary,
+        ),
+      );
+    }
+
+    final showBmi = stats.bmiStart != null && stats.bmiLatest != null;
+    final bmiBadge =
+        stats.bmiStagesImproved > 0
+            ? (english
+                ? '-${stats.bmiStagesImproved} tiers · Healthy'
+                : '跨越 ${stats.bmiStagesImproved} 级 · ${stats.bmiLatest! < 24.0 ? '回到正常区' : (stats.bmiLatestStage ?? '')}')
+            : (stats.bmiLatest != null &&
+                    stats.bmiLatest! >= 18.5 &&
+                    stats.bmiLatest! < 24.0
+                ? tr(context, '稳居正常区')
+                : stats.bmiLatestStage);
+
+    return _posterBox(
+      p,
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (showBmi) ...[
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    tr(context, 'BMI 健康区间跃迁'),
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w700,
+                      color: p.text,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+                if (bmiBadge != null) ...[
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 2.5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: p.primary.withValues(alpha: p.dark ? .16 : .11),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      bmiBadge,
+                      style: TextStyle(
+                        fontSize: 9.5,
+                        fontWeight: FontWeight.w700,
+                        color: p.primary,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 78,
+              width: double.infinity,
+              child: CustomPaint(
+                painter: _BmiLeapScalePainter(
+                  bmiStart: stats.bmiStart!,
+                  bmiLatest: stats.bmiLatest!,
+                  palette: p,
+                  english: english,
+                  fontFamily: fontFamily,
+                ),
+              ),
+            ),
+            if (rows.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 10),
+                child: Container(height: .6, color: p.border),
+              ),
+          ],
+          for (var i = 0; i < rows.length; i++) ...[
+            if (i > 0)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 9),
+                child: Container(height: .5, color: p.border.withValues(alpha: .6)),
+              ),
+            _compositionTrackRow(context, p, rows[i], english),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _compositionTrackRow(
+    BuildContext context,
+    PoiseChartPalette p,
+    _CompositionTrackData item,
+    bool english,
+  ) {
+    final maxV = math.max(
+      1e-6,
+      math.max(item.firstVal?.abs() ?? 0.0, item.latestVal.abs()),
+    );
+    final firstFrac =
+        item.firstVal != null
+            ? (item.firstVal!.abs() / maxV).clamp(0.10, 1.0)
+            : 1.0;
+    final latestFrac = (item.latestVal.abs() / maxV).clamp(0.10, 1.0);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Row(
+          children: [
+            Expanded(
+              child: Text(
+                item.label,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: p.muted,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ),
+            if (item.badgeText != null) ...[
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                decoration: BoxDecoration(
+                  color: item.accent.withValues(alpha: p.dark ? .16 : .11),
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                child: Text(
+                  item.badgeText!,
+                  style: TextStyle(
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w700,
+                    color: item.accent,
+                    fontFeatures: const [ui.FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+              const SizedBox(width: 8),
+            ],
+            Text(
+              item.latestText,
+              style: TextStyle(
+                fontSize: 14.5,
+                fontWeight: FontWeight.w800,
+                color: p.text,
+                fontFeatures: const [ui.FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        Row(
+          children: [
+            Expanded(
+              child: SizedBox(
+                height: 7,
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final w = constraints.maxWidth;
+                    return Stack(
+                      alignment: Alignment.centerLeft,
+                      children: [
+                        Container(
+                          width: w,
+                          height: 4,
+                          decoration: BoxDecoration(
+                            color:
+                                p.dark
+                                    ? Colors.white.withValues(alpha: .06)
+                                    : p.primary.withValues(alpha: .08),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                        ),
+                        if (item.firstVal != null)
+                          Container(
+                            width: w * firstFrac,
+                            height: 4,
+                            decoration: BoxDecoration(
+                              color: p.muted.withValues(alpha: .28),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                          ),
+                        Container(
+                          width: w * latestFrac,
+                          height: 6,
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              colors: [
+                                item.accent.withValues(alpha: .72),
+                                item.accent,
+                              ],
+                            ),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                        ),
+                      ],
+                    );
+                  },
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Text(
+              item.firstText != null
+                  ? '${item.firstText} ${english ? 'to' : '至'} ${item.latestText}'
+                  : tr(context, '最新'),
+              style: TextStyle(
+                fontSize: 9.5,
+                color: p.muted,
+                fontFeatures: const [ui.FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildHabitsShowcase(
+    BuildContext context,
+    _AnnualThemeVisuals v,
+    bool english,
+  ) {
+    final p = v.base;
+    final counts =
+        stats.timeSlotCounts.length == 4
+            ? stats.timeSlotCounts
+            : const [0, 0, 0, 0];
+    final totalTimed = counts.fold<int>(0, (a, b) => a + b);
+    var maxSlotIdx = 0;
+    for (var i = 1; i < 4; i++) {
+      if (counts[i] > counts[maxSlotIdx]) maxSlotIdx = i;
+    }
+    final slotNames = [
+      tr(context, '清晨'),
+      tr(context, '午间'),
+      tr(context, '傍晚'),
+      tr(context, '深夜'),
+    ];
+
+    return _posterBox(
+      p,
+      padding: const EdgeInsets.fromLTRB(14, 14, 14, 14),
+      child: IntrinsicHeight(
+        child: Row(
+          children: [
+            Expanded(
+              flex: 5,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    stats.favoriteSlotLabel != null
+                        ? '${tr(context, '最爱时段')} · ${stats.favoriteSlotPercent}%'
+                        : tr(context, '按天记录'),
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w700,
+                      color: p.text,
+                      fontFeatures: const [ui.FontFeature.tabularFigures()],
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      for (var i = 0; i < 4; i++)
+                        Expanded(
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 4),
+                            child: _rhythmBarColumn(
+                              p: p,
+                              label: slotNames[i],
+                              pct:
+                                  totalTimed > 0
+                                      ? ((counts[i] / totalTimed) * 100).round()
+                                      : (i == 0 ? 100 : 0),
+                              active:
+                                  totalTimed > 0 ? i == maxSlotIdx : i == 0,
+                              dimmed: totalTimed == 0,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            Container(
+              width: .6,
+              margin: const EdgeInsets.symmetric(horizontal: 12),
+              color: p.border,
+            ),
+            Expanded(
+              flex: 4,
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  _habitMiniRow(
+                    p,
+                    tr(context, '最爱时段'),
+                    stats.favoriteSlotLabel ?? tr(context, '日常记录'),
+                    highlight: true,
+                  ),
+                  const SizedBox(height: 8),
+                  _habitMiniRow(
+                    p,
+                    tr(context, '最早打卡'),
+                    stats.earliestTimeLabel ?? '—',
+                  ),
+                  const SizedBox(height: 8),
+                  _habitMiniRow(
+                    p,
+                    tr(context, '记录跨度'),
+                    stats.spanDays > 0
+                        ? '${stats.spanDays} ${tr(context, '天')}'
+                        : '${stats.totalLoggedDays} ${tr(context, '天')}',
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _rhythmBarColumn({
+    required PoiseChartPalette p,
+    required String label,
+    required int pct,
+    required bool active,
+    required bool dimmed,
+  }) {
+    final barH = dimmed ? 16.0 : (8.0 + (pct / 100.0) * 44.0);
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            dimmed ? '—' : '$pct%',
+            style: TextStyle(
+              fontSize: 9,
+              fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+              color: active && !dimmed ? p.primary : p.muted,
+              fontFeatures: const [ui.FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
+        const SizedBox(height: 4),
+        SizedBox(
+          height: 54,
+          child: Align(
+            alignment: Alignment.bottomCenter,
+            child: Container(
+              width: 14,
+              height: barH,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(5),
+                gradient:
+                    active && !dimmed
+                        ? LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [p.primary, p.primary.withValues(alpha: .42)],
+                        )
+                        : null,
+                color:
+                    active && !dimmed
+                        ? null
+                        : (p.dark
+                            ? Colors.white.withValues(alpha: .10)
+                            : p.primary.withValues(alpha: .14)),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 5),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 9.5,
+              fontWeight: active && !dimmed ? FontWeight.w700 : FontWeight.w500,
+              color: active && !dimmed ? p.text : p.muted,
+            ),
+            maxLines: 1,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _habitMiniRow(
+    PoiseChartPalette p,
+    String label,
+    String value, {
+    bool highlight = false,
+  }) => Column(
+    crossAxisAlignment: CrossAxisAlignment.start,
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Text(label, style: TextStyle(fontSize: 9.5, color: p.muted)),
+      const SizedBox(height: 1.5),
+      FittedBox(
+        fit: BoxFit.scaleDown,
+        alignment: Alignment.centerLeft,
+        child: Text(
+          value,
+          style: TextStyle(
+            fontSize: 13.5,
+            fontWeight: FontWeight.w800,
+            color: highlight ? p.primary : p.text,
+            fontFeatures: const [ui.FontFeature.tabularFigures()],
+          ),
+        ),
+      ),
+    ],
+  );
+}
+
+class _CompositionTrackData {
+  final String label;
+  final String latestText;
+  final String? badgeText;
+  final String? firstText;
+  final double? firstVal;
+  final double latestVal;
+  final Color accent;
+
+  const _CompositionTrackData({
+    required this.label,
+    required this.latestText,
+    this.badgeText,
+    this.firstText,
+    this.firstVal,
+    required this.latestVal,
+    required this.accent,
+  });
+}
+
+class _AnnualAuroraBackdropPainter extends CustomPainter {
+  final _AnnualThemeVisuals visuals;
+
+  const _AnnualAuroraBackdropPainter({required this.visuals});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = visuals.base;
+    final w = size.width;
+    final h = size.height;
+
+    final bgPaint = Paint()
+      ..shader = ui.Gradient.linear(
+        Offset.zero,
+        Offset(0, h),
+        [p.bgTop, visuals.bgMid, p.bgBottom],
+        const [0.0, 0.48, 1.0],
+      );
+    canvas.drawRect(Offset.zero & size, bgPaint);
+
+    void drawBloom(Offset center, double radius, Color color, double alpha) {
+      final paint = Paint()
+        ..shader = ui.Gradient.radial(
+          center,
+          radius,
+          [color.withValues(alpha: alpha), color.withValues(alpha: 0.0)],
+        );
+      canvas.drawCircle(center, radius, paint);
+    }
+
+    drawBloom(Offset(w * 0.90, 95), 240, p.primary, p.dark ? 0.22 : 0.14);
+    drawBloom(
+      Offset(w * 0.08, 175),
+      210,
+      visuals.auroraSecondary,
+      p.dark ? 0.16 : 0.09,
+    );
+    drawBloom(
+      Offset(w * 0.86, h * 0.50),
+      195,
+      visuals.auroraSecondary,
+      p.dark ? 0.09 : 0.05,
+    );
+    drawBloom(
+      Offset(w * 0.50, math.max(240.0, h - 220)),
+      225,
+      p.primary,
+      p.dark ? 0.16 : 0.09,
+    );
+
+    // Subtle editorial dot matrix across the cover area
+    const step = 18.0;
+    final maxY = math.min(230.0, h);
+    for (double y = 16; y < maxY; y += step) {
+      final fade = (1.0 - y / 230.0).clamp(0.0, 1.0);
+      final dotPaint = Paint()
+        ..color = (p.dark ? Colors.white : p.primary).withValues(
+          alpha: fade * (p.dark ? 0.085 : 0.065),
+        );
+      for (double x = 18; x < w - 14; x += step) {
+        canvas.drawCircle(Offset(x, y), 0.8, dotPaint);
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _AnnualAuroraBackdropPainter old) =>
+      old.visuals.base.bgTop != visuals.base.bgTop ||
+      old.visuals.base.primary != visuals.base.primary;
+}
+
+class _GoalProgressRingPainter extends CustomPainter {
+  final double ratio;
+  final String caption;
+  final _AnnualThemeVisuals visuals;
+  final String fontFamily;
+
+  const _GoalProgressRingPainter({
+    required this.ratio,
+    required this.caption,
+    required this.visuals,
+    required this.fontFamily,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = visuals.base;
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = (math.min(size.width, size.height) / 2) - 6.0;
+    if (radius <= 6) return;
+
+    final trackPaint = Paint()
+      ..color =
+          p.dark
+              ? Colors.white.withValues(alpha: .10)
+              : p.primary.withValues(alpha: .13)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 5.5;
+    canvas.drawCircle(center, radius, trackPaint);
+
+    final sweep = (ratio.clamp(0.02, 1.0)) * 2 * math.pi;
+    final rect = Rect.fromCircle(center: center, radius: radius);
+    final arcPaint = Paint()
+      ..shader = SweepGradient(
+        startAngle: -math.pi / 2,
+        endAngle: -math.pi / 2 + 2 * math.pi,
+        colors: [p.primary, visuals.auroraSecondary, p.primary],
+      ).createShader(rect)
+      ..style = PaintingStyle.stroke
+      ..strokeCap = StrokeCap.round
+      ..strokeWidth = 5.5;
+    canvas.drawArc(rect, -math.pi / 2, sweep, false, arcPaint);
+
+    final endAngle = -math.pi / 2 + sweep;
+    final tip = Offset(
+      center.dx + radius * math.cos(endAngle),
+      center.dy + radius * math.sin(endAngle),
+    );
+    canvas.drawCircle(
+      tip,
+      4.2,
+      Paint()..color = p.primary.withValues(alpha: .35),
+    );
+    canvas.drawCircle(tip, 2.5, Paint()..color = Colors.white);
+
+    final pctText = '${(ratio * 100).round()}%';
+    final pctPainter = TextPainter(
+      text: TextSpan(
+        text: pctText,
+        style: TextStyle(
+          fontFamily: fontFamily,
+          fontSize: 13.5,
+          fontWeight: FontWeight.w900,
+          color: p.text,
+          fontFeatures: const [ui.FontFeature.tabularFigures()],
+        ),
+      ),
+      textDirection: ui.TextDirection.ltr,
+    )..layout();
+
+    final capPainter = TextPainter(
+      text: TextSpan(
+        text: caption,
+        style: TextStyle(
+          fontFamily: fontFamily,
+          fontSize: 7.5,
+          fontWeight: FontWeight.w600,
+          color: p.muted,
+        ),
+      ),
+      textDirection: ui.TextDirection.ltr,
+    )..layout(maxWidth: radius * 1.65);
+
+    final totalH = pctPainter.height + capPainter.height - 1;
+    final topY = center.dy - totalH / 2;
+    pctPainter.paint(canvas, Offset(center.dx - pctPainter.width / 2, topY));
+    capPainter.paint(
+      canvas,
+      Offset(center.dx - capPainter.width / 2, topY + pctPainter.height - 1),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _GoalProgressRingPainter old) =>
+      old.ratio != ratio ||
+      old.caption != caption ||
+      old.visuals.base.primary != visuals.base.primary;
+}
+
+class _BmiLeapScalePainter extends CustomPainter {
+  final double bmiStart;
+  final double bmiLatest;
+  final PoiseChartPalette palette;
+  final bool english;
+  final String fontFamily;
+
+  const _BmiLeapScalePainter({
+    required this.bmiStart,
+    required this.bmiLatest,
+    required this.palette,
+    required this.english,
+    required this.fontFamily,
+  });
+
+  double _normalizeBmi(double bmi) {
+    final b = bmi.clamp(14.0, 42.0);
+    if (b < 18.5) {
+      return ((b - 14.0) / 4.5) * 0.25;
+    } else if (b < 24.0) {
+      return 0.25 + ((b - 18.5) / 5.5) * 0.25;
+    } else if (b < 28.0) {
+      return 0.50 + ((b - 24.0) / 4.0) * 0.25;
+    } else {
+      return 0.75 + ((b - 28.0) / 14.0) * 0.25;
+    }
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const padX = 12.0;
+    final trackW = size.width - padX * 2;
+    if (trackW <= 40) return;
+
+    const trackY = 48.0;
+    const trackH = 8.0;
+    const segGap = 3.0;
+    final segW = (trackW - segGap * 3) / 4.0;
+
+    final zones = <(Color, String)>[
+      (const Color(0xFF60A5FA), english ? '<18.5' : '偏瘦'),
+      (const Color(0xFF28C997), english ? 'Normal' : '正常'),
+      (const Color(0xFFF3B354), english ? 'Over' : '超重'),
+      (const Color(0xFFEA6B66), english ? 'High' : '偏高'),
+    ];
+
+    for (var i = 0; i < 4; i++) {
+      final sx = padX + i * (segW + segGap);
+      final rect = RRect.fromRectAndRadius(
+        Rect.fromLTWH(sx, trackY - trackH / 2, segW, trackH),
+        const Radius.circular(4),
+      );
+      canvas.drawRRect(
+        rect,
+        Paint()..color = zones[i].$1.withValues(alpha: palette.dark ? .35 : .42),
+      );
+
+      final zPainter = TextPainter(
+        text: TextSpan(
+          text: zones[i].$2,
+          style: TextStyle(
+            fontFamily: fontFamily,
+            fontSize: 9,
+            fontWeight: i == 1 ? FontWeight.w700 : FontWeight.w500,
+            color: i == 1 ? palette.primary : palette.muted,
+          ),
+        ),
+        textDirection: ui.TextDirection.ltr,
+      )..layout();
+      zPainter.paint(
+        canvas,
+        Offset(sx + (segW - zPainter.width) / 2, trackY + 9),
+      );
+    }
+
+    final startX = padX + _normalizeBmi(bmiStart) * trackW;
+    final endX = padX + _normalizeBmi(bmiLatest) * trackW;
+
+    if ((endX - startX).abs() > 10) {
+      final arcPath = Path()
+        ..moveTo(startX, trackY)
+        ..quadraticBezierTo(
+          (startX + endX) / 2,
+          trackY - 28,
+          endX,
+          trackY,
+        );
+      final arcPaint = Paint()
+        ..shader = ui.Gradient.linear(
+          Offset(startX, trackY),
+          Offset(endX, trackY),
+          [palette.muted.withValues(alpha: .45), palette.primary],
+        )
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.0
+        ..strokeCap = StrokeCap.round;
+      canvas.drawPath(arcPath, arcPaint);
+    }
+
+    // Start hollow marker
+    if ((endX - startX).abs() > 6) {
+      canvas.drawCircle(
+        Offset(startX, trackY),
+        4.5,
+        Paint()..color = palette.dark ? const Color(0xFF0A141A) : Colors.white,
+      );
+      canvas.drawCircle(
+        Offset(startX, trackY),
+        4.5,
+        Paint()
+          ..color = palette.muted
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.8,
+      );
+    }
+
+    // End glowing beacon
+    canvas.drawCircle(
+      Offset(endX, trackY),
+      9.0,
+      Paint()..color = palette.primary.withValues(alpha: .28),
+    );
+    canvas.drawCircle(
+      Offset(endX, trackY),
+      5.0,
+      Paint()..color = palette.primary,
+    );
+    canvas.drawCircle(
+      Offset(endX, trackY),
+      2.2,
+      Paint()..color = Colors.white,
+    );
+
+    // Value labels above track (collision-free)
+    final endTp = TextPainter(
+      text: TextSpan(
+        text: bmiLatest.toStringAsFixed(1),
+        style: TextStyle(
+          fontFamily: fontFamily,
+          fontSize: 12,
+          fontWeight: FontWeight.w900,
+          color: palette.text,
+          fontFeatures: const [ui.FontFeature.tabularFigures()],
+        ),
+      ),
+      textDirection: ui.TextDirection.ltr,
+    )..layout();
+    final endLabelX = (endX - endTp.width / 2).clamp(
+      0.0,
+      size.width - endTp.width,
+    );
+    endTp.paint(canvas, Offset(endLabelX, 2));
+
+    if ((endX - startX).abs() > 26) {
+      final startTp = TextPainter(
+        text: TextSpan(
+          text: bmiStart.toStringAsFixed(1),
+          style: TextStyle(
+            fontFamily: fontFamily,
+            fontSize: 10.5,
+            fontWeight: FontWeight.w700,
+            color: palette.muted,
+            fontFeatures: const [ui.FontFeature.tabularFigures()],
+          ),
+        ),
+        textDirection: ui.TextDirection.ltr,
+      )..layout();
+      var startLabelX = (startX - startTp.width / 2).clamp(
+        0.0,
+        size.width - startTp.width,
+      );
+      if ((startLabelX - endLabelX).abs() < endTp.width + 6) {
+        startLabelX =
+            startX < endX
+                ? math.max(0.0, endLabelX - startTp.width - 8)
+                : math.min(size.width - startTp.width, endLabelX + endTp.width + 8);
+      }
+      startTp.paint(canvas, Offset(startLabelX, 4));
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _BmiLeapScalePainter old) =>
+      old.bmiStart != bmiStart ||
+      old.bmiLatest != bmiLatest ||
+      old.palette.primary != palette.primary;
+}
+
+class _AnnualHonorMedalPainter extends CustomPainter {
+  final String yearText;
+  final _AnnualThemeVisuals visuals;
+  final String fontFamily;
+
+  const _AnnualHonorMedalPainter({
+    required this.yearText,
+    required this.visuals,
+    required this.fontFamily,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final p = visuals.base;
+    final center = Offset(size.width / 2, size.height / 2);
+    final outerR = math.min(size.width, size.height) / 2 - 2;
+
+    // Outer orbital ring
+    canvas.drawCircle(
+      center,
+      outerR,
+      Paint()
+        ..color = p.primary.withValues(alpha: .28)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.0,
+    );
+
+    // Radial bezel ticks
+    final tickPaint = Paint()
+      ..color = p.primary.withValues(alpha: .42)
+      ..strokeWidth = 1.0
+      ..strokeCap = StrokeCap.round;
+    for (var i = 0; i < 24; i++) {
+      final a = (i / 24.0) * 2 * math.pi;
+      final r1 = outerR - 4.0;
+      final r2 = outerR - (i % 6 == 0 ? 8.5 : 6.0);
+      canvas.drawLine(
+        Offset(center.dx + r1 * math.cos(a), center.dy + r1 * math.sin(a)),
+        Offset(center.dx + r2 * math.cos(a), center.dy + r2 * math.sin(a)),
+        tickPaint,
+      );
+    }
+
+    // 16-point faceted metallic crest
+    final crest = Path();
+    final rHigh = outerR - 11.0;
+    final rLow = outerR - 14.5;
+    for (var i = 0; i < 16; i++) {
+      final a = (i / 16.0) * 2 * math.pi - math.pi / 2;
+      final r = i.isEven ? rHigh : rLow;
+      final pt = Offset(center.dx + r * math.cos(a), center.dy + r * math.sin(a));
+      if (i == 0) {
+        crest.moveTo(pt.dx, pt.dy);
+      } else {
+        crest.lineTo(pt.dx, pt.dy);
+      }
+    }
+    crest.close();
+
+    final medalRect = Rect.fromCircle(center: center, radius: rHigh);
+    final crestPaint = Paint()
+      ..shader = ui.Gradient.linear(
+        medalRect.topLeft,
+        medalRect.bottomRight,
+        [visuals.medalLight, visuals.medalMid, visuals.medalDark],
+        const [0.0, 0.52, 1.0],
+      );
+    canvas.drawPath(crest, crestPaint);
+
+    // Inner recessed core
+    final innerR = rLow - 5.0;
+    canvas.drawCircle(
+      center,
+      innerR,
+      Paint()
+        ..color =
+            p.dark
+                ? const Color(0xFF0A1216).withValues(alpha: .88)
+                : Colors.white.withValues(alpha: .94),
+    );
+    canvas.drawCircle(
+      center,
+      innerR,
+      Paint()
+        ..color = visuals.medalLight.withValues(alpha: .65)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.0,
+    );
+
+    // 4-point star spark above the year
+    final starCenter = Offset(center.dx, center.dy - 11);
+    const sr = 4.2;
+    final star = Path()
+      ..moveTo(starCenter.dx, starCenter.dy - sr)
+      ..lineTo(starCenter.dx + sr * 0.32, starCenter.dy - sr * 0.32)
+      ..lineTo(starCenter.dx + sr, starCenter.dy)
+      ..lineTo(starCenter.dx + sr * 0.32, starCenter.dy + sr * 0.32)
+      ..lineTo(starCenter.dx, starCenter.dy + sr)
+      ..lineTo(starCenter.dx - sr * 0.32, starCenter.dy + sr * 0.32)
+      ..lineTo(starCenter.dx - sr, starCenter.dy)
+      ..lineTo(starCenter.dx - sr * 0.32, starCenter.dy - sr * 0.32)
+      ..close();
+    canvas.drawPath(star, Paint()..color = p.primary);
+
+    // Engraved year
+    final yearTp = TextPainter(
+      text: TextSpan(
+        text: yearText,
+        style: TextStyle(
+          fontFamily: fontFamily,
+          fontSize: 13.5,
+          fontWeight: FontWeight.w900,
+          letterSpacing: .6,
+          color: p.text,
+          fontFeatures: const [ui.FontFeature.tabularFigures()],
+        ),
+      ),
+      textDirection: ui.TextDirection.ltr,
+    )..layout();
+    yearTp.paint(
+      canvas,
+      Offset(center.dx - yearTp.width / 2, center.dy - 1),
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _AnnualHonorMedalPainter old) =>
+      old.yearText != yearText ||
+      old.visuals.base.primary != visuals.base.primary;
+}
+
+class _TicketStubDividerPainter extends CustomPainter {
+  final Color lineColor;
+  final Color notchColor;
+
+  const _TicketStubDividerPainter({
+    required this.lineColor,
+    required this.notchColor,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final cy = size.height / 2;
+    const notchR = 8.0;
+
+    final notchPaint = Paint()..color = notchColor;
+    final notchRim = Paint()
+      ..color = lineColor
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 0.8;
+    canvas.drawCircle(Offset(0, cy), notchR, notchPaint);
+    canvas.drawCircle(Offset(0, cy), notchR, notchRim);
+    canvas.drawCircle(Offset(size.width, cy), notchR, notchPaint);
+    canvas.drawCircle(Offset(size.width, cy), notchR, notchRim);
+
+    final dashPaint = Paint()
+      ..color = lineColor.withValues(alpha: .85)
+      ..strokeWidth = 1.0;
+    const dashW = 4.0;
+    const dashGap = 4.0;
+    var x = notchR + 6;
+    while (x < size.width - notchR - 6) {
+      canvas.drawLine(
+        Offset(x, cy),
+        Offset(math.min(x + dashW, size.width - notchR - 6), cy),
+        dashPaint,
+      );
+      x += dashW + dashGap;
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _TicketStubDividerPainter old) =>
+      old.lineColor != lineColor || old.notchColor != notchColor;
+}
+
+class _MiniBarcodePainter extends CustomPainter {
+  final Color color;
+
+  const _MiniBarcodePainter({required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const weights = [
+      1.6, 0.9, 2.2, 0.8, 1.3, 2.5, 1.0, 1.4, 0.8, 2.0, 1.2, 0.9, 2.3, 1.1, 1.7,
+    ];
+    final paint = Paint()..color = color;
+    var x = 0.0;
+    for (var i = 0; i < weights.length; i++) {
+      final w = weights[i];
+      if (x + w > size.width) break;
+      final h = i.isEven ? size.height : size.height * 0.82;
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(x, (size.height - h) / 2, w, h),
+          const Radius.circular(0.5),
+        ),
+        paint,
+      );
+      x += w + (i % 3 == 0 ? 1.8 : 1.2);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _MiniBarcodePainter old) => old.color != color;
+}
+
+Future<void> showAnnualReportSheet({
+  required BuildContext context,
+  required BodyData data,
+  int? initialYear,
+  String? initialReflection,
+  GeminiBodyService? aiService,
+  required Future<void> Function(Uint8List pngBytes, String fileName) onSavePng,
+  Future<void> Function(Uint8List pngBytes, String fileName)? onSharePng,
+}) async {
+  final years = availableAnnualYears(data);
+  int? selectedYear =
+      initialYear != null && years.contains(initialYear)
+          ? initialYear
+          : (years.isNotEmpty ? years.first : null);
+  var selectedTheme =
+      Theme.of(context).brightness == Brightness.dark
+          ? AnnualPosterTheme.midnightTeal
+          : AnnualPosterTheme.porcelainLight;
+  var customReflection = initialReflection?.trim();
+  var generatingReflection = false;
+  String? activeAction;
+  final repaintKey = GlobalKey();
+
+  await showDialog<void>(
+    context: context,
+    useSafeArea: true,
+    builder:
+        (dialogCtx) => StatefulBuilder(
+          builder: (c, setModalState) {
+            final p = paletteOf(c);
+            final english = isEnglish(c);
+            final exporting = activeAction != null;
+            final stats = computeAnnualReportStats(
+              data: data,
+              year: selectedYear,
+              english: english,
+            );
+
+            Future<void> generateAiReflection() async {
+              if (aiService == null || generatingReflection) return;
+              setModalState(() => generatingReflection = true);
+              try {
+                final cfg = await aiService.loadConfig();
+                final key = await aiService.loadApiKey(provider: cfg.provider);
+                if (key == null || key.trim().isEmpty) {
+                  if (c.mounted) {
+                    ScaffoldMessenger.maybeOf(c)
+                      ?..hideCurrentSnackBar()
+                      ..showSnackBar(
+                        SnackBar(
+                          content: Text(tr(c, '请先在设置中配置 AI 模型与 API Key')),
+                        ),
+                      );
+                  }
+                  return;
+                }
+                final prompt =
+                    english
+                        ? 'Write a warm, concise 2-sentence annual reflection for my body log (${stats.totalLoggedDays} logged days, weight ${stats.weightFirst?.toStringAsFixed(1) ?? '-'} to ${stats.weightLatest?.toStringAsFixed(1) ?? '-'} ${stats.weightUnit}, longest streak ${stats.longestStreak} days). Output ONLY the 2 sentences, no markdown or code blocks.'
+                        : '请结合我这一年（记录 ${stats.totalLoggedDays} 天、体重 ${stats.weightFirst?.toStringAsFixed(1) ?? '-'} 至 ${stats.weightLatest?.toStringAsFixed(1) ?? '-'} ${stats.weightUnit}、最长连续 ${stats.longestStreak} 天）的真实数据，写一段真诚、克制、有力量感的 2 句话年度寄语。只输出正文两句话，不要标题和代码块。';
+                final buf = StringBuffer();
+                await aiService
+                    .sendChatMessageStream(
+                      data: data,
+                      rangeDays: 365,
+                      english: english,
+                      history: const [],
+                      userMessage: prompt,
+                      apiKeyOverride: key,
+                      configOverride: cfg,
+                    )
+                    .forEach(buf.write);
+                final cleaned =
+                    buf
+                        .toString()
+                        .replaceAll(RegExp(r'```[\s\S]*?```'), '')
+                        .replaceAll(RegExp(r'^["“”\s]+|["“”\s]+$'), '')
+                        .trim();
+                if (cleaned.isNotEmpty && c.mounted) {
+                  setModalState(() => customReflection = cleaned);
+                }
+              } catch (_) {
+                if (c.mounted) {
+                  ScaffoldMessenger.maybeOf(c)
+                    ?..hideCurrentSnackBar()
+                    ..showSnackBar(
+                      SnackBar(content: Text(tr(c, '生成寄语失败，请稍后重试'))),
+                    );
+                }
+              } finally {
+                if (c.mounted) {
+                  setModalState(() => generatingReflection = false);
+                }
+              }
+            }
+
+            Future<void> exportLongPoster({required bool share}) async {
+              if (exporting) return;
+              final boundary =
+                  repaintKey.currentContext?.findRenderObject()
+                      as RenderRepaintBoundary?;
+              if (boundary == null) return;
+              setModalState(() => activeAction = share ? 'share' : 'save');
+              try {
+                final h = boundary.size.height;
+                final ratio = h > 1100 ? 2.5 : 3.0;
+                ui.Image? image;
+                try {
+                  image = await boundary.toImage(pixelRatio: ratio);
+                } catch (_) {
+                  image = await boundary.toImage(pixelRatio: 2.0);
+                }
+                try {
+                  final byteData = await image.toByteData(
+                    format: ui.ImageByteFormat.png,
+                  );
+                  if (byteData == null) return;
+                  final bytes = byteData.buffer.asUint8List();
+                  final tag = selectedYear?.toString() ?? '365d';
+                  final stamp = DateTime.now().millisecondsSinceEpoch;
+                  final fileName = 'poise_annual_${tag}_$stamp.png';
+                  if (share && onSharePng != null) {
+                    await onSharePng(bytes, fileName);
+                  } else {
+                    if (c.mounted) Navigator.pop(c);
+                    await onSavePng(bytes, fileName);
+                  }
+                } finally {
+                  image.dispose();
+                }
+              } catch (_) {
+                if (context.mounted) {
+                  ScaffoldMessenger.maybeOf(context)
+                    ?..hideCurrentSnackBar()
+                    ..showSnackBar(
+                      SnackBar(
+                        content: Text(
+                          tr(
+                            context,
+                            share ? '分享失败，请先保存到相册后再分享' : '保存图表失败，请重试',
+                          ),
+                        ),
+                      ),
+                    );
+                }
+              } finally {
+                if (c.mounted) {
+                  setModalState(() => activeAction = null);
+                }
+              }
+            }
+
+            return Dialog(
+              backgroundColor: p.surface,
+              insetPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 16,
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(24),
+                side: BorderSide(color: p.line, width: .7),
+              ),
+              child: ConstrainedBox(
+                constraints: BoxConstraints(
+                  maxWidth: 420,
+                  maxHeight: MediaQuery.sizeOf(c).height * 0.9,
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 10, 6),
+                      child: Row(
+                        children: [
+                          Icon(
+                            CupertinoIcons.rosette,
+                            size: 18,
+                            color: p.accentColor,
+                          ),
+                          const SizedBox(width: 7),
+                          Expanded(
+                            child: Text(
+                              tr(c, '年度身体总结'),
+                              style: const TextStyle(
+                                fontSize: 16,
+                                fontWeight: FontWeight.w700,
+                              ),
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          if (aiService != null)
+                            TextButton.icon(
+                              key: const ValueKey('annual-ai-reflection-btn'),
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              onPressed:
+                                  generatingReflection
+                                      ? null
+                                      : generateAiReflection,
+                              icon:
+                                  generatingReflection
+                                      ? SizedBox(
+                                        width: 12,
+                                        height: 12,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 1.8,
+                                          color: p.accentColor,
+                                        ),
+                                      )
+                                      : const Icon(
+                                        CupertinoIcons.sparkles,
+                                        size: 14,
+                                      ),
+                              label: Text(
+                                tr(
+                                  c,
+                                  generatingReflection ? '撰写中…' : 'AI 写寄语',
+                                ),
+                                style: const TextStyle(fontSize: 12),
+                              ),
+                            ),
+                          IconButton(
+                            onPressed:
+                                exporting ? null : () => Navigator.pop(c),
+                            icon: const Icon(CupertinoIcons.xmark, size: 17),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: Wrap(
+                          spacing: 6,
+                          runSpacing: 6,
+                          children: [
+                            for (final t in AnnualPosterTheme.values)
+                              ChoiceChip(
+                                key: ValueKey('annual-theme-${t.name}'),
+                                label: Text(
+                                  tr(
+                                    c,
+                                    t == AnnualPosterTheme.midnightTeal
+                                        ? '极光典藏'
+                                        : t == AnnualPosterTheme.obsidianGold
+                                        ? '黑金典藏'
+                                        : '瓷白画报',
+                                  ),
+                                  style: const TextStyle(fontSize: 11.5),
+                                ),
+                                selected: selectedTheme == t,
+                                onSelected:
+                                    exporting
+                                        ? null
+                                        : (_) => setModalState(
+                                          () => selectedTheme = t,
+                                        ),
+                              ),
+                            ChoiceChip(
+                              key: const ValueKey('annual-year-365'),
+                              label: Text(
+                                tr(c, '近一年'),
+                                style: const TextStyle(fontSize: 11.5),
+                              ),
+                              selected: selectedYear == null,
+                              onSelected:
+                                  exporting
+                                      ? null
+                                      : (_) => setModalState(
+                                        () => selectedYear = null,
+                                      ),
+                            ),
+                            for (final y in years.take(4))
+                              ChoiceChip(
+                                key: ValueKey('annual-year-$y'),
+                                label: Text(
+                                  '$y',
+                                  style: const TextStyle(fontSize: 11.5),
+                                ),
+                                selected: selectedYear == y,
+                                onSelected:
+                                    exporting
+                                        ? null
+                                        : (_) => setModalState(
+                                          () => selectedYear = y,
+                                        ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Flexible(
+                      child: SingleChildScrollView(
+                        padding: const EdgeInsets.fromLTRB(14, 4, 14, 12),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: RepaintBoundary(
+                            key: repaintKey,
+                            child: PoiseAnnualLongPoster(
+                              stats: stats,
+                              theme: selectedTheme,
+                              customReflection: customReflection,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 6, 16, 14),
+                      child: Row(
+                        children:
+                            onSharePng != null
+                                ? [
+                                  Expanded(
+                                    child: OutlinedButton.icon(
+                                      key: const ValueKey(
+                                        'annual-poster-save-btn',
+                                      ),
+                                      style: OutlinedButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 10,
+                                        ),
+                                      ),
+                                      onPressed:
+                                          exporting
+                                              ? null
+                                              : () =>
+                                                  exportLongPoster(share: false),
+                                      icon:
+                                          activeAction == 'save'
+                                              ? SizedBox(
+                                                width: 14,
+                                                height: 14,
+                                                child:
+                                                    CircularProgressIndicator(
+                                                      strokeWidth: 2,
+                                                      color: p.accentColor,
+                                                    ),
+                                              )
+                                              : const Icon(
+                                                CupertinoIcons
+                                                    .arrow_down_to_line,
+                                                size: 16,
+                                              ),
+                                      label: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        child: Text(
+                                          tr(
+                                            c,
+                                            activeAction == 'save'
+                                                ? '生成中…'
+                                                : '保存相册',
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: FilledButton.icon(
+                                      key: const ValueKey(
+                                        'annual-poster-share-btn',
+                                      ),
+                                      style: FilledButton.styleFrom(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 10,
+                                          vertical: 10,
+                                        ),
+                                      ),
+                                      onPressed:
+                                          exporting
+                                              ? null
+                                              : () =>
+                                                  exportLongPoster(share: true),
+                                      icon:
+                                          activeAction == 'share'
+                                              ? SizedBox(
+                                                width: 14,
+                                                height: 14,
+                                                child:
+                                                    CircularProgressIndicator(
+                                                      strokeWidth: 2,
+                                                      color: p.onAccent,
+                                                    ),
+                                              )
+                                              : const Icon(
+                                                CupertinoIcons.share,
+                                                size: 16,
+                                              ),
+                                      label: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        child: Text(
+                                          tr(
+                                            c,
+                                            activeAction == 'share'
+                                                ? '准备中…'
+                                                : '直接分享',
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ]
+                                : [
+                                  Expanded(
+                                    child: OutlinedButton(
+                                      onPressed:
+                                          exporting
+                                              ? null
+                                              : () => Navigator.pop(c),
+                                      child: Text(tr(c, '关闭')),
+                                    ),
+                                  ),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    flex: 2,
+                                    child: FilledButton.icon(
+                                      key: const ValueKey(
+                                        'annual-poster-save-btn',
+                                      ),
+                                      onPressed:
+                                          exporting
+                                              ? null
+                                              : () =>
+                                                  exportLongPoster(share: false),
+                                      icon:
+                                          activeAction == 'save'
+                                              ? SizedBox(
+                                                width: 14,
+                                                height: 14,
+                                                child:
+                                                    CircularProgressIndicator(
+                                                      strokeWidth: 2,
+                                                      color: p.onAccent,
+                                                    ),
+                                              )
+                                              : const Icon(
+                                                CupertinoIcons
+                                                    .arrow_down_to_line,
+                                                size: 16,
+                                              ),
+                                      label: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        child: Text(
+                                          tr(
+                                            c,
+                                            activeAction == 'save'
+                                                ? '生成中…'
+                                                : '保存长海报到相册',
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+  );
+}

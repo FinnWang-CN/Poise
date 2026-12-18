@@ -2,17 +2,25 @@ package com.qingheng.bodylog
 
 import android.Manifest
 import android.content.ActivityNotFoundException
+import android.content.ClipData
 import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.MediaScannerConnection
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
 import android.provider.AlarmClock
 import android.provider.CalendarContract
+import android.provider.MediaStore
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.File
+import java.io.FileOutputStream
 import java.util.Calendar
 import java.util.TimeZone
 
@@ -90,6 +98,26 @@ class MainActivity : FlutterFragmentActivity() {
                             ?.associate { (k, v) -> k.toString() to v }
                             ?: emptyMap()
                         result.success(handleSetAlarm(args))
+                    }
+                    "saveImageToGallery" -> {
+                        val bytes = call.argument<ByteArray>("bytes")
+                        val fileName = call.argument<String>("fileName") ?: "poise_chart.png"
+                        if (bytes == null || bytes.isEmpty()) {
+                            result.success(mapOf("status" to "failed", "error" to "Empty image data"))
+                        } else {
+                            result.success(saveImageToGallery(bytes, fileName))
+                        }
+                    }
+                    "shareImage" -> {
+                        val bytes = call.argument<ByteArray>("bytes")
+                        val fileName = call.argument<String>("fileName") ?: "poise_poster.png"
+                        val title = call.argument<String>("title") ?: "Share Poster"
+                        val text = call.argument<String>("text")
+                        if (bytes == null || bytes.isEmpty()) {
+                            result.success(mapOf("status" to "failed", "error" to "Empty image data"))
+                        } else {
+                            result.success(shareImage(bytes, fileName, title, text))
+                        }
                     }
                     else -> result.notImplemented()
                 }
@@ -370,6 +398,121 @@ class MainActivity : FlutterFragmentActivity() {
             }
         } catch (_: ActivityNotFoundException) {
             mapOf("status" to "failed", "error" to "No clock app found")
+        }
+    }
+
+    private fun saveImageToGallery(bytes: ByteArray, rawFileName: String): Map<String, Any> {
+        val cleaned = rawFileName
+            .replace(Regex("[^a-zA-Z0-9._-]"), "_")
+            .ifEmpty { "poise_chart_${System.currentTimeMillis()}.png" }
+        val safeFileName = if (cleaned.endsWith(".png", ignoreCase = true)) cleaned else "$cleaned.png"
+
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val values = ContentValues().apply {
+                    put(MediaStore.Images.Media.DISPLAY_NAME, safeFileName)
+                    put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/Poise")
+                    put(MediaStore.Images.Media.IS_PENDING, 1)
+                }
+                val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                    ?: return mapOf("status" to "failed", "error" to "MediaStore insert failed")
+                try {
+                    contentResolver.openOutputStream(uri)?.use { stream ->
+                        stream.write(bytes)
+                        stream.flush()
+                    } ?: return mapOf("status" to "failed", "error" to "Could not open output stream")
+
+                    val readyValues = ContentValues().apply {
+                        put(MediaStore.Images.Media.IS_PENDING, 0)
+                    }
+                    contentResolver.update(uri, readyValues, null, null)
+                } catch (e: Exception) {
+                    contentResolver.delete(uri, null, null)
+                    throw e
+                }
+                mapOf("status" to "saved", "fileName" to safeFileName)
+            } else {
+                val dir = File(
+                    getExternalFilesDir(Environment.DIRECTORY_PICTURES),
+                    "Poise",
+                )
+                if (!dir.exists()) dir.mkdirs()
+                val outFile = File(dir, safeFileName)
+                FileOutputStream(outFile).use { stream ->
+                    stream.write(bytes)
+                    stream.flush()
+                }
+                MediaScannerConnection.scanFile(
+                    this,
+                    arrayOf(outFile.absolutePath),
+                    arrayOf("image/png"),
+                    null,
+                )
+                mapOf("status" to "saved", "fileName" to safeFileName)
+            }
+        } catch (e: Exception) {
+            mapOf("status" to "failed", "error" to (e.message ?: "Save failed"))
+        }
+    }
+
+    private fun shareImage(
+        bytes: ByteArray,
+        rawFileName: String,
+        title: String,
+        text: String?,
+    ): Map<String, Any> {
+        val cleaned = rawFileName
+            .replace(Regex("[^a-zA-Z0-9._-]"), "_")
+            .ifEmpty { "poise_poster_${System.currentTimeMillis()}.png" }
+        val safeFileName = if (cleaned.endsWith(".png", ignoreCase = true)) cleaned else "$cleaned.png"
+
+        return try {
+            val dir = File(cacheDir, "shared_posters")
+            if (!dir.exists()) dir.mkdirs()
+
+            val cutoff = System.currentTimeMillis() - 3_600_000L
+            dir.listFiles()?.forEach { oldFile ->
+                if (oldFile.isFile && oldFile.lastModified() < cutoff) {
+                    try {
+                        oldFile.delete()
+                    } catch (_: Exception) {
+                        // Best-effort cleanup of stale shared posters.
+                    }
+                }
+            }
+
+            val outFile = File(dir, safeFileName)
+            FileOutputStream(outFile).use { stream ->
+                stream.write(bytes)
+                stream.flush()
+            }
+
+            val uri = FileProvider.getUriForFile(
+                this,
+                "$packageName.poise.fileprovider",
+                outFile,
+            )
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "image/png"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                if (!text.isNullOrBlank()) {
+                    putExtra(Intent.EXTRA_TEXT, text)
+                }
+                clipData = ClipData.newUri(contentResolver, safeFileName, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            val chooser = Intent.createChooser(sendIntent, title).apply {
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            startActivity(chooser)
+            mapOf("status" to "shared")
+        } catch (_: ActivityNotFoundException) {
+            mapOf("status" to "failed", "error" to "No share target found")
+        } catch (_: SecurityException) {
+            mapOf("status" to "failed", "error" to "Share permission denied")
+        } catch (e: Exception) {
+            mapOf("status" to "failed", "error" to (e.message ?: "Share failed"))
         }
     }
 }
