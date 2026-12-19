@@ -4,8 +4,8 @@
   "sha256": "e050401b05a7c0f57e2373085f39ba9c4606ec08bea32dad826d6fe764e39adc",
   "github": "https://github.com/FinnWang-CN/Poise/releases/download/v0.9.10/poise-0.9.10-arm64-v8a.apk",
   "mirror": "https://gitcode.com/FinnWang/Poise/releases/download/v0.9.10/poise-0.9.10-arm64-v8a.apk",
-  "iosGithub": "https://github.com/FinnWang-CN/Poise/releases/download/v0.9.9/poise-0.9.9-unsigned.ipa",
-  "iosMirror": "https://gitcode.com/FinnWang/Poise/releases/download/v0.9.9/poise-0.9.9-unsigned.ipa",
+  "iosGithub": "https://github.com/FinnWang-CN/Poise/releases/download/v0.9.10/poise-0.9.10-unsigned.ipa",
+  "iosMirror": "https://gitcode.com/FinnWang/Poise/releases/download/v0.9.10/poise-0.9.10-unsigned.ipa",
   "iosSize": "22.7 MB",
-  "iosSha256": "f2af7f1ded043ce78e8915ba469102e31d1a1ae0214d6483d3025ddba2490c57"
+  "iosSha256": "ad5069970a9aabb419fd9f9c8f590f32983b4b015ac874473d3fedfc0ea0aaee"
 }
