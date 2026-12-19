@@ -10,6 +10,16 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'ble_scale_protocols.dart';
 import 'scale_bia.dart';
 
+String brandLabelForFamily(BleScaleFamily family) => switch (family) {
+  BleScaleFamily.fitdaysIcomon => 'Fitdays / 沃莱',
+  BleScaleFamily.xiaomi => '小米',
+  BleScaleFamily.qnScale => '轻牛 / Renpho',
+  BleScaleFamily.yunmai => '云麦',
+  BleScaleFamily.huaweiHonor => '华为 / 荣耀',
+  BleScaleFamily.standardGatt => '标准蓝牙秤',
+  BleScaleFamily.unknown => '未知设备',
+};
+
 class BleScaleSettings {
   static const _prefsKey = 'bodylog.ble_scale.settings';
 
@@ -19,6 +29,7 @@ class BleScaleSettings {
   final bool? isMale;
   final int? birthYear;
   final bool autoSaveOnLock;
+  final bool autoWatchOnOpen;
 
   const BleScaleSettings({
     this.savedDeviceId,
@@ -27,6 +38,7 @@ class BleScaleSettings {
     this.isMale,
     this.birthYear,
     this.autoSaveOnLock = false,
+    this.autoWatchOnOpen = true,
   });
 
   BleScaleSettings copyWith({
@@ -37,6 +49,7 @@ class BleScaleSettings {
     bool? isMale,
     int? birthYear,
     bool? autoSaveOnLock,
+    bool? autoWatchOnOpen,
   }) => BleScaleSettings(
     savedDeviceId: clearDevice ? null : (savedDeviceId ?? this.savedDeviceId),
     savedDeviceName:
@@ -45,6 +58,7 @@ class BleScaleSettings {
     isMale: isMale ?? this.isMale,
     birthYear: birthYear ?? this.birthYear,
     autoSaveOnLock: autoSaveOnLock ?? this.autoSaveOnLock,
+    autoWatchOnOpen: autoWatchOnOpen ?? this.autoWatchOnOpen,
   );
 
   static Future<BleScaleSettings> load() async {
@@ -67,6 +81,7 @@ class BleScaleSettings {
         isMale: map['isMale'] as bool?,
         birthYear: (map['birthYear'] as num?)?.toInt(),
         autoSaveOnLock: map['autoSaveOnLock'] as bool? ?? false,
+        autoWatchOnOpen: map['autoWatchOnOpen'] as bool? ?? true,
       );
     } catch (_) {
       return const BleScaleSettings();
@@ -84,6 +99,7 @@ class BleScaleSettings {
         if (isMale != null) 'isMale': isMale,
         if (birthYear != null) 'birthYear': birthYear,
         'autoSaveOnLock': autoSaveOnLock,
+        'autoWatchOnOpen': autoWatchOnOpen,
       }),
     );
   }
@@ -113,15 +129,23 @@ class BleDiscoveredScale {
 
 abstract class BleScaleTransport {
   bool get supported;
+  bool get supportsAutoWatch;
+  Future<bool> hasPermissions();
   Future<bool> requestPermissions();
   Future<bool> isBluetoothOn();
   Stream<List<BleDiscoveredScale>> scan({
     Duration timeout = const Duration(seconds: 20),
   });
+  Stream<BleDiscoveredScale> watchForDevice(
+    String deviceId, {
+    BleScaleFamily? fallbackFamily,
+    String? fallbackName,
+  });
   Future<void> stopScan();
   Stream<ScaleReading> connectAndListen(
     BleDiscoveredScale device, {
     required BiaUserProfile profile,
+    void Function()? onReady,
     void Function(String hexLine)? onDiagnosticPacket,
   });
   Future<void> disconnect(String deviceId);
@@ -140,6 +164,31 @@ class FlutterBluePlusScaleTransport implements BleScaleTransport {
     } catch (_) {
       return false;
     }
+  }
+
+  @override
+  bool get supportsAutoWatch {
+    if (kIsWeb) return false;
+    try {
+      return Platform.isAndroid || Platform.isIOS;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  Future<bool> hasPermissions() async {
+    if (kIsWeb) return false;
+    try {
+      if (Platform.isAndroid) {
+        final ok = await _bleChannel.invokeMethod<bool>('hasBlePermissions');
+        return ok ?? false;
+      }
+      if (Platform.isIOS) return true;
+    } catch (_) {
+      return false;
+    }
+    return false;
   }
 
   @override
@@ -272,6 +321,108 @@ class FlutterBluePlusScaleTransport implements BleScaleTransport {
   }
 
   @override
+  Stream<BleDiscoveredScale> watchForDevice(
+    String deviceId, {
+    BleScaleFamily? fallbackFamily,
+    String? fallbackName,
+  }) {
+    final controller = StreamController<BleDiscoveredScale>();
+    final target = deviceId.toUpperCase();
+    StreamSubscription<List<ScanResult>>? sub;
+
+    Future<void> start() async {
+      try {
+        sub = FlutterBluePlus.scanResults.listen(
+          (results) {
+            for (final r in results) {
+              if (r.device.remoteId.str.toUpperCase() != target) continue;
+              final rawName =
+                  r.advertisementData.advName.trim().isNotEmpty
+                      ? r.advertisementData.advName.trim()
+                      : r.device.platformName.trim();
+              final serviceUuids =
+                  r.advertisementData.serviceUuids
+                      .map((g) => normalizeBleUuid(g.str))
+                      .toList();
+              final serviceData = <String, List<int>>{
+                for (final e in r.advertisementData.serviceData.entries)
+                  normalizeBleUuid(e.key.str): e.value,
+              };
+              final mfrData = r.advertisementData.manufacturerData;
+              var match = identifyBleScale(
+                name: rawName.isNotEmpty ? rawName : (fallbackName ?? ''),
+                serviceUuids: serviceUuids,
+                manufacturerData: mfrData,
+                serviceData: serviceData,
+              );
+              if (!match.isSupported && fallbackFamily != null) {
+                match = ScaleDeviceMatch(
+                  family: fallbackFamily,
+                  brandLabel: brandLabelForFamily(fallbackFamily),
+                  passiveAdvertisementOnly:
+                      fallbackFamily == BleScaleFamily.xiaomi,
+                );
+              }
+              if (!match.isSupported) continue;
+
+              ScaleReading? live;
+              if (match.family == BleScaleFamily.xiaomi &&
+                  !match.requiresEncryptionKey) {
+                live = parseXiaomiAdvertisement(
+                  serviceData: serviceData,
+                  manufacturerData: mfrData,
+                );
+              } else if (match.family == BleScaleFamily.fitdaysIcomon) {
+                live = parseFitdaysAdvertisement(mfrData);
+              }
+
+              final displayName =
+                  rawName.isNotEmpty
+                      ? rawName
+                      : (fallbackName?.trim().isNotEmpty == true
+                          ? fallbackName!.trim()
+                          : match.brandLabel);
+              if (!controller.isClosed) {
+                controller.add(
+                  BleDiscoveredScale(
+                    id: r.device.remoteId.str,
+                    name: displayName,
+                    rssi: r.rssi,
+                    match: match,
+                    serviceUuids: serviceUuids,
+                    manufacturerData: mfrData,
+                    serviceData: serviceData,
+                    liveReading: live,
+                  ),
+                );
+              }
+              break;
+            }
+          },
+          onError: (Object e) {
+            if (!controller.isClosed) controller.addError(e);
+          },
+        );
+
+        await FlutterBluePlus.startScan(
+          withRemoteIds: [deviceId],
+          continuousUpdates: true,
+          androidScanMode: AndroidScanMode.balanced,
+        );
+      } catch (e) {
+        if (!controller.isClosed) controller.addError(e);
+      }
+    }
+
+    controller.onListen = () => unawaited(start());
+    controller.onCancel = () async {
+      await sub?.cancel();
+      await stopScan();
+    };
+    return controller.stream;
+  }
+
+  @override
   Future<void> stopScan() async {
     try {
       await FlutterBluePlus.stopScan();
@@ -282,18 +433,22 @@ class FlutterBluePlusScaleTransport implements BleScaleTransport {
   Stream<ScaleReading> connectAndListen(
     BleDiscoveredScale device, {
     required BiaUserProfile profile,
+    void Function()? onReady,
     void Function(String hexLine)? onDiagnosticPacket,
   }) {
     final controller = StreamController<ScaleReading>();
     final charSubs = <StreamSubscription<List<int>>>[];
     StreamSubscription<List<ScanResult>>? passiveSub;
+    StreamSubscription<BluetoothConnectionState>? connSub;
     BluetoothDevice? btDevice;
+    var everConnected = false;
     var closed = false;
 
     Future<void> cleanup() async {
       if (closed) return;
       closed = true;
       await passiveSub?.cancel();
+      await connSub?.cancel();
       for (final s in charSubs) {
         await s.cancel();
       }
@@ -330,12 +485,26 @@ class FlutterBluePlusScaleTransport implements BleScaleTransport {
             }
           });
           await FlutterBluePlus.startScan(timeout: const Duration(minutes: 2));
+          onReady?.call();
           return;
         }
 
         // Active GATT connection mode.
         btDevice = BluetoothDevice.fromId(device.id);
         await btDevice!.connect(timeout: const Duration(seconds: 12));
+        everConnected = true;
+        connSub = btDevice!.connectionState.listen((state) {
+          if (state == BluetoothConnectionState.connected) {
+            everConnected = true;
+          } else if (state == BluetoothConnectionState.disconnected &&
+              everConnected) {
+            unawaited(
+              cleanup().then((_) {
+                if (!controller.isClosed) controller.close();
+              }),
+            );
+          }
+        });
         final services = await btDevice!.discoverServices();
         final profileSpec =
             gattProfilesByFamily[device.match.family] ??
@@ -402,6 +571,7 @@ class FlutterBluePlusScaleTransport implements BleScaleTransport {
             } catch (_) {}
           }
         }
+        onReady?.call();
       } catch (e) {
         if (!controller.isClosed) controller.addError(e);
       }

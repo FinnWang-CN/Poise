@@ -166,6 +166,11 @@ void main() {
           names.add(name);
           Map<String, dynamic> data;
           if (name == 'get_qrcode') {
+            expect(p['arguments'], {
+              'authType': 'cli',
+              'featureId': 'health_query',
+              'clientId': 'poise',
+            });
             data = {
               'qrcodeId': 'qr',
               'qrcodeUrl': 'https://api.gotokeep.com/qr',
@@ -263,4 +268,61 @@ void main() {
       expect(keepUrlAllowed(Uri.parse('http://show.gotokeep.com/auth')), false);
     },
   );
+  test('SCOPE_REQUIRED surfaces reauthorization guidance', () async {
+    final vault = MemoryVault(
+      jsonEncode(
+        const KeepCredentials(
+          token: 'fixture-token',
+          userId: 'u1',
+          username: 'User',
+        ).toJson(),
+      ),
+    );
+    final api = KeepService(
+      vault: vault,
+      client: MockClient((request) async {
+        final j = jsonDecode(request.body) as Map<String, dynamic>;
+        final method = j['method'] as String;
+        if (method == 'notifications/initialized') {
+          return http.Response('', 202);
+        }
+        final result =
+            method == 'initialize'
+                ? {'protocolVersion': '2025-03-26'}
+                : {
+                  'isError': true,
+                  'content': [
+                    {
+                      'type': 'text',
+                      'text': jsonEncode({
+                        'error': true,
+                        'code': 'SCOPE_REQUIRED',
+                        'message': 'missing health_query scope',
+                      }),
+                    },
+                  ],
+                };
+        return http.Response(
+          jsonEncode({'jsonrpc': '2.0', 'id': j['id'], 'result': result}),
+          200,
+          headers: {
+            'content-type': 'application/json',
+            'mcp-session-id': 'scope-session',
+          },
+        );
+      }),
+    );
+    addTearDown(api.dispose);
+    await api.restore();
+    await expectLater(
+      api.read(days: 7),
+      throwsA(
+        isA<KeepException>().having(
+          (e) => e.message,
+          'message',
+          contains('重新授权'),
+        ),
+      ),
+    );
+  });
 }

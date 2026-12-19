@@ -221,25 +221,56 @@ ThemeData appleTheme({Brightness brightness = Brightness.light}) {
     ),
     filledButtonTheme: FilledButtonThemeData(
       style: FilledButton.styleFrom(
-        backgroundColor: p.accentColor,
-        foregroundColor: p.onAccent,
+        backgroundColor:
+            brightness == Brightness.dark
+                ? const Color(0xFF1F7A6F)
+                : const Color(0xFF1B7A6E),
+        foregroundColor:
+            brightness == Brightness.dark
+                ? const Color(0xFFF3FAF8)
+                : Colors.white,
+        disabledBackgroundColor:
+            brightness == Brightness.dark
+                ? const Color(0xFF263036)
+                : const Color(0xFFE4E7EB),
+        disabledForegroundColor: p.secondary.withValues(alpha: .65),
         elevation: 0,
-        padding: EdgeInsets.symmetric(horizontal: 22, vertical: 14),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
-        textStyle: TextStyle(
+        minimumSize: const Size(0, 38),
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        side: BorderSide(
+          color:
+              brightness == Brightness.dark
+                  ? p.accentColor.withValues(alpha: .32)
+                  : const Color(0xFF16675D).withValues(alpha: .22),
+          width: .8,
+        ),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        textStyle: const TextStyle(
           fontFamily: 'NotoSansSC',
-          fontSize: 15,
+          fontSize: 13.5,
           fontWeight: FontWeight.w600,
+          letterSpacing: .2,
         ),
       ),
     ),
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: OutlinedButton.styleFrom(
-        foregroundColor: p.accentColor,
-        backgroundColor: p.surface,
-        side: BorderSide(color: p.line),
-        padding: EdgeInsets.symmetric(horizontal: 18, vertical: 13),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(13)),
+        foregroundColor:
+            brightness == Brightness.dark ? p.text : p.accentColor,
+        backgroundColor:
+            brightness == Brightness.dark ? const Color(0xFF222B30) : p.surface,
+        disabledForegroundColor: p.secondary.withValues(alpha: .55),
+        side: BorderSide(color: p.line, width: .9),
+        minimumSize: const Size(0, 38),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10)),
+        textStyle: const TextStyle(
+          fontFamily: 'NotoSansSC',
+          fontSize: 13.5,
+          fontWeight: FontWeight.w500,
+        ),
       ),
     ),
     textButtonTheme: TextButtonThemeData(

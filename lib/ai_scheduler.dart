@@ -80,6 +80,11 @@ class PlatformAiScheduler implements AiScheduler {
   bool get _isAndroid =>
       !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
 
+  bool get _isMobile =>
+      !kIsWeb &&
+      (defaultTargetPlatform == TargetPlatform.android ||
+          defaultTargetPlatform == TargetPlatform.iOS);
+
   @override
   Future<AiScheduleExecutionResult> addCalendarEvents(
     List<AiScheduleAction> events, {
@@ -93,7 +98,7 @@ class PlatformAiScheduler implements AiScheduler {
       );
     }
 
-    if (!_isAndroid) {
+    if (!_isMobile) {
       return AiScheduleExecutionResult(
         outcome: AiScheduleOutcome.exportedIcs,
         succeededCount: calendarEvents.length,
@@ -161,7 +166,7 @@ class PlatformAiScheduler implements AiScheduler {
       return const AiScheduleExecutionResult(outcome: AiScheduleOutcome.failed);
     }
 
-    if (!_isAndroid) {
+    if (!_isMobile) {
       return AiScheduleExecutionResult(
         outcome: AiScheduleOutcome.exportedIcs,
         succeededCount: 1,
@@ -256,7 +261,7 @@ class PlatformAiScheduler implements AiScheduler {
         detail: 'Empty image bytes',
       );
     }
-    if (!_isAndroid) {
+    if (!_isMobile) {
       return const AiScheduleExecutionResult(
         outcome: AiScheduleOutcome.unsupportedPlatform,
       );
@@ -302,7 +307,7 @@ class PlatformAiScheduler implements AiScheduler {
         detail: 'Empty image bytes',
       );
     }
-    if (!_isAndroid) {
+    if (!_isMobile) {
       return const AiScheduleExecutionResult(
         outcome: AiScheduleOutcome.unsupportedPlatform,
       );
@@ -362,7 +367,7 @@ class PlatformAiScheduler implements AiScheduler {
         text: text,
       );
     }
-    if (!_isAndroid) {
+    if (!_isMobile) {
       return const AiScheduleExecutionResult(
         outcome: AiScheduleOutcome.unsupportedPlatform,
       );
@@ -415,7 +420,7 @@ class PlatformAiScheduler implements AiScheduler {
         detail: 'Empty file content',
       );
     }
-    if (!_isAndroid) {
+    if (!_isMobile) {
       return const AiScheduleExecutionResult(
         outcome: AiScheduleOutcome.unsupportedPlatform,
       );

@@ -10,6 +10,12 @@
     <string>Poise connects directly to Bluetooth smart scales to read local weight and body composition. Data is not uploaded.</string>
     <key>NSBluetoothPeripheralUsageDescription</key>
     <string>Poise connects directly to Bluetooth smart scales to read local weight and body composition. Data is not uploaded.</string>
+    <key>NSPhotoLibraryAddUsageDescription</key>
+    <string>Poise saves exported weight charts, calendar posters, and annual review cards to your Photos library.</string>
+    <key>NSCalendarsUsageDescription</key>
+    <string>Poise adds workout and weigh-in schedules to your calendar only after you confirm.</string>
+    <key>NSCalendarsWriteOnlyAccessUsageDescription</key>
+    <string>Poise adds workout and weigh-in schedules to your calendar only after you confirm.</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>

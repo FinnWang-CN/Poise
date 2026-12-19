@@ -213,6 +213,15 @@ class _BleScalePageState extends State<BleScalePage> {
         .connectAndListen(
           device,
           profile: _biaProfile,
+          onReady: () {
+            if (!mounted) return;
+            setState(() {
+              _connecting = false;
+              if (_latestReading == null) {
+                _statusText = '已连接 ${device.name}，请站上体脂秤…';
+              }
+            });
+          },
           onDiagnosticPacket: _appendDiag,
         )
         .listen(
@@ -369,10 +378,10 @@ class _BleScalePageState extends State<BleScalePage> {
       ..showSnackBar(SnackBar(content: Text(tr(context, '已复制蓝牙诊断报文'))));
   }
 
-  Widget _card({required Widget child}) {
+  Widget _card({required Widget child, EdgeInsetsGeometry? padding}) {
     final p = paletteOf(context);
     return Container(
-      padding: const EdgeInsets.all(16),
+      padding: padding ?? const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: p.surface,
         borderRadius: BorderRadius.circular(18),
@@ -417,6 +426,16 @@ class _BleScalePageState extends State<BleScalePage> {
           if (_activeDevice != null)
             TextButton(
               onPressed: _disconnect,
+              style: TextButton.styleFrom(
+                minimumSize: const Size(0, 32),
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                textStyle: const TextStyle(
+                  fontFamily: 'NotoSansSC',
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
               child: Text(tr(context, '断开')),
             ),
         ],
@@ -554,26 +573,70 @@ class _BleScalePageState extends State<BleScalePage> {
                         reading == null || _saving
                             ? null
                             : () => _saveReading(reading, _activeDevice),
-                    icon: const Icon(CupertinoIcons.checkmark_alt, size: 17),
+                    icon: const Icon(CupertinoIcons.checkmark_alt, size: 15),
                     label: Text(
                       tr(context, _saving ? '保存中…' : '保存此次测量'),
                     ),
                   ),
                 ),
+                const SizedBox(height: 12),
+                Divider(height: 1, thickness: .6, color: p.line),
+                const SizedBox(height: 8),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        tr(context, '锁定后自动保存'),
+                        style: TextStyle(fontSize: 12.5, color: p.secondary),
+                      ),
+                    ),
+                    SizedBox(
+                      height: 28,
+                      child: Transform.scale(
+                        scale: 0.78,
+                        alignment: Alignment.centerRight,
+                        child: Switch.adaptive(
+                          value: _settings.autoSaveOnLock,
+                          materialTapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
+                          onChanged: (v) {
+                            final next = _settings.copyWith(autoSaveOnLock: v);
+                            setState(() => _settings = next);
+                            unawaited(next.save().catchError((_) {}));
+                          },
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
                 const SizedBox(height: 6),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  dense: true,
-                  title: Text(
-                    tr(context, '锁定后自动保存'),
-                    style: const TextStyle(fontSize: 13),
-                  ),
-                  value: _settings.autoSaveOnLock,
-                  onChanged: (v) async {
-                    final next = _settings.copyWith(autoSaveOnLock: v);
-                    await next.save();
-                    if (mounted) setState(() => _settings = next);
-                  },
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        tr(context, '打开 App 自动连接'),
+                        style: TextStyle(fontSize: 12.5, color: p.secondary),
+                      ),
+                    ),
+                    SizedBox(
+                      height: 28,
+                      child: Transform.scale(
+                        scale: 0.78,
+                        alignment: Alignment.centerRight,
+                        child: Switch.adaptive(
+                          key: const ValueKey('ble-scale-autowatch-switch'),
+                          value: _settings.autoWatchOnOpen,
+                          materialTapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
+                          onChanged: (v) {
+                            final next = _settings.copyWith(autoWatchOnOpen: v);
+                            setState(() => _settings = next);
+                            unawaited(next.save().catchError((_) {}));
+                          },
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -627,11 +690,37 @@ class _BleScalePageState extends State<BleScalePage> {
                     FilledButton.tonalIcon(
                       key: const ValueKey('ble-scale-scan-btn'),
                       onPressed: _startScan,
+                      style: FilledButton.styleFrom(
+                        minimumSize: const Size(0, 32),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 11,
+                          vertical: 5,
+                        ),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        elevation: 0,
+                        side: BorderSide.none,
+                        backgroundColor:
+                            _scanning
+                                ? const Color(0xFFE55353).withValues(alpha: .14)
+                                : p.accentColor.withValues(alpha: .14),
+                        foregroundColor:
+                            _scanning
+                                ? const Color(0xFFE55353)
+                                : p.accentColor,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        textStyle: const TextStyle(
+                          fontFamily: 'NotoSansSC',
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
                       icon: Icon(
                         _scanning
                             ? CupertinoIcons.stop_fill
                             : CupertinoIcons.search,
-                        size: 14,
+                        size: 13,
                       ),
                       label: Text(tr(context, _scanning ? '停止扫描' : '扫描体脂秤')),
                     ),
@@ -639,9 +728,49 @@ class _BleScalePageState extends State<BleScalePage> {
                 ),
                 if (_settings.savedDeviceName != null) ...[
                   const SizedBox(height: 8),
-                  Text(
-                    '${tr(context, '上次连接')}：${_settings.savedDeviceName!}',
-                    style: TextStyle(fontSize: 11.5, color: p.secondary),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          '${tr(context, '上次连接')}：${_settings.savedDeviceName!}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 11.5, color: p.secondary),
+                        ),
+                      ),
+                      TextButton(
+                        key: const ValueKey('ble-scale-unbind-btn'),
+                        onPressed: () async {
+                          final messenger = ScaffoldMessenger.maybeOf(context);
+                          final msg = tr(context, '已解除体脂秤绑定');
+                          if (_activeDevice != null) {
+                            await _disconnect();
+                          }
+                          final next = _settings.copyWith(clearDevice: true);
+                          await next.save();
+                          if (!mounted) return;
+                          setState(() => _settings = next);
+                          messenger
+                            ?..hideCurrentSnackBar()
+                            ..showSnackBar(SnackBar(content: Text(msg)));
+                        },
+                        style: TextButton.styleFrom(
+                          minimumSize: const Size(0, 26),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          foregroundColor: p.secondary,
+                          textStyle: const TextStyle(
+                            fontFamily: 'NotoSansSC',
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        child: Text(tr(context, '解绑')),
+                      ),
+                    ],
                   ),
                 ],
                 const SizedBox(height: 10),
@@ -655,50 +784,65 @@ class _BleScalePageState extends State<BleScalePage> {
                   )
                 else
                   for (final d in _discovered) ...[
-                    ListTile(
-                      key: ValueKey('ble-device-${d.id}'),
-                      contentPadding: EdgeInsets.zero,
-                      leading: Icon(
-                        d.match.requiresEncryptionKey
-                            ? CupertinoIcons.lock
-                            : CupertinoIcons.radiowaves_right,
-                        size: 20,
-                        color:
+                    Builder(
+                      builder: (context) {
+                        final pillColor =
                             d.match.requiresEncryptionKey
                                 ? const Color(0xFFF5A623)
-                                : p.accentColor,
-                      ),
-                      title: Text(
-                        d.name,
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      subtitle: Text(
-                        '${tr(context, d.match.brandLabel)} · ${d.rssi} dBm'
-                        '${d.liveReading != null ? ' · ${view.displayWeight(d.liveReading!.kg).toStringAsFixed(1)} ${view.unit}' : ''}',
-                        style: TextStyle(fontSize: 11.5, color: p.secondary),
-                      ),
-                      trailing: Text(
-                        tr(
-                          context,
-                          _activeDevice?.id == d.id
-                              ? '已连接'
-                              : d.match.requiresEncryptionKey
-                              ? '需密钥'
-                              : '连接',
-                        ),
-                        style: TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          color:
-                              d.match.requiresEncryptionKey
-                                  ? const Color(0xFFF5A623)
-                                  : p.accentColor,
-                        ),
-                      ),
-                      onTap: () => _connectDevice(d),
+                                : p.accentColor;
+                        return ListTile(
+                          key: ValueKey('ble-device-${d.id}'),
+                          dense: true,
+                          visualDensity: const VisualDensity(vertical: -1.5),
+                          minLeadingWidth: 24,
+                          contentPadding: EdgeInsets.zero,
+                          leading: Icon(
+                            d.match.requiresEncryptionKey
+                                ? CupertinoIcons.lock
+                                : CupertinoIcons.radiowaves_right,
+                            size: 19,
+                            color: pillColor,
+                          ),
+                          title: Text(
+                            d.name,
+                            style: const TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          subtitle: Text(
+                            '${tr(context, d.match.brandLabel)} · ${d.rssi} dBm'
+                            '${d.liveReading != null ? ' · ${view.displayWeight(d.liveReading!.kg).toStringAsFixed(1)} ${view.unit}' : ''}',
+                            style: TextStyle(fontSize: 11.5, color: p.secondary),
+                          ),
+                          trailing: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 9,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: pillColor.withValues(alpha: .12),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              tr(
+                                context,
+                                _activeDevice?.id == d.id
+                                    ? '已连接'
+                                    : d.match.requiresEncryptionKey
+                                    ? '需密钥'
+                                    : '连接',
+                              ),
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: pillColor,
+                              ),
+                            ),
+                          ),
+                          onTap: () => _connectDevice(d),
+                        );
+                      },
                     ),
                   ],
               ],
@@ -706,10 +850,18 @@ class _BleScalePageState extends State<BleScalePage> {
           ),
           const SizedBox(height: 12),
           _card(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
             child: ListTile(
               key: const ValueKey('ble-profile-tile'),
+              dense: true,
+              visualDensity: const VisualDensity(vertical: -1),
+              minLeadingWidth: 26,
               contentPadding: EdgeInsets.zero,
-              leading: Icon(CupertinoIcons.person_crop_circle, color: p.accentColor),
+              leading: Icon(
+                CupertinoIcons.person_crop_circle,
+                size: 22,
+                color: p.accentColor,
+              ),
               title: Text(
                 tr(context, '体成分计算档案'),
                 style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600),
@@ -824,7 +976,20 @@ class _BleScalePageState extends State<BleScalePage> {
                     child: TextButton.icon(
                       key: const ValueKey('ble-scale-diag-copy'),
                       onPressed: _copyDiagnostics,
-                      icon: const Icon(CupertinoIcons.doc_on_doc, size: 14),
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(0, 30),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        textStyle: const TextStyle(
+                          fontFamily: 'NotoSansSC',
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      icon: const Icon(CupertinoIcons.doc_on_doc, size: 13),
                       label: Text(tr(context, '复制诊断信息')),
                     ),
                   ),
@@ -899,6 +1064,10 @@ class _BiaProfileSheetState extends State<_BiaProfileSheet> {
           ),
           const SizedBox(height: 8),
           SegmentedButton<bool>(
+            style: const ButtonStyle(
+              visualDensity: VisualDensity.compact,
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
             showSelectedIcon: false,
             segments: [
               ButtonSegment(value: true, label: Text(tr(context, '男'))),

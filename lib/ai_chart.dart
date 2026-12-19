@@ -1013,7 +1013,7 @@ Future<void> showPoisePosterSheet({
                                     style: OutlinedButton.styleFrom(
                                       padding: const EdgeInsets.symmetric(
                                         horizontal: 10,
-                                        vertical: 10,
+                                        vertical: 7,
                                       ),
                                     ),
                                     onPressed:
@@ -1054,7 +1054,7 @@ Future<void> showPoisePosterSheet({
                                     style: FilledButton.styleFrom(
                                       padding: const EdgeInsets.symmetric(
                                         horizontal: 10,
-                                        vertical: 10,
+                                        vertical: 7,
                                       ),
                                     ),
                                     onPressed:

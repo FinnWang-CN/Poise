@@ -34,3 +34,18 @@ body{overflow-x:clip}
 .video-section{scroll-margin-top:95px;padding-bottom:12px}.video-heading{max-width:800px;margin:0 auto 34px;text-align:center}.video-heading p{color:var(--muted);font-size:16px;line-height:1.8}.video-player{aspect-ratio:16/9;border:1px solid var(--line);border-radius:24px;overflow:hidden;background:#132822;box-shadow:0 24px 80px #143e2d10}.video-player video{width:100%;height:100%;display:block;object-fit:contain}.video-details{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-top:20px;font-size:13px;color:var(--muted)}.video-details .text-link{white-space:nowrap}@media(max-width:760px){.video-heading{margin-bottom:22px}.video-heading h2{font-size:29px}.video-heading p{font-size:13px}.video-player{border-radius:14px}.video-details{font-size:11px;gap:10px;flex-wrap:wrap}.video-section{padding-bottom:0}}
 
 .related-projects{display:flex;flex-wrap:wrap;gap:12px 22px;padding-block:16px 28px;color:var(--muted);font-size:14px}.related-projects a{text-decoration:underline;text-underline-offset:3px}
+.ios-box{margin-top:18px;padding:14px 16px;border:1px solid var(--line);border-radius:14px;background:#eef3ec}
+.ios-head{display:flex;align-items:center;gap:8px;margin-bottom:10px;font-size:12px;color:var(--ink)}
+.ios-tag{border:1px solid #c6d6c9;background:#fff;padding:1px 7px;border-radius:5px;font-size:10px;font-weight:600;color:#27584a;letter-spacing:.3px}
+.ios-head strong{font-size:12px;font-weight:600}
+.ios-size{margin-left:auto;font-size:10px;color:var(--muted)}
+.ios-links{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.ios-btn{display:inline-flex;align-items:center;justify-content:space-between;gap:8px;min-height:40px;padding:9px 12px;border-radius:10px;border:1px solid #cfddd1;background:#fff;color:var(--ink);font-size:12px;font-weight:550;transition:background .2s,border-color .2s}
+.ios-btn:hover{background:#e6eee2;border-color:#b7cbbd}
+.ios-guide{margin:10px 0 0;font-size:10.5px;line-height:1.75;color:var(--muted)}
+.ios-guide strong{color:var(--ink);font-weight:600}
+html[data-theme="dark"] .ios-box{background:#162821;border-color:#355143}
+html[data-theme="dark"] .ios-tag{background:#223a2f;border-color:#41604b;color:#a8d5c2}
+html[data-theme="dark"] .ios-btn{background:#22382e;border-color:#3d5c4c;color:#e4ede8}
+html[data-theme="dark"] .ios-btn:hover{background:#2d493c;border-color:#4f7561}
+@media(max-width:480px){.ios-links{grid-template-columns:1fr}}

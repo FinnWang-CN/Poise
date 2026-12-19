@@ -36,6 +36,13 @@ class MainActivity : FlutterFragmentActivity() {
     private var pendingBlePermissionResult: MethodChannel.Result? = null
 
     @Suppress("DEPRECATION")
+    private fun readAppVersion(): String? = try {
+        packageManager.getPackageInfo(packageName, 0).versionName
+    } catch (_: Exception) {
+        null
+    }
+
+    @Suppress("DEPRECATION")
     private fun keepInstalled(): Boolean = try {
         packageManager.getPackageInfo(keepPackage, 0)
         true
@@ -74,9 +81,18 @@ class MainActivity : FlutterFragmentActivity() {
                 }
             }
 
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.qingheng.bodylog/app")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "getAppVersion" -> result.success(readAppVersion())
+                    else -> result.notImplemented()
+                }
+            }
+
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.qingheng.bodylog/ble")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
+                    "hasBlePermissions" -> result.success(hasBlePermissions())
                     "requestBlePermissions" -> handleRequestBlePermissions(result)
                     else -> result.notImplemented()
                 }
@@ -190,8 +206,8 @@ class MainActivity : FlutterFragmentActivity() {
         )
     }
 
-    private fun handleRequestBlePermissions(result: MethodChannel.Result) {
-        val needed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+    private fun requiredBlePermissions(): List<String> =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             listOf(
                 Manifest.permission.BLUETOOTH_SCAN,
                 Manifest.permission.BLUETOOTH_CONNECT,
@@ -199,7 +215,13 @@ class MainActivity : FlutterFragmentActivity() {
         } else {
             listOf(Manifest.permission.ACCESS_FINE_LOCATION)
         }
-        val missing = needed.filter {
+
+    private fun hasBlePermissions(): Boolean = requiredBlePermissions().all {
+        ContextCompat.checkSelfPermission(this, it) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun handleRequestBlePermissions(result: MethodChannel.Result) {
+        val missing = requiredBlePermissions().filter {
             ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
         }
         if (missing.isEmpty()) {

@@ -1381,11 +1381,7 @@ class _AiChatPageState extends State<AiChatPage> {
                 style: FilledButton.styleFrom(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 12,
-                    vertical: 9,
-                  ),
-                  minimumSize: const Size(0, 38),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12),
+                    vertical: 7,
                   ),
                 ),
                 onPressed:

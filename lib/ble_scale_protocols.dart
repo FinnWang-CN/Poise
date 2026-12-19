@@ -233,7 +233,7 @@ ScaleDeviceMatch identifyBleScale({
       lower.contains('ailink') ||
       lower.contains('elink');
   if (allServices.contains('ffb0') ||
-      manufacturerData.containsKey(0x02AC) ||
+      manufacturerData.keys.any((id) => id == 0x02AC || (id & 0xff) == 0xAC) ||
       isFitdaysName) {
     return const ScaleDeviceMatch(
       family: BleScaleFamily.fitdaysIcomon,
@@ -454,6 +454,43 @@ ScaleReading? parseFitdaysIcomonPacket(
   if (bytes.length < 6) return null;
   final b0 = bytes[0] & 0xff;
   final b1 = bytes[1] & 0xff;
+
+  // 20-byte ICOMON / Fitdays frames (e.g. AC 29 from JZ_Fitdays on 0xFFB2):
+  // byte 2: status (0x00 live, 0x80 locked, 0x01 stepped off)
+  // bytes 3..5: 24-bit big-endian where lower 18 bits (0x03FFFF) are weight in grams.
+  if (b0 == 0xAC && bytes.length >= 16) {
+    final raw24 =
+        ((bytes[3] & 0xff) << 16) |
+        ((bytes[4] & 0xff) << 8) |
+        (bytes[5] & 0xff);
+    final grams = raw24 & 0x03FFFF;
+    final kg = grams / 1000.0;
+    if (!_plausibleKg(kg)) return null;
+    final stabilized = (bytes[2] & 0x80) != 0;
+    int? imp;
+    for (final offset in const [12, 14]) {
+      if (bytes.length >= offset + 2) {
+        final rawImp = _u16be(bytes, offset);
+        if (rawImp >= 150 && rawImp <= 1800) {
+          imp = rawImp;
+          break;
+        }
+        final scaledImp = (rawImp / 10.0).round();
+        if (rawImp > 1800 && scaledImp >= 150 && scaledImp <= 1800) {
+          imp = scaledImp;
+          break;
+        }
+      }
+    }
+    return ScaleReading(
+      kg: double.parse(kg.toStringAsFixed(2)),
+      impedanceOhm: imp,
+      stabilized: stabilized,
+      timestamp: now ?? DateTime.now(),
+      family: BleScaleFamily.fitdaysIcomon,
+      rawHex: bytesToHex(bytes),
+    );
+  }
 
   // AC 02 / AC 03 streaming & locked frames (ICOMON 8-byte / extended frames).
   if (b0 == 0xAC && (b1 == 0x02 || b1 == 0x03) && bytes.length >= 6) {

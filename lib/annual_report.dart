@@ -4995,7 +4995,7 @@ Future<void> showAnnualReportSheet({
                                         style: OutlinedButton.styleFrom(
                                           padding: const EdgeInsets.symmetric(
                                             horizontal: 10,
-                                            vertical: 10,
+                                            vertical: 7,
                                           ),
                                         ),
                                         onPressed:
@@ -5042,7 +5042,7 @@ Future<void> showAnnualReportSheet({
                                         style: FilledButton.styleFrom(
                                           padding: const EdgeInsets.symmetric(
                                             horizontal: 10,
-                                            vertical: 10,
+                                            vertical: 7,
                                           ),
                                         ),
                                         onPressed:

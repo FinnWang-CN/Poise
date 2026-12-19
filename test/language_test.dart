@@ -1,3 +1,5 @@
+import 'dart:io';
+import 'package:bodylog/app_version.dart';
 import 'package:bodylog/main.dart';
 import 'package:bodylog/language.dart';
 import 'package:bodylog/store.dart';
@@ -16,6 +18,14 @@ void main() {
     );
     expect(english('肌肉量'), 'Muscle mass');
     expect(english('我的备注保持原样'), '我的备注保持原样');
+    expect(english('轻衡 $kAppVersion · 身体记录'), 'Poise $kAppVersion · Body Journal');
+    expect(english('轻衡 0.9.8 · 身体记录'), 'Poise 0.9.8 · Body Journal');
+  });
+  test('kAppVersion matches pubspec.yaml version', () {
+    final pubspec = File('pubspec.yaml').readAsStringSync();
+    final match = RegExp(r'^version:\s*([^\s+]+)', multiLine: true).firstMatch(pubspec);
+    expect(match, isNotNull);
+    expect(kAppVersion, match!.group(1));
   });
   testWidgets(
     'language switches immediately and persists without changing records',

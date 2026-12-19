@@ -1,11 +1,14 @@
 import 'dart:async';
 
+import 'package:bodylog/ble_scale_auto_sheet.dart';
 import 'package:bodylog/ble_scale_page.dart';
 import 'package:bodylog/ble_scale_protocols.dart';
 import 'package:bodylog/ble_scale_service.dart';
 import 'package:bodylog/design.dart';
+import 'package:bodylog/main.dart';
 import 'package:bodylog/model.dart';
 import 'package:bodylog/scale_bia.dart';
+import 'package:bodylog/store.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -15,26 +18,51 @@ import 'package:shared_preferences/shared_preferences.dart';
 class _FakeBleScaleTransport implements BleScaleTransport {
   final List<BleDiscoveredScale> devicesToEmit;
   final List<String> diagLinesToEmit;
+  final bool allowAutoWatch;
+  final bool permissionsGranted;
   final StreamController<ScaleReading> _readingsController =
       StreamController<ScaleReading>.broadcast();
+  final StreamController<BleDiscoveredScale> _watchController =
+      StreamController<BleDiscoveredScale>.broadcast();
   bool isConnected = false;
   bool disconnected = false;
   bool stoppedScan = false;
+  bool watchStarted = false;
+  int requestPermissionCalls = 0;
 
-  _FakeBleScaleTransport({required this.devicesToEmit})
-    : diagLinesToEmit = const ['SVC ffb0', 'RX ffb2 AC 02 1A 04 00 00 CA 00'];
+  _FakeBleScaleTransport({
+    required this.devicesToEmit,
+    this.allowAutoWatch = true,
+    this.permissionsGranted = true,
+  }) : diagLinesToEmit = const ['SVC ffb0', 'RX ffb2 AC 02 1A 04 00 00 CA 00'];
 
   void emitReading(ScaleReading reading) {
     if (!_readingsController.isClosed) _readingsController.add(reading);
   }
 
-  Future<void> dispose() => _readingsController.close();
+  void emitWatchedDevice(BleDiscoveredScale device) {
+    if (!_watchController.isClosed) _watchController.add(device);
+  }
+
+  Future<void> dispose() async {
+    await _readingsController.close();
+    await _watchController.close();
+  }
 
   @override
   bool get supported => true;
 
   @override
-  Future<bool> requestPermissions() async => true;
+  bool get supportsAutoWatch => allowAutoWatch;
+
+  @override
+  Future<bool> hasPermissions() async => permissionsGranted;
+
+  @override
+  Future<bool> requestPermissions() async {
+    requestPermissionCalls++;
+    return permissionsGranted;
+  }
 
   @override
   Future<bool> isBluetoothOn() async => true;
@@ -45,6 +73,16 @@ class _FakeBleScaleTransport implements BleScaleTransport {
   }) => Stream<List<BleDiscoveredScale>>.value(devicesToEmit);
 
   @override
+  Stream<BleDiscoveredScale> watchForDevice(
+    String deviceId, {
+    BleScaleFamily? fallbackFamily,
+    String? fallbackName,
+  }) {
+    watchStarted = true;
+    return _watchController.stream;
+  }
+
+  @override
   Future<void> stopScan() async {
     stoppedScan = true;
   }
@@ -53,12 +91,14 @@ class _FakeBleScaleTransport implements BleScaleTransport {
   Stream<ScaleReading> connectAndListen(
     BleDiscoveredScale device, {
     required BiaUserProfile profile,
+    void Function()? onReady,
     void Function(String hexLine)? onDiagnosticPacket,
   }) {
     isConnected = true;
     for (final line in diagLinesToEmit) {
       onDiagnosticPacket?.call(line);
     }
+    onReady?.call();
     return _readingsController.stream;
   }
 
@@ -103,6 +143,18 @@ void main() {
         serviceUuids: ['0000ffb0-0000-1000-8000-00805f9b34fb'],
         manufacturerData: {
           0x02AC: [0x1A, 0x04, 0x00, 0x00],
+        },
+        serviceData: const {},
+      ).family,
+      BleScaleFamily.fitdaysIcomon,
+    );
+
+    expect(
+      identifyBleScale(
+        name: 'JZ_Fitdays',
+        serviceUuids: ['ffb0'],
+        manufacturerData: {
+          0x27AC: [0xB5, 0x15, 0xBA, 0xF0, 0xF2, 0xF8, 0x01],
         },
         serviceData: const {},
       ).family,
@@ -224,6 +276,36 @@ void main() {
     );
     expect(hs.length, 8);
     expect(hs[0], 0xAC);
+
+    // 3b. Real captured JZ_Fitdays 20-byte AC 29 frames on 0xFFB2.
+    final jzLive = parseFitdaysIcomonPacket(
+      [
+        0xAC, 0x29, 0x00, 0x69, 0x06, 0xE4, 0x02, 0x00, 0x05, 0x01,
+        0x00, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x24, 0xD5, 0x73,
+      ],
+      now: now,
+    );
+    expect(jzLive?.kg, 67.3);
+    expect(jzLive?.stabilized, isFalse);
+
+    final jzLocked = parseFitdaysIcomonPacket(
+      [
+        0xAC, 0x29, 0x80, 0x69, 0x06, 0xB2, 0x02, 0x00, 0x05, 0x01,
+        0x00, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x24, 0xD5, 0x61,
+      ],
+      now: now,
+    );
+    expect(jzLocked?.kg, 67.25);
+    expect(jzLocked?.stabilized, isTrue);
+
+    final jzSteppedOff = parseFitdaysIcomonPacket(
+      [
+        0xAC, 0x29, 0x01, 0x00, 0x00, 0x00, 0x02, 0x00, 0x05, 0x01,
+        0x00, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x24, 0xD6, 0x62,
+      ],
+      now: now,
+    );
+    expect(jzSteppedOff, isNull);
 
     // 4. QNScale 0x10 frame: byte 2 = 0x01 (stable), 66.60 kg = 0x1A04 BE, imp = 510 (0x01FE BE).
     final qn = parseQnScalePacket(
@@ -524,4 +606,343 @@ void main() {
       },
     );
   }
+
+  test('BleScaleAutoController stays silent when unbound, disabled, or lacking permission', () async {
+    SharedPreferences.setMockInitialValues({});
+    var opened = false;
+    final t1 = _FakeBleScaleTransport(devicesToEmit: const []);
+    addTearDown(t1.dispose);
+    final c1 = BleScaleAutoController(
+      transport: t1,
+      getBodyData: () => BodyData(height: 168),
+      onSaveBodyData: (_) async => true,
+      onOpenSheet: () => opened = true,
+    );
+    addTearDown(c1.dispose);
+    await c1.startIfEligible();
+    expect(t1.watchStarted, isFalse);
+    expect(t1.requestPermissionCalls, 0);
+    expect(opened, isFalse);
+
+    // Bound scale, but autoWatchOnOpen = false.
+    await const BleScaleSettings(
+      savedDeviceId: 'F8:F2:F0:BA:15:B5',
+      savedDeviceName: 'JZ_Fitdays',
+      savedFamily: BleScaleFamily.fitdaysIcomon,
+      autoWatchOnOpen: false,
+    ).save();
+    await c1.startIfEligible();
+    expect(t1.watchStarted, isFalse);
+    expect(t1.requestPermissionCalls, 0);
+
+    // Bound scale + autoWatchOnOpen = true, but permission missing -> never prompts!
+    await const BleScaleSettings(
+      savedDeviceId: 'F8:F2:F0:BA:15:B5',
+      savedDeviceName: 'JZ_Fitdays',
+      savedFamily: BleScaleFamily.fitdaysIcomon,
+      autoWatchOnOpen: true,
+    ).save();
+    final tNoPerm = _FakeBleScaleTransport(
+      devicesToEmit: const [],
+      permissionsGranted: false,
+    );
+    addTearDown(tNoPerm.dispose);
+    final cNoPerm = BleScaleAutoController(
+      transport: tNoPerm,
+      getBodyData: () => BodyData(height: 168),
+      onSaveBodyData: (_) async => true,
+      onOpenSheet: () => opened = true,
+    );
+    addTearDown(cNoPerm.dispose);
+    await cNoPerm.startIfEligible();
+    expect(tNoPerm.watchStarted, isFalse);
+    expect(tNoPerm.requestPermissionCalls, 0);
+    expect(opened, isFalse);
+
+    // Web/unsupported auto-watch platform -> never starts silent scan.
+    final tNoAuto = _FakeBleScaleTransport(
+      devicesToEmit: const [],
+      allowAutoWatch: false,
+    );
+    addTearDown(tNoAuto.dispose);
+    final cNoAuto = BleScaleAutoController(
+      transport: tNoAuto,
+      getBodyData: () => BodyData(height: 168),
+      onSaveBodyData: (_) async => true,
+      onOpenSheet: () => opened = true,
+    );
+    addTearDown(cNoAuto.dispose);
+    await cNoAuto.startIfEligible();
+    expect(tNoAuto.watchStarted, isFalse);
+    expect(tNoAuto.requestPermissionCalls, 0);
+    expect(opened, isFalse);
+  });
+
+  for (final locale in [const Locale('zh'), const Locale('en')]) {
+    testWidgets(
+      'BodyApp auto-connects bound JZ_Fitdays, animates weighing sheet, saves & closes on 320px (${locale.languageCode})',
+      (tester) async {
+        addTearDown(tester.view.reset);
+        tester.view.physicalSize = const Size(320, 844);
+        tester.view.devicePixelRatio = 1.0;
+
+        SharedPreferences.setMockInitialValues({
+          'bodylog.language': locale.languageCode,
+        });
+        await const BleScaleSettings(
+          savedDeviceId: 'F8:F2:F0:BA:15:B5',
+          savedDeviceName: 'JZ_Fitdays',
+          savedFamily: BleScaleFamily.fitdaysIcomon,
+          isMale: true,
+          birthYear: 1994,
+          autoSaveOnLock: false,
+          autoWatchOnOpen: true,
+        ).save();
+        await BodyStore().save(
+          BodyData(
+            jin: true,
+            height: 168,
+            goal: 65.0,
+            records: [
+              Measurement(
+                id: 'prev-1',
+                time: DateTime(2026, 12, 18, 8, 0),
+                kg: 67.6,
+              ),
+            ],
+          ),
+        );
+
+        final device = const BleDiscoveredScale(
+          id: 'F8:F2:F0:BA:15:B5',
+          name: 'JZ_Fitdays',
+          rssi: -54,
+          match: ScaleDeviceMatch(
+            family: BleScaleFamily.fitdaysIcomon,
+            brandLabel: 'Fitdays / 沃莱',
+          ),
+          serviceUuids: ['ffb0'],
+        );
+        final transport = _FakeBleScaleTransport(devicesToEmit: [device]);
+        addTearDown(transport.dispose);
+
+        await tester.pumpWidget(BodyApp(bleScaleTransport: transport));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+        await tester.pump(const Duration(milliseconds: 200));
+
+        expect(transport.watchStarted, isTrue);
+        expect(transport.requestPermissionCalls, 0);
+
+        // Scale wakes up and connects silently — sheet stays closed until kg > 0.
+        transport.emitWatchedDevice(device);
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(transport.isConnected, isTrue);
+        expect(
+          find.byKey(const ValueKey('ble-auto-weight-value')),
+          findsNothing,
+        );
+
+        // First live reading pops up the animated weighing sheet.
+        transport.emitReading(
+          ScaleReading(
+            kg: 67.35,
+            stabilized: false,
+            timestamp: DateTime(2026, 12, 19, 8, 0),
+            family: BleScaleFamily.fitdaysIcomon,
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 350));
+        expect(
+          tester
+              .widget<Text>(find.byKey(const ValueKey('ble-auto-weight-value')))
+              .data,
+          locale.languageCode == 'en' ? '67.35' : '134.70',
+        );
+
+        // Locked reading with impedance settles ring & reveals delta + BIA chips.
+        transport.emitReading(
+          ScaleReading(
+            kg: 67.25,
+            impedanceOhm: 495,
+            stabilized: true,
+            timestamp: DateTime(2026, 12, 19, 8, 0),
+            family: BleScaleFamily.fitdaysIcomon,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          tester
+              .widget<Text>(find.byKey(const ValueKey('ble-auto-weight-value')))
+              .data,
+          locale.languageCode == 'en' ? '67.25' : '134.50',
+        );
+        expect(
+          tester
+              .widget<Text>(find.byKey(const ValueKey('ble-auto-delta-badge')))
+              .data,
+          locale.languageCode == 'en' ? '-0.3 kg vs last' : '较上次 -0.7 斤',
+        );
+
+        if (locale.languageCode == 'en') {
+          final han = RegExp(r'[\u4e00-\u9fff]');
+          for (final t in tester.widgetList<Text>(
+            find.descendant(
+              of: find.byType(BleWeighingSheet),
+              matching: find.byType(Text),
+            ),
+          )) {
+            final text = t.data ?? '';
+            expect(
+              han.hasMatch(text),
+              isFalse,
+              reason: 'Unexpected Han text in EN BleWeighingSheet: $text',
+            );
+          }
+        }
+
+        await tester.tap(find.byKey(const ValueKey('ble-auto-save-btn')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('ble-auto-done-btn')),
+          findsOneWidget,
+        );
+        final savedData = await BodyStore().load();
+        expect(savedData.records.length, 2);
+        expect(savedData.records.last.kg, 67.25);
+
+        await tester.tap(find.byKey(const ValueKey('ble-auto-done-btn')));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('ble-auto-weight-value')),
+          findsNothing,
+        );
+
+        final err = tester.takeException();
+        expect(
+          err,
+          isNull,
+          reason: err is FlutterError ? err.toStringDeep() : err?.toString(),
+        );
+      },
+    );
+  }
+
+  testWidgets('autoSaveOnLock saves immediately and Undo removes the record', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    await const BleScaleSettings(
+      savedDeviceId: 'F8:F2:F0:BA:15:B5',
+      savedDeviceName: 'JZ_Fitdays',
+      savedFamily: BleScaleFamily.fitdaysIcomon,
+      autoSaveOnLock: true,
+      autoWatchOnOpen: true,
+    ).save();
+
+    final device = const BleDiscoveredScale(
+      id: 'F8:F2:F0:BA:15:B5',
+      name: 'JZ_Fitdays',
+      rssi: -50,
+      match: ScaleDeviceMatch(
+        family: BleScaleFamily.fitdaysIcomon,
+        brandLabel: 'Fitdays / 沃莱',
+      ),
+    );
+    final transport = _FakeBleScaleTransport(devicesToEmit: [device]);
+    addTearDown(transport.dispose);
+
+    BodyData storeData = BodyData(height: 168, jin: true);
+    late final BleScaleAutoController ctrl;
+    ctrl = BleScaleAutoController(
+      transport: transport,
+      getBodyData: () => storeData,
+      onSaveBodyData: (next) async {
+        storeData = next;
+        return true;
+      },
+      onOpenSheet: () {},
+    );
+    addTearDown(ctrl.dispose);
+
+    await ctrl.startIfEligible();
+    transport.emitWatchedDevice(device);
+    await tester.pump();
+    transport.emitReading(
+      ScaleReading(
+        kg: 67.25,
+        stabilized: true,
+        timestamp: DateTime(2026, 12, 19, 8, 5),
+        family: BleScaleFamily.fitdaysIcomon,
+      ),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(ctrl.phase, BleScaleAutoPhase.saved);
+    expect(storeData.records.length, 1);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('zh'),
+        supportedLocales: const [Locale('zh'), Locale('en')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        theme: appleTheme(brightness: Brightness.dark),
+        home: Scaffold(
+          body: BleWeighingSheet(
+            controller: ctrl,
+            getBodyData: () => storeData,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('ble-auto-undo-btn')));
+    await tester.pumpAndSettle();
+    expect(storeData.records, isEmpty);
+    expect(ctrl.phase, BleScaleAutoPhase.locked);
+  });
+
+  testWidgets('BleScalePage toggles auto-watch and unbinds saved scale', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    await const BleScaleSettings(
+      savedDeviceId: 'F8:F2:F0:BA:15:B5',
+      savedDeviceName: 'JZ_Fitdays',
+      savedFamily: BleScaleFamily.fitdaysIcomon,
+      autoWatchOnOpen: true,
+    ).save();
+
+    final transport = _FakeBleScaleTransport(devicesToEmit: const []);
+    addTearDown(transport.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('zh'),
+        supportedLocales: const [Locale('zh'), Locale('en')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        theme: appleTheme(brightness: Brightness.dark),
+        home: BleScalePage(
+          initial: BodyData(height: 168, jin: true),
+          onSave: (_) async => true,
+          transport: transport,
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('ble-scale-autowatch-switch')));
+    await tester.pumpAndSettle();
+    final afterToggle = await BleScaleSettings.load();
+    expect(afterToggle.autoWatchOnOpen, isFalse);
+
+    await tester.tap(find.byKey(const ValueKey('ble-scale-unbind-btn')));
+    await tester.pumpAndSettle();
+    final afterUnbind = await BleScaleSettings.load();
+    expect(afterUnbind.savedDeviceId, isNull);
+    expect(find.byKey(const ValueKey('ble-scale-unbind-btn')), findsNothing);
+  });
 }

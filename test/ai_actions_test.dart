@@ -1,12 +1,13 @@
 import 'dart:convert';
-import 'dart:typed_data';
 import 'package:bodylog/ai_actions.dart';
 import 'package:bodylog/ai_chat_page.dart';
 import 'package:bodylog/ai_scheduler.dart';
 import 'package:bodylog/ai_service.dart';
 import 'package:bodylog/design.dart';
 import 'package:bodylog/model.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -479,6 +480,85 @@ Here is your plan — review and confirm below.
       await tester.pump(const Duration(seconds: 5));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  test(
+    'PlatformAiScheduler invokes native channel on iOS except system alarms',
+    () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() => debugDefaultTargetPlatformOverride = null);
+      const channel = MethodChannel('com.qingheng.bodylog/scheduler');
+      final calls = <String>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            calls.add(call.method);
+            return switch (call.method) {
+              'addCalendarEvents' => {'status': 'added', 'addedCount': 1},
+              'saveImageToGallery' => {'status': 'saved'},
+              'shareImage' || 'shareImages' || 'shareTextFile' => {
+                'status': 'shared',
+              },
+              _ => {'status': 'failed'},
+            };
+          });
+      addTearDown(
+        () => TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(channel, null),
+      );
+
+      const scheduler = PlatformAiScheduler();
+      final event = AiScheduleAction(
+        id: 'ev1',
+        type: AiScheduleActionType.calendarEvent,
+        title: 'Morning Walk',
+        date: '2026-12-20',
+        hour: 7,
+        minute: 30,
+      );
+      final alarm = AiScheduleAction(
+        id: 'al1',
+        type: AiScheduleActionType.alarm,
+        title: 'Weigh in',
+        hour: 7,
+        minute: 0,
+      );
+
+      final calRes = await scheduler.addCalendarEvents([event]);
+      expect(calRes.outcome, AiScheduleOutcome.added);
+      expect(
+        (await scheduler.saveChartImage(Uint8List.fromList([1, 2]), 'a.png'))
+            .outcome,
+        AiScheduleOutcome.added,
+      );
+      expect(
+        (await scheduler.shareChartImage(Uint8List.fromList([1, 2]), 'a.png'))
+            .outcome,
+        AiScheduleOutcome.openedSystemUi,
+      );
+      expect(
+        (await scheduler.shareChartImages([
+          (bytes: Uint8List.fromList([1]), fileName: '1.png'),
+          (bytes: Uint8List.fromList([2]), fileName: '2.png'),
+        ])).outcome,
+        AiScheduleOutcome.openedSystemUi,
+      );
+      expect(
+        (await scheduler.shareTextFile('a,b\n1,2', 'export.csv')).outcome,
+        AiScheduleOutcome.openedSystemUi,
+      );
+      // iOS has no public API for creating system alarms.
+      expect(
+        (await scheduler.setAlarm(alarm)).outcome,
+        AiScheduleOutcome.unsupportedPlatform,
+      );
+      expect(calls, [
+        'addCalendarEvents',
+        'saveImageToGallery',
+        'shareImage',
+        'shareImages',
+        'shareTextFile',
+      ]);
     },
   );
 }

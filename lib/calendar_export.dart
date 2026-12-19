@@ -855,7 +855,7 @@ Future<void> showCalendarPosterSheet({
                               style: OutlinedButton.styleFrom(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 10,
-                                  vertical: 10,
+                                  vertical: 7,
                                 ),
                               ),
                               onPressed:
@@ -894,7 +894,7 @@ Future<void> showCalendarPosterSheet({
                               style: FilledButton.styleFrom(
                                 padding: const EdgeInsets.symmetric(
                                   horizontal: 10,
-                                  vertical: 10,
+                                  vertical: 7,
                                 ),
                               ),
                               onPressed:

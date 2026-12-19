@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
+import 'app_version.dart';
 import 'model.dart';
 
 class KeepException implements Exception {
@@ -331,7 +332,7 @@ class KeepService {
     await _wire('initialize', {
       'protocolVersion': '2025-03-26',
       'capabilities': {},
-      'clientInfo': {'name': 'Poise', 'version': '0.9.0'},
+      'clientInfo': {'name': 'Poise', 'version': kAppVersion},
     });
     await _wire('notifications/initialized', null, notification: true);
     _ready = true;
@@ -357,6 +358,9 @@ class KeepService {
     } catch (_) {
       throw const KeepException('Keep 返回格式有变化，请稍后重试。');
     }
+    if (decoded['code'] == 'SCOPE_REQUIRED') {
+      throw const KeepException('Keep 新增了健康查询权限校验，请点击「重新授权」完成授权。');
+    }
     if (r['isError'] == true ||
         decoded['error'] != null ||
         decoded['code'] == 'AUTH_REQUIRED' ||
@@ -370,7 +374,11 @@ class KeepService {
     _credentials = null;
     _ready = false;
     _session = null;
-    final d = await _call('get_qrcode', {});
+    final d = await _call('get_qrcode', {
+      'authType': 'cli',
+      'featureId': 'health_query',
+      'clientId': 'poise',
+    });
     final id = d['qrcodeId'] as String?,
         image = Uri.tryParse(d['qrcodeUrl'] as String? ?? ''),
         redirect = Uri.tryParse(d['redirectUrl'] as String? ?? '');

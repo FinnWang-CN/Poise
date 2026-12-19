@@ -5,6 +5,7 @@ import 'ai_floating_button.dart';
 import 'ai_scheduler.dart';
 import 'ai_service.dart';
 import 'annual_report.dart';
+import 'app_version.dart';
 import 'calendar_export.dart';
 import 'calendar_month_transition.dart';
 import 'comparison_page.dart';
@@ -15,6 +16,7 @@ import 'form_sheet.dart';
 import 'health_service.dart';
 import 'health_sync.dart';
 import 'language.dart';
+import 'dart:async';
 import 'dart:math';
 import 'package:flutter/cupertino.dart';
 import 'design.dart';
@@ -28,6 +30,7 @@ import 'health_page.dart';
 import 'file_import_page.dart';
 import 'daily_records.dart';
 import 'appearance.dart';
+import 'ble_scale_auto_sheet.dart';
 import 'ble_scale_page.dart';
 import 'ble_scale_service.dart';
 import 'manual_time.dart';
@@ -171,6 +174,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   late final GeminiBodyService aiService =
       widget.aiService ?? GeminiBodyService();
   late final bool _ownsAiService = widget.aiService == null;
+  late final BleScaleAutoController _bleAuto;
+  bool _bleSheetShowing = false;
+  String _appVersion = kAppVersion;
   AiConfig _aiConfig = const AiConfig();
   bool _aiHasKey = false;
   bool healthSyncing = false;
@@ -191,15 +197,66 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _bleAuto = BleScaleAutoController(
+      transport: widget.bleScaleTransport ?? const FlutterBluePlusScaleTransport(),
+      getBodyData: () => data,
+      onSaveBodyData: save,
+      onOpenSheet: _showBleWeighingSheet,
+    );
     load();
     _refreshAiStatus();
+    _loadAppVersion();
+  }
+
+  Future<void> _loadAppVersion() async {
+    final version = await loadRuntimeAppVersion();
+    if (!mounted || version == _appVersion) return;
+    setState(() => _appVersion = version);
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _bleAuto.dispose();
     if (_ownsAiService) aiService.dispose();
     super.dispose();
+  }
+
+  Future<void> _showBleWeighingSheet() async {
+    if (!mounted || _bleSheetShowing || loadError != null) return;
+    _bleSheetShowing = true;
+    try {
+      await showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        backgroundColor: Colors.transparent,
+        builder:
+            (_) => BleWeighingSheet(
+              controller: _bleAuto,
+              getBodyData: () => data,
+            ),
+      );
+    } finally {
+      _bleSheetShowing = false;
+      unawaited(_bleAuto.onSheetClosed());
+    }
+  }
+
+  Future<void> _openBleScalePage() async {
+    await _bleAuto.pause();
+    if (!mounted) return;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder:
+            (_) => BleScalePage(
+              initial: data,
+              onSave: save,
+              transport: widget.bleScaleTransport,
+            ),
+      ),
+    );
+    if (mounted) _bleAuto.resume();
   }
 
   Future<void> _refreshAiStatus() async {
@@ -219,7 +276,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) autoSyncHealth();
+    if (state == AppLifecycleState.resumed) {
+      autoSyncHealth();
+      _bleAuto.resume();
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive ||
+        state == AppLifecycleState.detached) {
+      unawaited(_bleAuto.pause());
+    }
   }
 
   Future<void> autoSyncHealth() async {
@@ -299,6 +363,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           loadError = null;
         });
         autoSyncHealth();
+        _bleAuto.resume();
       }
     } catch (_) {
       if (mounted) {
@@ -1780,19 +1845,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             size: 15,
             color: paletteOf(context).secondary,
           ),
-          onTap:
-              saving
-                  ? null
-                  : () => Navigator.of(context).push(
-                    MaterialPageRoute<void>(
-                      builder:
-                          (_) => BleScalePage(
-                            initial: data,
-                            onSave: save,
-                            transport: widget.bleScaleTransport,
-                          ),
-                    ),
-                  ),
+          onTap: saving ? null : _openBleScalePage,
         ),
         ListTile(
           contentPadding: EdgeInsets.zero,
@@ -2043,7 +2096,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       Padding(
         padding: EdgeInsets.all(20),
         child: Text(
-          tr(context, '轻衡 0.9.0 · 身体记录'),
+          tr(context, '轻衡 $_appVersion · 身体记录'),
           textAlign: TextAlign.center,
           style: TextStyle(color: paletteOf(context).secondary, fontSize: 11),
         ),
@@ -2139,16 +2192,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                         visualDensity: VisualDensity.compact,
                         onPressed: () {
                           Navigator.pop(c);
-                          Navigator.of(context).push(
-                            MaterialPageRoute<void>(
-                              builder:
-                                  (_) => BleScalePage(
-                                    initial: data,
-                                    onSave: save,
-                                    transport: widget.bleScaleTransport,
-                                  ),
-                            ),
-                          );
+                          unawaited(_openBleScalePage());
                         },
                         icon: const Icon(
                           CupertinoIcons.radiowaves_right,
