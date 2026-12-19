@@ -6,6 +6,10 @@
     <string>Poise reads weight, body fat and optional height you authorize for local calendars, trends and BMI. Data is not uploaded.</string>
     <key>NSHealthUpdateUsageDescription</key>
     <string>Poise imports health records only. It does not write or delete Apple Health data.</string>
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>Poise connects directly to Bluetooth smart scales to read local weight and body composition. Data is not uploaded.</string>
+    <key>NSBluetoothPeripheralUsageDescription</key>
+    <string>Poise connects directly to Bluetooth smart scales to read local weight and body composition. Data is not uploaded.</string>
 	<key>CFBundleDevelopmentRegion</key>
 	<string>$(DEVELOPMENT_LANGUAGE)</string>
 	<key>CFBundleDisplayName</key>

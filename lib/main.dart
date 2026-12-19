@@ -28,6 +28,8 @@ import 'health_page.dart';
 import 'file_import_page.dart';
 import 'daily_records.dart';
 import 'appearance.dart';
+import 'ble_scale_page.dart';
+import 'ble_scale_service.dart';
 import 'manual_time.dart';
 
 void main() {
@@ -39,11 +41,13 @@ class BodyApp extends StatefulWidget {
   final HealthService? healthService;
   final GeminiBodyService? aiService;
   final AiScheduler? aiScheduler;
+  final BleScaleTransport? bleScaleTransport;
   const BodyApp({
     super.key,
     this.healthService,
     this.aiService,
     this.aiScheduler,
+    this.bleScaleTransport,
   });
   @override
   State<BodyApp> createState() => _BodyAppState();
@@ -128,6 +132,7 @@ class _BodyAppState extends State<BodyApp> {
               healthService: widget.healthService,
               aiService: widget.aiService,
               aiScheduler: widget.aiScheduler,
+              bleScaleTransport: widget.bleScaleTransport,
               appearanceMode: mode,
               onAppearanceChanged: changeAppearance,
               language: language,
@@ -141,6 +146,7 @@ class Home extends StatefulWidget {
   final HealthService? healthService;
   final GeminiBodyService? aiService;
   final AiScheduler? aiScheduler;
+  final BleScaleTransport? bleScaleTransport;
   final AppLanguage language;
   final Future<bool> Function(AppLanguage)? onLanguageChanged;
   final ThemeMode appearanceMode;
@@ -150,6 +156,7 @@ class Home extends StatefulWidget {
     this.healthService,
     this.aiService,
     this.aiScheduler,
+    this.bleScaleTransport,
     this.language = AppLanguage.zh,
     this.onLanguageChanged,
     this.appearanceMode = ThemeMode.system,
@@ -1760,6 +1767,34 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       ]),
       settingGroup('数据来源', [
         ListTile(
+          key: const ValueKey('settings-ble-scale'),
+          contentPadding: EdgeInsets.zero,
+          leading: settingIcon(
+            CupertinoIcons.radiowaves_right,
+            const Color(0xFF1F9D8B),
+          ),
+          title: Text(tr(context, '蓝牙体脂秤')),
+          subtitle: Text(tr(context, '直连 Fitdays · 小米 · 轻牛 · 云麦 · 华为/荣耀')),
+          trailing: Icon(
+            CupertinoIcons.chevron_forward,
+            size: 15,
+            color: paletteOf(context).secondary,
+          ),
+          onTap:
+              saving
+                  ? null
+                  : () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder:
+                          (_) => BleScalePage(
+                            initial: data,
+                            onSave: save,
+                            transport: widget.bleScaleTransport,
+                          ),
+                    ),
+                  ),
+        ),
+        ListTile(
           contentPadding: EdgeInsets.zero,
           leading: settingIcon(CupertinoIcons.doc_text, Color(0xFF4D7DD9)),
           title: Text(tr(context, '导入 Fitdays 文件')),
@@ -2097,6 +2132,29 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                     tr(context, existing == null ? '记录身体变化' : '编辑记录'),
                   ),
                   actions: [
+                    if (existing == null)
+                      IconButton(
+                        key: const ValueKey('editor-ble-scale-btn'),
+                        tooltip: tr(context, '蓝牙秤读取'),
+                        visualDensity: VisualDensity.compact,
+                        onPressed: () {
+                          Navigator.pop(c);
+                          Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                              builder:
+                                  (_) => BleScalePage(
+                                    initial: data,
+                                    onSave: save,
+                                    transport: widget.bleScaleTransport,
+                                  ),
+                            ),
+                          );
+                        },
+                        icon: const Icon(
+                          CupertinoIcons.radiowaves_right,
+                          size: 18,
+                        ),
+                      ),
                     if (existing != null)
                       TextButton(
                         onPressed: () => Navigator.pop(c, 'delete'),

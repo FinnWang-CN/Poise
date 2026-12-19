@@ -1,0 +1,421 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io' show Platform;
+
+import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/services.dart';
+import 'package:flutter_blue_plus/flutter_blue_plus.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'ble_scale_protocols.dart';
+import 'scale_bia.dart';
+
+class BleScaleSettings {
+  static const _prefsKey = 'bodylog.ble_scale.settings';
+
+  final String? savedDeviceId;
+  final String? savedDeviceName;
+  final BleScaleFamily? savedFamily;
+  final bool? isMale;
+  final int? birthYear;
+  final bool autoSaveOnLock;
+
+  const BleScaleSettings({
+    this.savedDeviceId,
+    this.savedDeviceName,
+    this.savedFamily,
+    this.isMale,
+    this.birthYear,
+    this.autoSaveOnLock = false,
+  });
+
+  BleScaleSettings copyWith({
+    String? savedDeviceId,
+    String? savedDeviceName,
+    BleScaleFamily? savedFamily,
+    bool clearDevice = false,
+    bool? isMale,
+    int? birthYear,
+    bool? autoSaveOnLock,
+  }) => BleScaleSettings(
+    savedDeviceId: clearDevice ? null : (savedDeviceId ?? this.savedDeviceId),
+    savedDeviceName:
+        clearDevice ? null : (savedDeviceName ?? this.savedDeviceName),
+    savedFamily: clearDevice ? null : (savedFamily ?? this.savedFamily),
+    isMale: isMale ?? this.isMale,
+    birthYear: birthYear ?? this.birthYear,
+    autoSaveOnLock: autoSaveOnLock ?? this.autoSaveOnLock,
+  );
+
+  static Future<BleScaleSettings> load() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_prefsKey);
+    if (raw == null || raw.isEmpty) return const BleScaleSettings();
+    try {
+      final map = jsonDecode(raw) as Map<String, dynamic>;
+      final famName = map['savedFamily'] as String?;
+      final fam =
+          famName == null
+              ? null
+              : BleScaleFamily.values
+                  .where((f) => f.name == famName)
+                  .firstOrNull;
+      return BleScaleSettings(
+        savedDeviceId: map['savedDeviceId'] as String?,
+        savedDeviceName: map['savedDeviceName'] as String?,
+        savedFamily: fam,
+        isMale: map['isMale'] as bool?,
+        birthYear: (map['birthYear'] as num?)?.toInt(),
+        autoSaveOnLock: map['autoSaveOnLock'] as bool? ?? false,
+      );
+    } catch (_) {
+      return const BleScaleSettings();
+    }
+  }
+
+  Future<void> save() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(
+      _prefsKey,
+      jsonEncode({
+        if (savedDeviceId != null) 'savedDeviceId': savedDeviceId,
+        if (savedDeviceName != null) 'savedDeviceName': savedDeviceName,
+        if (savedFamily != null) 'savedFamily': savedFamily!.name,
+        if (isMale != null) 'isMale': isMale,
+        if (birthYear != null) 'birthYear': birthYear,
+        'autoSaveOnLock': autoSaveOnLock,
+      }),
+    );
+  }
+}
+
+class BleDiscoveredScale {
+  final String id;
+  final String name;
+  final int rssi;
+  final ScaleDeviceMatch match;
+  final List<String> serviceUuids;
+  final Map<int, List<int>> manufacturerData;
+  final Map<String, List<int>> serviceData;
+  final ScaleReading? liveReading;
+
+  const BleDiscoveredScale({
+    required this.id,
+    required this.name,
+    required this.rssi,
+    required this.match,
+    this.serviceUuids = const [],
+    this.manufacturerData = const {},
+    this.serviceData = const {},
+    this.liveReading,
+  });
+}
+
+abstract class BleScaleTransport {
+  bool get supported;
+  Future<bool> requestPermissions();
+  Future<bool> isBluetoothOn();
+  Stream<List<BleDiscoveredScale>> scan({
+    Duration timeout = const Duration(seconds: 20),
+  });
+  Future<void> stopScan();
+  Stream<ScaleReading> connectAndListen(
+    BleDiscoveredScale device, {
+    required BiaUserProfile profile,
+    void Function(String hexLine)? onDiagnosticPacket,
+  });
+  Future<void> disconnect(String deviceId);
+}
+
+class FlutterBluePlusScaleTransport implements BleScaleTransport {
+  static const _bleChannel = MethodChannel('com.qingheng.bodylog/ble');
+
+  const FlutterBluePlusScaleTransport();
+
+  @override
+  bool get supported {
+    if (kIsWeb) return true;
+    try {
+      return Platform.isAndroid || Platform.isIOS;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  Future<bool> requestPermissions() async {
+    if (kIsWeb) return true;
+    try {
+      if (Platform.isAndroid) {
+        final ok = await _bleChannel.invokeMethod<bool>(
+          'requestBlePermissions',
+        );
+        return ok ?? false;
+      }
+      if (Platform.isIOS) return true;
+    } catch (_) {
+      return false;
+    }
+    return false;
+  }
+
+  @override
+  Future<bool> isBluetoothOn() async {
+    try {
+      final isSupported = await FlutterBluePlus.isSupported;
+      if (!isSupported) return false;
+      if (kIsWeb) return true;
+      final state = await FlutterBluePlus.adapterState.first.timeout(
+        const Duration(seconds: 3),
+        onTimeout: () => FlutterBluePlus.adapterStateNow,
+      );
+      return state == BluetoothAdapterState.on;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  @override
+  Stream<List<BleDiscoveredScale>> scan({
+    Duration timeout = const Duration(seconds: 20),
+  }) {
+    final controller = StreamController<List<BleDiscoveredScale>>();
+    StreamSubscription<List<ScanResult>>? sub;
+    final devices = <String, BleDiscoveredScale>{};
+
+    Future<void> start() async {
+      try {
+        sub = FlutterBluePlus.scanResults.listen(
+          (results) {
+            var changed = false;
+            for (final r in results) {
+              final rawName =
+                  r.advertisementData.advName.trim().isNotEmpty
+                      ? r.advertisementData.advName.trim()
+                      : r.device.platformName.trim();
+              final serviceUuids =
+                  r.advertisementData.serviceUuids
+                      .map((g) => normalizeBleUuid(g.str))
+                      .toList();
+              final serviceData = <String, List<int>>{
+                for (final e in r.advertisementData.serviceData.entries)
+                  normalizeBleUuid(e.key.str): e.value,
+              };
+              final mfrData = r.advertisementData.manufacturerData;
+              final match = identifyBleScale(
+                name: rawName,
+                serviceUuids: serviceUuids,
+                manufacturerData: mfrData,
+                serviceData: serviceData,
+              );
+              if (!match.isSupported) continue;
+
+              ScaleReading? live;
+              if (match.family == BleScaleFamily.xiaomi &&
+                  !match.requiresEncryptionKey) {
+                live = parseXiaomiAdvertisement(
+                  serviceData: serviceData,
+                  manufacturerData: mfrData,
+                );
+              } else if (match.family == BleScaleFamily.fitdaysIcomon) {
+                live = parseFitdaysAdvertisement(mfrData);
+              }
+
+              final id = r.device.remoteId.str;
+              devices[id] = BleDiscoveredScale(
+                id: id,
+                name: rawName.isEmpty ? match.brandLabel : rawName,
+                rssi: r.rssi,
+                match: match,
+                serviceUuids: serviceUuids,
+                manufacturerData: mfrData,
+                serviceData: serviceData,
+                liveReading: live ?? devices[id]?.liveReading,
+              );
+              changed = true;
+            }
+            if (changed && !controller.isClosed) {
+              final list =
+                  devices.values.toList()
+                    ..sort((a, b) => b.rssi.compareTo(a.rssi));
+              controller.add(list);
+            }
+          },
+          onError: (Object e) {
+            if (!controller.isClosed) controller.addError(e);
+          },
+        );
+
+        await FlutterBluePlus.startScan(
+          timeout: timeout,
+          webOptionalServices: [
+            Guid('181d'),
+            Guid('181b'),
+            Guid('ffb0'),
+            Guid('fff0'),
+            Guid('ffe0'),
+            Guid('ffe5'),
+            Guid('faa0'),
+          ],
+        );
+      } catch (e) {
+        if (!controller.isClosed) controller.addError(e);
+      }
+    }
+
+    controller.onListen = () => unawaited(start());
+    controller.onCancel = () async {
+      await sub?.cancel();
+      await stopScan();
+    };
+    return controller.stream;
+  }
+
+  @override
+  Future<void> stopScan() async {
+    try {
+      await FlutterBluePlus.stopScan();
+    } catch (_) {}
+  }
+
+  @override
+  Stream<ScaleReading> connectAndListen(
+    BleDiscoveredScale device, {
+    required BiaUserProfile profile,
+    void Function(String hexLine)? onDiagnosticPacket,
+  }) {
+    final controller = StreamController<ScaleReading>();
+    final charSubs = <StreamSubscription<List<int>>>[];
+    StreamSubscription<List<ScanResult>>? passiveSub;
+    BluetoothDevice? btDevice;
+    var closed = false;
+
+    Future<void> cleanup() async {
+      if (closed) return;
+      closed = true;
+      await passiveSub?.cancel();
+      for (final s in charSubs) {
+        await s.cancel();
+      }
+      charSubs.clear();
+      try {
+        await btDevice?.disconnect();
+      } catch (_) {}
+    }
+
+    Future<void> run() async {
+      try {
+        // Passive advertisement mode (Xiaomi Mi Scale 1/2 / Body Comp 2).
+        if (device.match.passiveAdvertisementOnly) {
+          if (device.liveReading != null && !controller.isClosed) {
+            controller.add(device.liveReading!);
+          }
+          passiveSub = FlutterBluePlus.scanResults.listen((results) {
+            for (final r in results) {
+              if (r.device.remoteId.str != device.id) continue;
+              final serviceData = <String, List<int>>{
+                for (final e in r.advertisementData.serviceData.entries)
+                  normalizeBleUuid(e.key.str): e.value,
+              };
+              final reading = parseXiaomiAdvertisement(
+                serviceData: serviceData,
+                manufacturerData: r.advertisementData.manufacturerData,
+              );
+              if (reading != null && !controller.isClosed) {
+                onDiagnosticPacket?.call(
+                  'ADV [${device.name}] ${reading.rawHex ?? ''}',
+                );
+                controller.add(reading);
+              }
+            }
+          });
+          await FlutterBluePlus.startScan(timeout: const Duration(minutes: 2));
+          return;
+        }
+
+        // Active GATT connection mode.
+        btDevice = BluetoothDevice.fromId(device.id);
+        await btDevice!.connect(timeout: const Duration(seconds: 12));
+        final services = await btDevice!.discoverServices();
+        final profileSpec =
+            gattProfilesByFamily[device.match.family] ??
+            gattProfilesByFamily[BleScaleFamily.standardGatt]!;
+        final targetServices = profileSpec.serviceUuids.toSet();
+        final notifyTargets = profileSpec.notifyCharUuids.toSet();
+        final writeTargets = profileSpec.writeCharUuids.toSet();
+
+        final writableChars = <BluetoothCharacteristic>[];
+        for (final s in services) {
+          final sUuid = normalizeBleUuid(s.uuid.str);
+          onDiagnosticPacket?.call('SVC $sUuid');
+          if (!targetServices.contains(sUuid)) continue;
+          for (final c in s.characteristics) {
+            final cUuid = normalizeBleUuid(c.uuid.str);
+            onDiagnosticPacket?.call(
+              'CHR $sUuid/$cUuid (n:${c.properties.notify}, i:${c.properties.indicate}, w:${c.properties.write}, wnr:${c.properties.writeWithoutResponse})',
+            );
+            if ((c.properties.notify || c.properties.indicate) &&
+                notifyTargets.contains(cUuid)) {
+              await c.setNotifyValue(true);
+              charSubs.add(
+                c.lastValueStream.listen((value) {
+                  if (value.isEmpty) return;
+                  onDiagnosticPacket?.call('RX $cUuid ${bytesToHex(value)}');
+                  final reading = parseGattNotification(
+                    family: device.match.family,
+                    characteristicUuid: cUuid,
+                    bytes: value,
+                  );
+                  if (reading != null && !controller.isClosed) {
+                    controller.add(reading);
+                  }
+                }),
+              );
+            }
+            if ((c.properties.write || c.properties.writeWithoutResponse) &&
+                writeTargets.contains(cUuid)) {
+              writableChars.add(c);
+            }
+          }
+        }
+
+        // Send protocol handshake packets if required.
+        final now = DateTime.now();
+        final handshakes = switch (device.match.family) {
+          BleScaleFamily.fitdaysIcomon => [
+            buildFitdaysHandshakePacket(profile, now),
+            buildFitdaysUnitPacket(),
+          ],
+          BleScaleFamily.qnScale => buildQnScaleHandshakePackets(now),
+          BleScaleFamily.yunmai => buildYunmaiSyncPackets(profile, now),
+          _ => const <List<int>>[],
+        };
+        for (final c in writableChars) {
+          final useWithoutResp =
+              c.properties.writeWithoutResponse && !c.properties.write;
+          for (final packet in handshakes) {
+            try {
+              onDiagnosticPacket?.call(
+                'TX ${normalizeBleUuid(c.uuid.str)} ${bytesToHex(packet)}',
+              );
+              await c.write(packet, withoutResponse: useWithoutResp);
+            } catch (_) {}
+          }
+        }
+      } catch (e) {
+        if (!controller.isClosed) controller.addError(e);
+      }
+    }
+
+    controller.onListen = () => unawaited(run());
+    controller.onCancel = () => cleanup();
+    return controller.stream;
+  }
+
+  @override
+  Future<void> disconnect(String deviceId) async {
+    try {
+      await BluetoothDevice.fromId(deviceId).disconnect();
+    } catch (_) {}
+  }
+}

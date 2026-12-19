@@ -27,11 +27,13 @@ import java.util.TimeZone
 class MainActivity : FlutterFragmentActivity() {
     companion object {
         private const val CALENDAR_PERMISSION_REQUEST_CODE = 4201
+        private const val BLE_PERMISSION_REQUEST_CODE = 4202
     }
 
     private val keepPackage = "com.gotokeep.keep"
     private var pendingCalendarResult: MethodChannel.Result? = null
     private var pendingCalendarEvents: List<Map<String, Any?>>? = null
+    private var pendingBlePermissionResult: MethodChannel.Result? = null
 
     @Suppress("DEPRECATION")
     private fun keepInstalled(): Boolean = try {
@@ -68,6 +70,14 @@ class MainActivity : FlutterFragmentActivity() {
                             }
                         }
                     }
+                    else -> result.notImplemented()
+                }
+            }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.qingheng.bodylog/ble")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "requestBlePermissions" -> handleRequestBlePermissions(result)
                     else -> result.notImplemented()
                 }
             }
@@ -180,12 +190,45 @@ class MainActivity : FlutterFragmentActivity() {
         )
     }
 
+    private fun handleRequestBlePermissions(result: MethodChannel.Result) {
+        val needed = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            listOf(
+                Manifest.permission.BLUETOOTH_SCAN,
+                Manifest.permission.BLUETOOTH_CONNECT,
+            )
+        } else {
+            listOf(Manifest.permission.ACCESS_FINE_LOCATION)
+        }
+        val missing = needed.filter {
+            ContextCompat.checkSelfPermission(this, it) != PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isEmpty()) {
+            result.success(true)
+            return
+        }
+        pendingBlePermissionResult?.success(false)
+        pendingBlePermissionResult = result
+        ActivityCompat.requestPermissions(
+            this,
+            missing.toTypedArray(),
+            BLE_PERMISSION_REQUEST_CODE,
+        )
+    }
+
     override fun onRequestPermissionsResult(
         requestCode: Int,
         permissions: Array<out String>,
         grantResults: IntArray,
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == BLE_PERMISSION_REQUEST_CODE) {
+            val callback = pendingBlePermissionResult
+            pendingBlePermissionResult = null
+            val granted = grantResults.isNotEmpty() &&
+                grantResults.all { it == PackageManager.PERMISSION_GRANTED }
+            callback?.success(granted)
+            return
+        }
         if (requestCode != CALENDAR_PERMISSION_REQUEST_CODE) return
 
         val callback = pendingCalendarResult

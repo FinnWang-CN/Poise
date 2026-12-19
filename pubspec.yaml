@@ -1,7 +1,7 @@
 name: bodylog
 description: Offline-first body weight and body fat tracker.
 publish_to: none
-version: 0.9.6+35
+version: 0.9.7+36
 environment:
   sdk: '>=3.7.0 <4.0.0'
 dependencies:
@@ -19,6 +19,7 @@ dependencies:
   shared_preferences: ^2.5.2
   fl_chart: ^0.70.2
   qr: ^3.0.2
+  flutter_blue_plus: ^1.35.5
 dev_dependencies:
   flutter_test:
     sdk: flutter
