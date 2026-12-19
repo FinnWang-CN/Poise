@@ -3,5 +3,9 @@
   "size": "68.7 MB",
   "sha256": "67dab9646c102d4ce72a6ffaaa5ea7a535b3bf436493dc0a06d1240c79886df6",
   "github": "https://github.com/FinnWang-CN/Poise/releases/download/v0.9.8/poise-0.9.8-universal.apk",
-  "mirror": "https://gitcode.com/FinnWang/Poise/releases/download/v0.9.8/poise-0.9.8-universal.apk"
+  "mirror": "https://gitcode.com/FinnWang/Poise/releases/download/v0.9.8/poise-0.9.8-universal.apk",
+  "iosGithub": "https://github.com/FinnWang-CN/Poise/releases/download/v0.9.8/poise-0.9.8-unsigned.ipa",
+  "iosMirror": "https://gitcode.com/FinnWang/Poise/releases/download/v0.9.8/poise-0.9.8-unsigned.ipa",
+  "iosSize": "22.7 MB",
+  "iosSha256": "55c6f8cf36cc47589e95170f738965a225363011566c6137d0b78b8333832249"
 }
