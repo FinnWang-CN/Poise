@@ -75,8 +75,8 @@ class _BleScalePageState extends State<BleScalePage> {
 
   BiaUserProfile get _biaProfile => BiaUserProfile(
     heightCm: _data.height,
-    birthYear: _settings.birthYear,
-    isMale: _settings.isMale,
+    birthYear: _data.birthYear ?? validBirthYear(_settings.birthYear),
+    isMale: _data.isMale ?? _settings.isMale,
   );
 
   void _appendDiag(String line) {
@@ -335,35 +335,51 @@ class _BleScalePageState extends State<BleScalePage> {
   }
 
   Future<void> _editBiaProfile() async {
-    final result =
-        await showModalBottomSheet<({bool? isMale, int? birthYear})>(
-          context: context,
-          isScrollControlled: true,
-          useSafeArea: true,
-          backgroundColor: Theme.of(context).scaffoldBackgroundColor,
-          shape: const RoundedRectangleBorder(
-            borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+    final result = await showModalBottomSheet<
+      ({double height, bool? isMale, int? birthYear})
+    >(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder:
+          (_) => _BiaProfileSheet(
+            initialHeight: _data.height,
+            initialIsMale: _biaProfile.isMale,
+            initialBirthYear: _biaProfile.birthYear,
           ),
-          builder:
-              (_) => _BiaProfileSheet(
-                initialIsMale: _settings.isMale,
-                initialBirthYear: _settings.birthYear,
-              ),
-        );
-    if (result == null || !mounted) return;
-    final currentYear = DateTime.now().year;
-    final rawYear = result.birthYear;
-    final validYear =
-        rawYear != null && rawYear >= 1900 && rawYear <= currentYear - 10
-            ? rawYear
-            : null;
-    final next = _settings.copyWith(
-      isMale: result.isMale,
-      birthYear: validYear,
     );
-    await next.save();
+    if (result == null || !mounted) return;
+    final nextData = _data.copyWith(
+      height: result.height,
+      isMale: result.isMale,
+      clearIsMale: result.isMale == null,
+      birthYear: result.birthYear,
+      clearBirthYear: result.birthYear == null,
+    );
+    final ok = await widget.onSave(nextData);
     if (!mounted) return;
-    setState(() => _settings = next);
+    if (!ok) {
+      ScaffoldMessenger.maybeOf(context)
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(content: Text(tr(context, '保存失败，请重试'))));
+      return;
+    }
+    final nextSettings = _settings.copyWith(
+      isMale: result.isMale,
+      clearIsMale: result.isMale == null,
+      birthYear: result.birthYear,
+      clearBirthYear: result.birthYear == null,
+    );
+    await nextSettings.save();
+    if (!mounted) return;
+    setState(() {
+      _data = nextData;
+      _settings = nextSettings;
+    });
   }
 
   Future<void> _copyDiagnostics() async {
@@ -406,8 +422,8 @@ class _BleScalePageState extends State<BleScalePage> {
     final age = _biaProfile.ageAt(DateTime.now());
     final profileSummary =
         '${view.height.toStringAsFixed(0)} cm'
-        '${_settings.isMale != null ? ' · ${tr(context, _settings.isMale! ? '男' : '女')}' : ''}'
-        '${age != null ? ' · $age' : ''}';
+        '${_biaProfile.isMale != null ? ' · ${tr(context, _biaProfile.isMale! ? '男' : '女')}' : ''}'
+        '${age != null ? ' · ${tr(context, '$age 岁')}' : ''}';
 
     final brandChips = [
       tr(context, 'Fitdays / 沃莱'),
@@ -1006,10 +1022,12 @@ class _BleScalePageState extends State<BleScalePage> {
 String localizedValueUnit(String raw) => raw.replaceAll('岁', 'yrs');
 
 class _BiaProfileSheet extends StatefulWidget {
+  final double initialHeight;
   final bool? initialIsMale;
   final int? initialBirthYear;
 
   const _BiaProfileSheet({
+    required this.initialHeight,
     required this.initialIsMale,
     required this.initialBirthYear,
   });
@@ -1020,14 +1038,55 @@ class _BiaProfileSheet extends StatefulWidget {
 
 class _BiaProfileSheetState extends State<_BiaProfileSheet> {
   late bool? _selectedMale = widget.initialIsMale;
+  late final TextEditingController _heightCtrl = TextEditingController(
+    text:
+        widget.initialHeight % 1 == 0
+            ? widget.initialHeight.toStringAsFixed(0)
+            : widget.initialHeight.toStringAsFixed(1),
+  );
   late final TextEditingController _birthCtrl = TextEditingController(
     text: widget.initialBirthYear?.toString() ?? '',
   );
+  String? _heightError;
+  String? _birthError;
 
   @override
   void dispose() {
+    _heightCtrl.dispose();
     _birthCtrl.dispose();
     super.dispose();
+  }
+
+  void _submit() {
+    final parsedHeight = double.tryParse(_heightCtrl.text.trim());
+    final validHeight =
+        parsedHeight != null &&
+                parsedHeight.isFinite &&
+                parsedHeight >= 80 &&
+                parsedHeight <= 250
+            ? parsedHeight
+            : null;
+    final rawBirth = _birthCtrl.text.trim();
+    final parsedBirth =
+        rawBirth.isEmpty ? null : validBirthYear(int.tryParse(rawBirth));
+    final nextHeightError =
+        validHeight == null ? tr(context, '请输入 80–250 cm') : null;
+    final nextBirthError =
+        rawBirth.isNotEmpty && parsedBirth == null
+            ? tr(context, '请输入有效出生年份')
+            : null;
+    if (nextHeightError != _heightError || nextBirthError != _birthError) {
+      setState(() {
+        _heightError = nextHeightError;
+        _birthError = nextBirthError;
+      });
+    }
+    if (validHeight == null || nextBirthError != null) return;
+    Navigator.pop(context, (
+      height: validHeight,
+      isMale: _selectedMale,
+      birthYear: parsedBirth,
+    ));
   }
 
   @override
@@ -1040,72 +1099,97 @@ class _BiaProfileSheetState extends State<_BiaProfileSheet> {
         20,
         20 + MediaQuery.viewInsetsOf(context).bottom,
       ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            tr(context, '体成分计算档案'),
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            tr(context, '仅用于本地 BIA 公式估算体脂与肌肉量，身高与「身体档案」联动'),
-            style: TextStyle(fontSize: 12.5, color: p.secondary),
-          ),
-          const SizedBox(height: 16),
-          Text(
-            tr(context, '性别'),
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: p.text,
+      child: SingleChildScrollView(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              tr(context, '体成分计算档案'),
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
             ),
-          ),
-          const SizedBox(height: 8),
-          SegmentedButton<bool>(
-            style: const ButtonStyle(
-              visualDensity: VisualDensity.compact,
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            const SizedBox(height: 6),
+            Text(
+              tr(context, '用于本地 BIA 公式估算体脂与肌肉量，与设置页「身体档案」同步'),
+              style: TextStyle(fontSize: 12.5, color: p.secondary),
             ),
-            showSelectedIcon: false,
-            segments: [
-              ButtonSegment(value: true, label: Text(tr(context, '男'))),
-              ButtonSegment(value: false, label: Text(tr(context, '女'))),
-            ],
-            selected:
-                _selectedMale == null ? const <bool>{} : <bool>{_selectedMale!},
-            emptySelectionAllowed: true,
-            onSelectionChanged:
-                (next) => setState(
-                  () => _selectedMale = next.isEmpty ? null : next.first,
-                ),
-          ),
-          const SizedBox(height: 14),
-          TextField(
-            key: const ValueKey('ble-profile-birthyear'),
-            controller: _birthCtrl,
-            keyboardType: TextInputType.number,
-            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-            decoration: InputDecoration(
-              labelText: tr(context, '出生年份'),
-              hintText: '1995',
+            const SizedBox(height: 16),
+            TextField(
+              key: const ValueKey('ble-profile-height'),
+              controller: _heightCtrl,
+              keyboardType: const TextInputType.numberWithOptions(
+                decimal: true,
+              ),
+              textInputAction: TextInputAction.next,
+              decoration: InputDecoration(
+                labelText: tr(context, '身高 cm'),
+                hintText: '170',
+                errorText: _heightError,
+              ),
+              onChanged: (_) {
+                if (_heightError != null) {
+                  setState(() => _heightError = null);
+                }
+              },
             ),
-          ),
-          const SizedBox(height: 18),
-          SizedBox(
-            width: double.infinity,
-            child: FilledButton(
-              key: const ValueKey('ble-profile-save-btn'),
-              onPressed:
-                  () => Navigator.pop(context, (
-                    isMale: _selectedMale,
-                    birthYear: int.tryParse(_birthCtrl.text.trim()),
-                  )),
-              child: Text(tr(context, '保存')),
+            const SizedBox(height: 14),
+            Text(
+              tr(context, '性别'),
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w600,
+                color: p.text,
+              ),
             ),
-          ),
-        ],
+            const SizedBox(height: 8),
+            SegmentedButton<bool>(
+              style: const ButtonStyle(
+                visualDensity: VisualDensity.compact,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              ),
+              showSelectedIcon: false,
+              segments: [
+                ButtonSegment(value: true, label: Text(tr(context, '男'))),
+                ButtonSegment(value: false, label: Text(tr(context, '女'))),
+              ],
+              selected:
+                  _selectedMale == null
+                      ? const <bool>{}
+                      : <bool>{_selectedMale!},
+              emptySelectionAllowed: true,
+              onSelectionChanged:
+                  (next) => setState(
+                    () => _selectedMale = next.isEmpty ? null : next.first,
+                  ),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              key: const ValueKey('ble-profile-birthyear'),
+              controller: _birthCtrl,
+              keyboardType: TextInputType.number,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+              decoration: InputDecoration(
+                labelText: tr(context, '出生年份'),
+                hintText: '1995',
+                errorText: _birthError,
+              ),
+              onChanged: (_) {
+                if (_birthError != null) {
+                  setState(() => _birthError = null);
+                }
+              },
+            ),
+            const SizedBox(height: 18),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                key: const ValueKey('ble-profile-save-btn'),
+                onPressed: _submit,
+                child: Text(tr(context, '保存')),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

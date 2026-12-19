@@ -73,4 +73,53 @@ void main() {
       expect(() => BodyData.decode(jsonEncode(bad)), throwsFormatException);
     }
   });
+  test('BodyData persists optional sex and birthYear safely and clears cleanly', () {
+    final now = DateTime(2026, 6, 1);
+    final profile = BodyData(
+      height: 176,
+      goal: 68,
+      isMale: true,
+      birthYear: 1994,
+    );
+    expect(profile.ageAt(now), 32);
+
+    final restored = BodyData.decode(profile.encode());
+    expect(restored.isMale, isTrue);
+    expect(restored.birthYear, 1994);
+    expect(restored.ageAt(now), 32);
+
+    final cleared = restored.copyWith(clearIsMale: true, clearBirthYear: true);
+    expect(cleared.isMale, isNull);
+    expect(cleared.birthYear, isNull);
+    expect(cleared.ageAt(now), isNull);
+    final clearedJson = jsonDecode(cleared.encode()) as Map<String, dynamic>;
+    expect(clearedJson.containsKey('isMale'), isFalse);
+    expect(clearedJson.containsKey('birthYear'), isFalse);
+
+    // Backward-compatible v1/v3 JSON without sex/birthYear.
+    final legacy = {
+      'version': 1,
+      'heightCm': 168,
+      'goalKg': 60,
+      'unit': 'kg',
+      'records': [],
+    };
+    final fromLegacy = BodyData.decode(jsonEncode(legacy));
+    expect(fromLegacy.isMale, isNull);
+    expect(fromLegacy.birthYear, isNull);
+
+    // Out-of-range birthYear is ignored safely on decode.
+    final badYear = {
+      'version': 3,
+      'heightCm': 168,
+      'goalKg': 60,
+      'unit': 'kg',
+      'isMale': false,
+      'birthYear': 1850,
+      'records': [],
+    };
+    final fromBadYear = BodyData.decode(jsonEncode(badYear));
+    expect(fromBadYear.isMale, isFalse);
+    expect(fromBadYear.birthYear, isNull);
+  });
 }

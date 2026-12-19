@@ -355,7 +355,18 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
 
   Future<void> load() async {
     try {
-      final d = await store.load();
+      var d = await store.load();
+      if (d.isMale == null || d.birthYear == null) {
+        try {
+          final ble = await BleScaleSettings.load();
+          final migratedMale = d.isMale ?? ble.isMale;
+          final migratedYear = d.birthYear ?? validBirthYear(ble.birthYear);
+          if (migratedMale != d.isMale || migratedYear != d.birthYear) {
+            d = d.copyWith(isMale: migratedMale, birthYear: migratedYear);
+            unawaited(store.save(d).catchError((_) {}));
+          }
+        } catch (_) {}
+      }
       if (mounted) {
         setState(() {
           data = d;
@@ -385,10 +396,26 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
 
   Future<bool> save(BodyData next) async {
     if (saving || loadError != null) return false;
+    final prev = data;
     dataRevision++;
     setState(() => saving = true);
     try {
       await store.save(next);
+      if (prev.isMale != next.isMale || prev.birthYear != next.birthYear) {
+        try {
+          final ble = await BleScaleSettings.load();
+          if (ble.isMale != next.isMale || ble.birthYear != next.birthYear) {
+            await ble
+                .copyWith(
+                  isMale: next.isMale,
+                  clearIsMale: next.isMale == null,
+                  birthYear: next.birthYear,
+                  clearBirthYear: next.birthYear == null,
+                )
+                .save();
+          }
+        } catch (_) {}
+      }
       if (mounted) setState(() => data = next);
       return true;
     } catch (_) {
@@ -1912,22 +1939,29 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         ),
       ]),
       settingGroup('身体档案', [
-        ListTile(
-          contentPadding: EdgeInsets.zero,
-          leading: settingIcon(CupertinoIcons.person, Color(0xFF8B78BA)),
-          title: Text(tr(context, '身高与目标体重')),
-          subtitle: Text(
-            tr(
-              context,
-              '${viewData.height.toStringAsFixed(0)} cm · ${viewData.displayWeight(viewData.goal).toStringAsFixed(1)} ${viewData.unit}',
-            ),
-          ),
-          trailing: Icon(
-            CupertinoIcons.chevron_forward,
-            size: 15,
-            color: paletteOf(context).secondary,
-          ),
-          onTap: saving ? null : settings,
+        Builder(
+          builder: (context) {
+            final age = viewData.ageAt(DateTime.now());
+            final profileParts = [
+              '${viewData.height.toStringAsFixed(0)} cm',
+              '${viewData.displayWeight(viewData.goal).toStringAsFixed(1)} ${viewData.unit}',
+              if (viewData.isMale != null)
+                tr(context, viewData.isMale! ? '男' : '女'),
+              if (age != null) tr(context, '$age 岁'),
+            ];
+            return ListTile(
+              contentPadding: EdgeInsets.zero,
+              leading: settingIcon(CupertinoIcons.person, Color(0xFF8B78BA)),
+              title: Text(tr(context, '身高与目标体重')),
+              subtitle: Text(profileParts.join(' · ')),
+              trailing: Icon(
+                CupertinoIcons.chevron_forward,
+                size: 15,
+                color: paletteOf(context).secondary,
+              ),
+              onTap: saving ? null : settings,
+            );
+          },
         ),
         if (!isEnglish(context))
           SwitchListTile(
@@ -2537,6 +2571,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     final g = TextEditingController(
       text: view.displayWeight(view.goal).toStringAsFixed(1),
     );
+    final b = TextEditingController(text: view.birthYear?.toString() ?? '');
+    bool? selectedMale = view.isMale;
+    String? birthError;
     final next = await showModalBottomSheet<BodyData>(
       isScrollControlled: true,
       useSafeArea: true,
@@ -2548,107 +2585,213 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       clipBehavior: Clip.antiAlias,
       context: context,
       builder:
-          (c) => FormSheet(
-            title: Text(tr(context, '身高与目标')),
-            actions: [
-              TextButton(
-                onPressed: () => Navigator.pop(c),
-                child: Text(tr(context, '取消')),
-              ),
-              TextButton(
-                key: const ValueKey('form-submit'),
-                style: TextButton.styleFrom(
-                  textStyle: const TextStyle(
-                    fontFamily: 'NotoSansSC',
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                onPressed: () {
-                  if (form.currentState!.validate()) {
-                    Navigator.pop(
-                      c,
-                      data.copyWith(
-                        height: double.parse(h.text),
-                        goal: double.parse(g.text) / (view.jin ? 2 : 1),
-                      ),
-                    );
-                  }
-                },
-                child: Text(tr(context, '保存')),
-              ),
-            ],
-            child: SingleChildScrollView(
-              child: Form(
-                key: form,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        tr(context, '身高 cm'),
-                        style: const TextStyle(
+          (c) => StatefulBuilder(
+            builder:
+                (c, setSheetState) => FormSheet(
+                  title: Text(tr(context, '身体档案')),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(c),
+                      child: Text(tr(context, '取消')),
+                    ),
+                    TextButton(
+                      key: const ValueKey('form-submit'),
+                      style: TextButton.styleFrom(
+                        textStyle: const TextStyle(
+                          fontFamily: 'NotoSansSC',
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 8),
-                    TextFormField(
-                      controller: h,
-                      textInputAction: TextInputAction.next,
-                      keyboardType: TextInputType.number,
-                      decoration: InputDecoration(
-                        hintText: '170',
-                        floatingLabelBehavior: FloatingLabelBehavior.never,
-                      ),
-                      validator: (v) {
-                        final n = double.tryParse(v ?? '');
-                        return n == null || !n.isFinite || n < 80 || n > 250
-                            ? tr(context, '请输入 80–250 cm')
-                            : null;
+                      onPressed: () {
+                        final formValid = form.currentState!.validate();
+                        final rawBirth = b.text.trim();
+                        final parsedBirth =
+                            rawBirth.isEmpty
+                                ? null
+                                : validBirthYear(int.tryParse(rawBirth));
+                        final nextBirthError =
+                            rawBirth.isNotEmpty && parsedBirth == null
+                                ? tr(context, '请输入有效出生年份')
+                                : null;
+                        if (nextBirthError != birthError) {
+                          setSheetState(() => birthError = nextBirthError);
+                        }
+                        if (formValid && nextBirthError == null) {
+                          Navigator.pop(
+                            c,
+                            data.copyWith(
+                              height: double.parse(h.text),
+                              goal: double.parse(g.text) / (view.jin ? 2 : 1),
+                              isMale: selectedMale,
+                              clearIsMale: selectedMale == null,
+                              birthYear: parsedBirth,
+                              clearBirthYear: parsedBirth == null,
+                            ),
+                          );
+                        }
                       },
-                    ),
-                    SizedBox(height: 16),
-                    Align(
-                      alignment: Alignment.centerLeft,
-                      child: Text(
-                        tr(context, '目标体重 ${view.unit}'),
-                        style: const TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    TextFormField(
-                      controller: g,
-                      textInputAction: TextInputAction.done,
-                      keyboardType: TextInputType.numberWithOptions(
-                        decimal: true,
-                      ),
-                      decoration: InputDecoration(
-                        hintText: '—',
-                        floatingLabelBehavior: FloatingLabelBehavior.never,
-                      ),
-                      validator: (v) {
-                        final n = double.tryParse(v ?? '');
-                        final kg = n == null ? null : n / (view.jin ? 2 : 1);
-                        return kg == null || !kg.isFinite || kg < 10 || kg > 500
-                            ? tr(context, '请输入有效目标体重')
-                            : null;
-                      },
+                      child: Text(tr(context, '保存')),
                     ),
                   ],
+                  child: SingleChildScrollView(
+                    child: Form(
+                      key: form,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              tr(context, '身高 cm'),
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          TextFormField(
+                            controller: h,
+                            textInputAction: TextInputAction.next,
+                            keyboardType: TextInputType.number,
+                            decoration: InputDecoration(
+                              hintText: '170',
+                              floatingLabelBehavior:
+                                  FloatingLabelBehavior.never,
+                            ),
+                            validator: (v) {
+                              final n = double.tryParse(v ?? '');
+                              return n == null ||
+                                      !n.isFinite ||
+                                      n < 80 ||
+                                      n > 250
+                                  ? tr(context, '请输入 80–250 cm')
+                                  : null;
+                            },
+                          ),
+                          const SizedBox(height: 16),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              tr(context, '目标体重 ${view.unit}'),
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          TextFormField(
+                            controller: g,
+                            textInputAction: TextInputAction.next,
+                            keyboardType: TextInputType.numberWithOptions(
+                              decimal: true,
+                            ),
+                            decoration: InputDecoration(
+                              hintText: '—',
+                              floatingLabelBehavior:
+                                  FloatingLabelBehavior.never,
+                            ),
+                            validator: (v) {
+                              final n = double.tryParse(v ?? '');
+                              final kg =
+                                  n == null ? null : n / (view.jin ? 2 : 1);
+                              return kg == null ||
+                                      !kg.isFinite ||
+                                      kg < 10 ||
+                                      kg > 500
+                                  ? tr(context, '请输入有效目标体重')
+                                  : null;
+                            },
+                          ),
+                          const SizedBox(height: 16),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              tr(context, '性别'),
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: SegmentedButton<bool>(
+                              key: const ValueKey('profile-sex-segment'),
+                              style: const ButtonStyle(
+                                visualDensity: VisualDensity.compact,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              showSelectedIcon: false,
+                              segments: [
+                                ButtonSegment(
+                                  value: true,
+                                  label: Text(tr(context, '男')),
+                                ),
+                                ButtonSegment(
+                                  value: false,
+                                  label: Text(tr(context, '女')),
+                                ),
+                              ],
+                              selected:
+                                  selectedMale == null
+                                      ? const <bool>{}
+                                      : <bool>{selectedMale!},
+                              emptySelectionAllowed: true,
+                              onSelectionChanged:
+                                  (s) => setSheetState(
+                                    () =>
+                                        selectedMale =
+                                            s.isEmpty ? null : s.first,
+                                  ),
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              tr(context, '出生年份'),
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          TextField(
+                            key: const ValueKey('profile-birthyear'),
+                            controller: b,
+                            textInputAction: TextInputAction.done,
+                            keyboardType: TextInputType.number,
+                            inputFormatters: [
+                              FilteringTextInputFormatter.digitsOnly,
+                            ],
+                            decoration: InputDecoration(
+                              hintText: '1995',
+                              floatingLabelBehavior:
+                                  FloatingLabelBehavior.never,
+                              errorText: birthError,
+                            ),
+                            onChanged: (_) {
+                              if (birthError != null) {
+                                setSheetState(() => birthError = null);
+                              }
+                            },
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
-              ),
-            ),
           ),
     );
     Future.delayed(Duration(seconds: 1), () {
       h.dispose();
       g.dispose();
+      b.dispose();
     });
     if (next != null) await save(next);
   }

@@ -47,7 +47,9 @@ class BleScaleSettings {
     BleScaleFamily? savedFamily,
     bool clearDevice = false,
     bool? isMale,
+    bool clearIsMale = false,
     int? birthYear,
+    bool clearBirthYear = false,
     bool? autoSaveOnLock,
     bool? autoWatchOnOpen,
   }) => BleScaleSettings(
@@ -55,8 +57,8 @@ class BleScaleSettings {
     savedDeviceName:
         clearDevice ? null : (savedDeviceName ?? this.savedDeviceName),
     savedFamily: clearDevice ? null : (savedFamily ?? this.savedFamily),
-    isMale: isMale ?? this.isMale,
-    birthYear: birthYear ?? this.birthYear,
+    isMale: clearIsMale ? null : (isMale ?? this.isMale),
+    birthYear: clearBirthYear ? null : (birthYear ?? this.birthYear),
     autoSaveOnLock: autoSaveOnLock ?? this.autoSaveOnLock,
     autoWatchOnOpen: autoWatchOnOpen ?? this.autoWatchOnOpen,
   );

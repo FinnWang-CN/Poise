@@ -73,11 +73,14 @@ class BleScaleAutoController extends ChangeNotifier {
   bool get autoSaveOnLock => _settings.autoSaveOnLock;
   bool get isSheetOpen => _sheetOpen;
 
-  BiaUserProfile get _biaProfile => BiaUserProfile(
-    heightCm: getBodyData().height,
-    birthYear: _settings.birthYear,
-    isMale: _settings.isMale,
-  );
+  BiaUserProfile get _biaProfile {
+    final body = getBodyData();
+    return BiaUserProfile(
+      heightCm: body.height,
+      birthYear: body.birthYear ?? validBirthYear(_settings.birthYear),
+      isMale: body.isMale ?? _settings.isMale,
+    );
+  }
 
   void _emit() {
     if (!_disposed) notifyListeners();

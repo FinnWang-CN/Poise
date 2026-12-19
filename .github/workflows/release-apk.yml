@@ -63,8 +63,8 @@ jobs:
               -validity 10000 -dname 'CN=Qingheng Test Build,O=Development,C=CN'
           fi
 
-      - name: Build Android release APK
-        run: flutter build apk --release
+      - name: Build Android release APKs (split per ABI)
+        run: flutter build apk --release --split-per-abi
 
       - name: Package and publish GitHub Release
         env:
@@ -78,21 +78,67 @@ jobs:
             exit 1
           fi
           VERSION="${TAG#v}"
-          APK_NAME="poise-${VERSION}-universal.apk"
-          cp build/app/outputs/flutter-apk/app-release.apk "$APK_NAME"
+          APK_NAME="poise-${VERSION}-arm64-v8a.apk"
+          APK_V7_NAME="poise-${VERSION}-armeabi-v7a.apk"
+          cp build/app/outputs/flutter-apk/app-arm64-v8a-release.apk "$APK_NAME"
+          cp build/app/outputs/flutter-apk/app-armeabi-v7a-release.apk "$APK_V7_NAME"
           sha256sum "$APK_NAME" > "${APK_NAME}.sha256"
+          sha256sum "$APK_V7_NAME" > "${APK_V7_NAME}.sha256"
           APK_SIZE="$(python3 -c 'import os, sys; print(f"{os.path.getsize(sys.argv[1]) / (1024 * 1024):.1f} MB")' "$APK_NAME")"
           APK_SHA256="$(awk '{print $1}' "${APK_NAME}.sha256")"
+          APK_V7_SIZE="$(python3 -c 'import os, sys; print(f"{os.path.getsize(sys.argv[1]) / (1024 * 1024):.1f} MB")' "$APK_V7_NAME")"
+          APK_V7_SHA256="$(awk '{print $1}' "${APK_V7_NAME}.sha256")"
           echo "Built $APK_NAME ($APK_SIZE), SHA-256: $APK_SHA256"
-          printf '### Android APK\n- File: `%s`\n- Size: `%s`\n- SHA-256: `%s`\n' \
-            "$APK_NAME" "$APK_SIZE" "$APK_SHA256" > release-checksum.md
+          echo "Built $APK_V7_NAME ($APK_V7_SIZE), SHA-256: $APK_V7_SHA256"
+          PREV_TAG="$(git tag --list 'v*.*.*' --sort=-v:refname | grep -vxF "$TAG" | head -n 1 || true)"
+          TAG="$TAG" PREV_TAG="$PREV_TAG" APK_NAME="$APK_NAME" APK_SIZE="$APK_SIZE" APK_SHA256="$APK_SHA256" \
+          APK_V7_NAME="$APK_V7_NAME" APK_V7_SIZE="$APK_V7_SIZE" APK_V7_SHA256="$APK_V7_SHA256" \
+          python3 - <<'PYTHON'
+          import os, pathlib, subprocess
+
+          tag = os.environ["TAG"]
+          prev_tag = os.environ.get("PREV_TAG", "").strip()
+          log_range = f"{prev_tag}..HEAD" if prev_tag else "-n 10"
+          cmd = ["git", "log", "--no-merges", "--pretty=format:%s"]
+          if prev_tag:
+              cmd.append(log_range)
+          else:
+              cmd.extend(["-n", "10"])
+          raw_log = subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL)
+          skip_prefixes = ("Update website release.json", "Update website iOS links")
+          changes = [
+              line.strip()
+              for line in raw_log.splitlines()
+              if line.strip() and not line.strip().startswith(skip_prefixes)
+          ]
+
+          lines = ["### 更新内容 / What's Changed"]
+          if changes:
+              lines.extend(f"- {item}" for item in changes)
+          else:
+              lines.append("- Maintenance and stability updates.")
+
+          lines.extend([
+              "",
+              "### Android 安装包 (APK)",
+              f"- **arm64-v8a（推荐，64 位安卓手机）**: `{os.environ['APK_NAME']}` ({os.environ['APK_SIZE']})",
+              f"  - SHA-256: `{os.environ['APK_SHA256']}`",
+              f"- **armeabi-v7a（老旧 32 位设备）**: `{os.environ['APK_V7_NAME']}` ({os.environ['APK_V7_SIZE']})",
+              f"  - SHA-256: `{os.environ['APK_V7_SHA256']}`",
+          ])
+          if prev_tag:
+              lines.extend([
+                  "",
+                  f"**Full Changelog**: https://github.com/FinnWang-CN/Poise/compare/{prev_tag}...{tag}",
+              ])
+          pathlib.Path("release-checksum.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+          PYTHON
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$APK_NAME" "${APK_NAME}.sha256" --clobber
-            gh release edit "$TAG" --title "Poise ${TAG}" --draft=false --latest
+            gh release upload "$TAG" "$APK_NAME" "${APK_NAME}.sha256" "$APK_V7_NAME" "${APK_V7_NAME}.sha256" --clobber
+            gh release edit "$TAG" --title "Poise ${TAG}" --notes-file release-checksum.md --draft=false --latest
           else
-            gh release create "$TAG" "$APK_NAME" "${APK_NAME}.sha256" \
+            gh release create "$TAG" "$APK_NAME" "${APK_NAME}.sha256" "$APK_V7_NAME" "${APK_V7_NAME}.sha256" \
               --title "Poise ${TAG}" \
-              --generate-notes \
               --notes-file release-checksum.md \
               --latest
           fi
@@ -102,6 +148,7 @@ jobs:
             echo "APK_NAME=$APK_NAME"
             echo "APK_SIZE=$APK_SIZE"
             echo "APK_SHA256=$APK_SHA256"
+            echo "APK_V7_NAME=$APK_V7_NAME"
           } >> "$GITHUB_ENV"
 
       - name: Sync Release and APK to GitCode
@@ -133,6 +180,8 @@ jobs:
           tag = os.environ["TAG"]
           apk_name = os.environ["APK_NAME"]
           sha_name = f"{apk_name}.sha256"
+          apk_v7_name = os.environ["APK_V7_NAME"]
+          sha_v7_name = f"{apk_v7_name}.sha256"
           checksum_body = pathlib.Path("release-checksum.md").read_text(encoding="utf-8")
           api_base = f"https://api.gitcode.com/api/v5/repos/{repo}"
           headers = {
@@ -193,7 +242,7 @@ jobs:
                   print(f"GitCode release POST returned HTTP {exc.code}; fetching existing release {tag}.", file=sys.stderr)
                   request_json("GET", f"{api_base}/releases/tags/{urllib.parse.quote(tag)}")
 
-              for fname in (apk_name, sha_name):
+              for fname in (apk_name, sha_name, apk_v7_name, sha_v7_name):
                   fpath = pathlib.Path(fname)
                   if not fpath.is_file():
                       print(f"Skipping missing file: {fname}", file=sys.stderr)
@@ -261,8 +310,10 @@ jobs:
         with:
           name: poise-release-apk
           path: |
-            poise-*-universal.apk
-            poise-*-universal.apk.sha256
+            poise-*-arm64-v8a.apk
+            poise-*-arm64-v8a.apk.sha256
+            poise-*-armeabi-v7a.apk
+            poise-*-armeabi-v7a.apk.sha256
           retention-days: 30
 
       - name: Update website release.json and deploy Pages
@@ -445,6 +496,37 @@ jobs:
           IPA_SIZE="$(python3 -c 'import os, sys; print(f"{os.path.getsize(sys.argv[1]) / (1024 * 1024):.1f} MB")' "$IPA_PATH")"
           IPA_SHA256="$(awk '{print $1}' "$SHA_PATH")"
           gh release upload "$TAG" "$IPA_PATH" "$SHA_PATH" --repo "$GH_REPO" --clobber
+          CURRENT_BODY="$(gh release view "$TAG" --repo "$GH_REPO" --json body -q .body || true)"
+          CURRENT_BODY="$CURRENT_BODY" IPA_NAME="$IPA_NAME" IPA_SIZE="$IPA_SIZE" IPA_SHA256="$IPA_SHA256" \
+          python3 - <<'PYTHON'
+          import os, pathlib, re
+
+          body = os.environ.get("CURRENT_BODY", "")
+          ipa_name = os.environ["IPA_NAME"]
+          ipa_size = os.environ["IPA_SIZE"]
+          ipa_sha = os.environ["IPA_SHA256"]
+
+          section_lines = [
+              "### iOS 安装包 (IPA)",
+              f"- **File**: `{ipa_name}` ({ipa_size})",
+              f"  - SHA-256: `{ipa_sha}`",
+          ]
+          if ipa_name.endswith("-unsigned.ipa"):
+              section_lines.append("- 未签名安装包（iOS 14.0+），可通过 Sideloadly / AltStore / SideStore 或 TrollStore 签名安装。")
+          section = "\n".join(section_lines)
+
+          body = re.sub(r"\n?### iOS 安装包 \(IPA\)[\s\S]*?(?=\n\*\*Full Changelog\*\*|\Z)", "", body).rstrip()
+          marker = "**Full Changelog**:"
+          if marker in body:
+              before, after = body.split(marker, 1)
+              updated = f"{before.rstrip()}\n\n{section}\n\n{marker}{after}"
+          elif body:
+              updated = f"{body}\n\n{section}\n"
+          else:
+              updated = f"{section}\n"
+          pathlib.Path("ios-release-notes.md").write_text(updated, encoding="utf-8")
+          PYTHON
+          gh release edit "$TAG" --repo "$GH_REPO" --notes-file ios-release-notes.md
           {
             echo "TAG=$TAG"
             echo "IPA_NAME=$IPA_NAME"
@@ -478,8 +560,11 @@ jobs:
           def redact(msg):
               return str(msg).replace(token, "***")
 
-          def request_json(method, url):
-              req = urllib.request.Request(url, method=method, headers=headers)
+          def request_json(method, url, payload=None):
+              data = json.dumps(payload).encode("utf-8") if payload is not None else None
+              req = urllib.request.Request(url, data=data, method=method, headers=headers)
+              if payload is not None:
+                  req.add_header("Content-Type", "application/json")
               with urllib.request.urlopen(req, timeout=60) as resp:
                   raw = resp.read().decode("utf-8")
                   return json.loads(raw) if raw.strip() else {}
@@ -556,6 +641,16 @@ jobs:
                   print(f"  - {aname} (size={asize})", file=sys.stderr)
                   if aname == ipa_name:
                       matched_url = a.get("browser_download_url") or f"https://gitcode.com/{repo}/releases/download/{tag}/{ipa_name}"
+              release_id = rel.get("id")
+              notes_path = pathlib.Path("ios-release-notes.md")
+              if release_id and notes_path.is_file():
+                  try:
+                      request_json("PATCH", f"{api_base}/releases/{release_id}", {
+                          "body": notes_path.read_text(encoding="utf-8"),
+                      })
+                      print(f"Updated GitCode release {tag} notes with iOS section.", file=sys.stderr)
+                  except Exception as exc:
+                      print(f"Warning: could not update GitCode release notes: {redact(exc)}", file=sys.stderr)
               if matched_url:
                   print(matched_url)
               else:

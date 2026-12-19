@@ -153,11 +153,20 @@ List<KeepSample> mergeKeepSamples(
   return rows.values.toList()..sort((a, b) => a.date.compareTo(b.date));
 }
 
+int? validBirthYear(int? year, {DateTime? now}) {
+  if (year == null) return null;
+  final y = (now ?? DateTime.now()).year;
+  final age = y - year;
+  return year >= 1900 && age >= 10 && age <= 99 ? year : null;
+}
+
 class BodyData {
   final List<Measurement> records;
   final double height;
   final double goal;
   final bool jin;
+  final bool? isMale;
+  final int? birthYear;
   final List<HealthSample> healthSamples;
   final List<KeepSample> keepSamples;
   BodyData({
@@ -165,16 +174,26 @@ class BodyData {
     this.height = 170,
     this.goal = 65,
     this.jin = false,
+    this.isMale,
+    this.birthYear,
     List<KeepSample>? keepSamples,
     List<HealthSample>? healthSamples,
   }) : records = List.unmodifiable(records ?? []),
        healthSamples = List.unmodifiable(healthSamples ?? []),
        keepSamples = List.unmodifiable(keepSamples ?? []);
+  int? ageAt(DateTime now) {
+    final valid = validBirthYear(birthYear, now: now);
+    return valid == null ? null : now.year - valid;
+  }
   BodyData copyWith({
     List<Measurement>? records,
     double? height,
     double? goal,
     bool? jin,
+    bool? isMale,
+    bool clearIsMale = false,
+    int? birthYear,
+    bool clearBirthYear = false,
     List<KeepSample>? keepSamples,
     List<HealthSample>? healthSamples,
   }) => BodyData(
@@ -182,6 +201,8 @@ class BodyData {
     height: height ?? this.height,
     goal: goal ?? this.goal,
     jin: jin ?? this.jin,
+    isMale: clearIsMale ? null : (isMale ?? this.isMale),
+    birthYear: clearBirthYear ? null : (birthYear ?? this.birthYear),
     healthSamples: healthSamples ?? this.healthSamples,
     keepSamples: keepSamples ?? this.keepSamples,
   );
@@ -196,6 +217,8 @@ class BodyData {
     'heightCm': height,
     'goalKg': goal,
     'unit': jin ? 'jin' : 'kg',
+    if (isMale != null) 'isMale': isMale,
+    if (birthYear != null) 'birthYear': birthYear,
     'records': records.map((r) => r.toJson()).toList(),
   });
   factory BodyData.decode(String source) {
@@ -235,6 +258,10 @@ class BodyData {
     if (keep.map((s) => s.key).toSet().length != keep.length) {
       throw const FormatException('Keep 记录重复');
     }
+    final isMale = j['isMale'] is bool ? j['isMale'] as bool : null;
+    final birthYear = validBirthYear(
+      j['birthYear'] is num ? (j['birthYear'] as num).toInt() : null,
+    );
     return BodyData(
       keepSamples: keep,
       healthSamples: samples,
@@ -242,6 +269,8 @@ class BodyData {
       height: height,
       goal: goal,
       jin: j['unit'] == 'jin',
+      isMale: isMale,
+      birthYear: birthYear,
     );
   }
   List<Measurement> get allRecords => [

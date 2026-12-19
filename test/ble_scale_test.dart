@@ -5,6 +5,7 @@ import 'package:bodylog/ble_scale_page.dart';
 import 'package:bodylog/ble_scale_protocols.dart';
 import 'package:bodylog/ble_scale_service.dart';
 import 'package:bodylog/design.dart';
+import 'package:bodylog/language.dart';
 import 'package:bodylog/main.dart';
 import 'package:bodylog/model.dart';
 import 'package:bodylog/scale_bia.dart';
@@ -944,5 +945,208 @@ void main() {
     final afterUnbind = await BleScaleSettings.load();
     expect(afterUnbind.savedDeviceId, isNull);
     expect(find.byKey(const ValueKey('ble-scale-unbind-btn')), findsNothing);
+  });
+
+  for (final locale in ['zh', 'en']) {
+    testWidgets(
+      '$locale body profile syncs bidirectionally between Settings and BleScalePage',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(320, 844);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+
+        final currentYear = DateTime.now().year;
+        SharedPreferences.setMockInitialValues({LanguageStore.key: locale});
+        final transport = _FakeBleScaleTransport(
+          devicesToEmit: const [],
+          allowAutoWatch: false,
+        );
+        addTearDown(transport.dispose);
+
+        await tester.pumpWidget(BodyApp(bleScaleTransport: transport));
+        await tester.pumpAndSettle();
+
+        // Open Settings tab and edit body profile.
+        await tester.tap(find.text(locale == 'zh' ? '设置' : 'Settings'));
+        await tester.pumpAndSettle();
+
+        final profileTile = find.text(
+          locale == 'zh' ? '身高与目标体重' : 'Height and goal weight',
+        );
+        await tester.scrollUntilVisible(
+          profileTile,
+          160,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.tap(profileTile);
+        await tester.pumpAndSettle();
+
+        final formFields = find.byType(TextFormField);
+        await tester.enterText(formFields.first, '178');
+        await tester.enterText(formFields.last, '70');
+        await tester.tap(
+          find.descendant(
+            of: find.byKey(const ValueKey('profile-sex-segment')),
+            matching: find.text(locale == 'zh' ? '男' : 'Male'),
+          ),
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey('profile-birthyear')),
+          '1994',
+        );
+        await tester.tap(find.byKey(const ValueKey('form-submit')));
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(seconds: 1));
+
+        final afterSettingsBody = await BodyStore().load();
+        final afterSettingsBle = await BleScaleSettings.load();
+        expect(afterSettingsBody.height, 178);
+        expect(afterSettingsBody.isMale, isTrue);
+        expect(afterSettingsBody.birthYear, 1994);
+        expect(afterSettingsBle.isMale, isTrue);
+        expect(afterSettingsBle.birthYear, 1994);
+
+        final age1994 = currentYear - 1994;
+        expect(
+          find.text(
+            locale == 'zh'
+                ? '178 cm · 70.0 kg · 男 · $age1994 岁'
+                : '178 cm · 70.0 kg · Male · $age1994 years',
+          ),
+          findsOneWidget,
+        );
+
+        // Open BleScalePage and verify it reflects Settings profile.
+        final bleEntry = find.text(
+          locale == 'zh' ? '蓝牙体脂秤' : 'Bluetooth Smart Scale',
+        );
+        await tester.scrollUntilVisible(
+          bleEntry,
+          -160,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.ensureVisible(bleEntry);
+        await tester.pumpAndSettle();
+        await tester.tap(bleEntry);
+        await tester.pumpAndSettle();
+
+        final bleProfileTile = find.byKey(const ValueKey('ble-profile-tile'));
+        await tester.dragUntilVisible(
+          bleProfileTile,
+          find.byType(ListView),
+          const Offset(0, -200),
+        );
+        await tester.ensureVisible(bleProfileTile);
+        await tester.pumpAndSettle();
+
+        expect(
+          find.text(
+            locale == 'zh'
+                ? '178 cm · 男 · $age1994 岁'
+                : '178 cm · Male · $age1994 years',
+          ),
+          findsOneWidget,
+        );
+
+        if (locale == 'en') {
+          final han = RegExp(r'[\u4e00-\u9fff]');
+          for (final t in tester.widgetList<Text>(find.byType(Text))) {
+            final text = t.data ?? '';
+            expect(
+              han.hasMatch(text),
+              isFalse,
+              reason: 'Unexpected Han text in EN BleScalePage: $text',
+            );
+          }
+        }
+
+        // Edit in BleScalePage: change height, switch sex to female, clear birthYear.
+        await tester.dragUntilVisible(
+          find.byKey(const ValueKey('ble-profile-tile')),
+          find.byType(ListView),
+          const Offset(0, -200),
+        );
+        await tester.tap(find.byKey(const ValueKey('ble-profile-tile')));
+        await tester.pumpAndSettle();
+
+        await tester.enterText(
+          find.byKey(const ValueKey('ble-profile-height')),
+          '165',
+        );
+        await tester.tap(find.text(locale == 'zh' ? '女' : 'Female'));
+        await tester.enterText(
+          find.byKey(const ValueKey('ble-profile-birthyear')),
+          '',
+        );
+        await tester.tap(find.byKey(const ValueKey('ble-profile-save-btn')));
+        await tester.pumpAndSettle();
+
+        final afterBleBody = await BodyStore().load();
+        final afterBleSettings = await BleScaleSettings.load();
+        expect(afterBleBody.height, 165);
+        expect(afterBleBody.isMale, isFalse);
+        expect(afterBleBody.birthYear, isNull);
+        expect(afterBleSettings.isMale, isFalse);
+        expect(afterBleSettings.birthYear, isNull);
+
+        // Pop back to Settings and verify UI immediately synced.
+        await tester.tap(find.byTooltip(locale == 'zh' ? '返回' : 'Back'));
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          profileTile,
+          160,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.ensureVisible(profileTile);
+        await tester.pumpAndSettle();
+        expect(
+          find.text(
+            locale == 'zh'
+                ? '165 cm · 70.0 kg · 女'
+                : '165 cm · 70.0 kg · Female',
+          ),
+          findsOneWidget,
+        );
+
+        final err = tester.takeException();
+        expect(
+          err,
+          isNull,
+          reason: err is FlutterError ? err.toStringDeep() : err?.toString(),
+        );
+      },
+    );
+  }
+
+  testWidgets('BodyApp migrates legacy BleScaleSettings sex and birthYear into BodyData', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({LanguageStore.key: 'zh'});
+    await const BleScaleSettings(isMale: false, birthYear: 1996).save();
+    final transport = _FakeBleScaleTransport(
+      devicesToEmit: const [],
+      allowAutoWatch: false,
+    );
+    addTearDown(transport.dispose);
+
+    await tester.pumpWidget(BodyApp(bleScaleTransport: transport));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 50));
+
+    final migrated = await BodyStore().load();
+    expect(migrated.isMale, isFalse);
+    expect(migrated.birthYear, 1996);
+
+    await tester.tap(find.text('设置'));
+    await tester.pumpAndSettle();
+    final profileTile = find.text('身高与目标体重');
+    await tester.scrollUntilVisible(
+      profileTile,
+      160,
+      scrollable: find.byType(Scrollable).last,
+    );
+    final age1996 = DateTime.now().year - 1996;
+    expect(find.text('170 cm · 65.0 kg · 女 · $age1996 岁'), findsOneWidget);
   });
 }

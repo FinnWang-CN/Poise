@@ -727,8 +727,9 @@ const translations = <String, String>{
   "已保存蓝牙秤测量记录": "Saved smart scale reading",
   "保存失败，请重试": "Save failed. Please retry",
   "体成分计算档案": "BIA Body Profile",
-  "仅用于本地 BIA 公式估算体脂与肌肉量，身高与「身体档案」联动":
-      "Used locally for BIA fat & muscle estimation. Height syncs with Body Profile",
+  "用于本地 BIA 公式估算体脂与肌肉量，与设置页「身体档案」同步":
+      "Used locally for BIA fat & muscle estimation and synced with Body Profile in Settings",
+  "请输入有效出生年份": "Enter a valid birth year",
   "性别": "Sex",
   "男": "Male",
   "女": "Female",
