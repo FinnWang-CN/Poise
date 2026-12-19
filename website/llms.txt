@@ -1,11 +1,13 @@
 # Poise 轻衡
 
-> Poise 轻衡 is a local-first journal for weight and body fat on Android. It supports manual entries, trend and record comparisons, Health Connect, Keep and Fitdays import, and JSON backup. Poise is intended for personal tracking.
+> Poise 轻衡 is a local-first journal for weight and body fat on Android and iOS. It supports direct Bluetooth smart scales (Fitdays, Xiaomi, QNScale/Renpho, Yunmai, Huawei/Honor, and standard BLE scales), Health Connect / HealthKit sync, Keep and Fitdays import, trend & record comparisons, optional AI analysis, and JSON backup. Poise is intended for personal tracking.
 
 - [中文官网](https://poise.onepeak.cn/)
 - [Official English site](https://poise.onepeak.cn/en/)
-- [Official Android releases and checksum information](https://github.com/FinnWang-CN/Poise/releases)
-- Android download requires Android 8.0 or later. HealthKit support exists in the source, while an installable iOS release is currently unavailable.
+- [Official releases and checksum information](https://github.com/FinnWang-CN/Poise/releases)
+- [China mirror (GitCode / AtomGit)](https://gitcode.com/FinnWang/Poise/releases)
+- Android requires Android 8.0 or later (universal APK).
+- iOS requires iOS 14.0 or later (unsigned IPA for sideloading via Sideloadly / AltStore / SideStore or TrollStore; free Apple ID signatures expire every 7 days and exclude HealthKit).
 - Imported measurements stay on the device. Poise reads connected system health data and does not modify original Keep records.
 
 ## Related projects / 相关项目

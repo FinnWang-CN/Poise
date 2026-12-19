@@ -8,7 +8,7 @@ const screenNames = lang === 'zh'
   : {calendar: 'Body calendar', trend: 'Trends', settings: 'Your settings'};
 
 function shot(page) {
-  return `/assets/${page}${lang === 'en' ? '-en' : ''}${mode === 'dark' ? '-dark' : ''}.png?v=0.9.3`;
+  return `/assets/${page}${lang === 'en' ? '-en' : ''}${mode === 'dark' ? '-dark' : ''}.webp?v=0.9.8`;
 }
 function render() {
   document.querySelectorAll('[data-shot]').forEach(img => {
