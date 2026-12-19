@@ -518,7 +518,18 @@ class AiConfigStore {
   static const configKey = 'poise.ai.config.v1';
   static const reportKey = 'poise.ai.last_report.v1';
   static const chatHistoryKey = 'poise.ai.chat_history.v1';
+  static const pinnedTabKey = 'poise.ai.pinned_tab.v1';
   static const maxChatHistory = 50;
+
+  Future<bool> loadPinnedTab() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(pinnedTabKey) ?? false;
+  }
+
+  Future<void> savePinnedTab(bool value) async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(pinnedTabKey, value);
+  }
 
   Future<AiConfig> loadConfig() async {
     final prefs = await SharedPreferences.getInstance();
@@ -996,6 +1007,10 @@ class GeminiBodyService {
   Future<AiConfig> loadConfig() => configStore.loadConfig();
 
   Future<void> saveConfig(AiConfig config) => configStore.saveConfig(config);
+
+  Future<bool> loadPinnedTab() => configStore.loadPinnedTab();
+
+  Future<void> savePinnedTab(bool value) => configStore.savePinnedTab(value);
 
   Future<AiBodyReport?> loadLastReport() => configStore.loadLastReport();
 

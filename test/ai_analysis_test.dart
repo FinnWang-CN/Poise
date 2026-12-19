@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'package:bodylog/ai_chat_page.dart';
+import 'package:bodylog/ai_floating_button.dart';
 import 'package:bodylog/ai_service.dart';
 import 'package:bodylog/design.dart';
 import 'package:bodylog/language.dart';
@@ -486,4 +487,176 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  for (final locale in ['zh', 'en']) {
+    testWidgets(
+      '$locale pinned AI chat tab toggles, persists, stays docked beside Trends, and hides FAB on 320px',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(320, 844);
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+
+        SharedPreferences.setMockInitialValues({LanguageStore.key: locale});
+        await BodyStore().save(
+          BodyData(
+            records: [
+              Measurement(
+                id: 'p1',
+                time: DateTime(2026, 12, 18, 8, 0),
+                kg: 68.0,
+              ),
+            ],
+          ),
+        );
+        final service = GeminiBodyService(vault: FakeAiKeyVault());
+        addTearDown(service.dispose);
+
+        await tester.pumpWidget(BodyApp(aiService: service));
+        await tester.pumpAndSettle();
+
+        // 1. Default: 3 tabs, floating button visible.
+        expect(find.byKey(const ValueKey('nav-tab-AI')), findsNothing);
+        expect(find.byType(AiFloatingButton), findsOneWidget);
+
+        // 2. Open Settings and toggle pinned AI chat ON.
+        await tester.tap(find.byKey(const ValueKey('nav-tab-设置')));
+        await tester.pumpAndSettle();
+
+        final pinSwitch = find.byKey(const ValueKey('settings-ai-pin-switch'));
+        await tester.scrollUntilVisible(
+          pinSwitch,
+          160,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.ensureVisible(pinSwitch);
+        await tester.pumpAndSettle();
+        await tester.tap(pinSwitch);
+        await tester.pumpAndSettle();
+
+        // Stayed on Settings, persisted in SharedPreferences.
+        expect(find.byKey(const ValueKey('settings-ai-pin-switch')), findsOneWidget);
+        expect(await service.loadPinnedTab(), isTrue);
+
+        // 3. 4 tabs: AI sits strictly between Trends and Settings.
+        final trendsX = tester.getCenter(find.byKey(const ValueKey('nav-tab-趋势'))).dx;
+        final aiX = tester.getCenter(find.byKey(const ValueKey('nav-tab-AI'))).dx;
+        final settingsX = tester.getCenter(find.byKey(const ValueKey('nav-tab-设置'))).dx;
+        expect(aiX, greaterThan(trendsX));
+        expect(aiX, lessThan(settingsX));
+
+        if (locale == 'en') {
+          final han = RegExp(r'[\u4e00-\u9fff]');
+          for (final t in tester.widgetList<Text>(find.byType(Text))) {
+            final text = t.data ?? '';
+            expect(
+              han.hasMatch(text),
+              isFalse,
+              reason: 'Unexpected Han text in EN Settings: $text',
+            );
+          }
+        }
+
+        // 4. Calendar hides AiFloatingButton when pinned.
+        await tester.tap(find.byKey(const ValueKey('nav-tab-日历')));
+        await tester.pumpAndSettle();
+        expect(find.byType(AiFloatingButton), findsNothing);
+
+        // 5. Switch to AI tab -> embedded AiChatPage (no duplicate AppBar BackButton).
+        await tester.tap(find.byKey(const ValueKey('nav-tab-AI')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('docked-ai-chat')), findsOneWidget);
+        expect(find.byType(BackButton), findsNothing);
+        expect(find.byKey(const ValueKey('ai-config-open')), findsOneWidget);
+
+        if (locale == 'en') {
+          final han = RegExp(r'[\u4e00-\u9fff]');
+          for (final t in tester.widgetList<Text>(find.byType(Text))) {
+            final text = t.data ?? '';
+            expect(
+              han.hasMatch(text),
+              isFalse,
+              reason: 'Unexpected Han text in EN embedded AI chat: $text',
+            );
+          }
+        }
+
+        // 6. State stays alive across tab switches (true docked chat).
+        await tester.enterText(
+          find.byKey(const ValueKey('ai-chat-input')),
+          'Keep draft alive',
+        );
+        await tester.tap(find.byKey(const ValueKey('nav-tab-趋势')));
+        await tester.pumpAndSettle();
+
+        // Tapping AI Analysis on Trends switches to the docked tab instead of pushing a route.
+        await tester.tap(find.text(locale == 'zh' ? '轻衡 AI' : 'Poise AI'));
+        await tester.pumpAndSettle();
+        expect(find.byType(BackButton), findsNothing);
+        expect(find.byKey(const ValueKey('docked-ai-chat')), findsOneWidget);
+        final input = tester.widget<TextField>(
+          find.byKey(const ValueKey('ai-chat-input')),
+        );
+        expect(input.controller?.text, 'Keep draft alive');
+
+        // 7. Toggle back OFF from Settings restores 3 tabs and FAB.
+        await tester.tap(find.byKey(const ValueKey('nav-tab-设置')));
+        await tester.pumpAndSettle();
+        await tester.scrollUntilVisible(
+          pinSwitch,
+          160,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.ensureVisible(pinSwitch);
+        await tester.pumpAndSettle();
+        await tester.tap(pinSwitch);
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const ValueKey('settings-ai-pin-switch')), findsOneWidget);
+        expect(find.byKey(const ValueKey('nav-tab-AI')), findsNothing);
+        expect(await service.loadPinnedTab(), isFalse);
+
+        await tester.tap(find.byKey(const ValueKey('nav-tab-日历')));
+        await tester.pumpAndSettle();
+        expect(find.byType(AiFloatingButton), findsOneWidget);
+
+        final err = tester.takeException();
+        expect(
+          err,
+          isNull,
+          reason: err is FlutterError ? err.toStringDeep() : err?.toString(),
+        );
+      },
+    );
+  }
+
+  testWidgets('BodyApp restores persisted pinned AI tab on restart and wide sidebar', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1100, 800);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+
+    SharedPreferences.setMockInitialValues({
+      LanguageStore.key: 'zh',
+      AiConfigStore.pinnedTabKey: true,
+    });
+    final service = GeminiBodyService(vault: FakeAiKeyVault());
+    addTearDown(service.dispose);
+
+    await tester.pumpWidget(BodyApp(aiService: service));
+    await tester.pumpAndSettle();
+
+    final trendsY = tester.getCenter(find.byKey(const ValueKey('sidebar-tab-趋势'))).dy;
+    final aiY = tester.getCenter(find.byKey(const ValueKey('sidebar-tab-AI'))).dy;
+    final settingsY = tester.getCenter(find.byKey(const ValueKey('sidebar-tab-设置'))).dy;
+    expect(aiY, greaterThan(trendsY));
+    expect(aiY, lessThan(settingsY));
+
+    await tester.tap(find.byKey(const ValueKey('sidebar-tab-AI')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('docked-ai-chat')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 }

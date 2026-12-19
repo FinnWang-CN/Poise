@@ -179,6 +179,21 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   String _appVersion = kAppVersion;
   AiConfig _aiConfig = const AiConfig();
   bool _aiHasKey = false;
+  bool _aiPinned = false;
+  int _aiConfigVersion = 0;
+  int _aiDockedRange = 30;
+  int get _settingsPageIndex => _aiPinned ? 3 : 2;
+  bool get _isAiTab => _aiPinned && page == 2;
+  bool get _isSettingsTab => page == _settingsPageIndex;
+  int get _stackIndex {
+    if (!_aiPinned) return page;
+    return switch (page) {
+      0 => 0,
+      1 => 1,
+      2 => 3,
+      _ => 2,
+    };
+  }
   bool healthSyncing = false;
   DateTime? lastHealthAttempt;
   int dataRevision = 0;
@@ -262,16 +277,52 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   Future<void> _refreshAiStatus() async {
     var config = const AiConfig();
     var hasKey = false;
+    var pinned = _aiPinned;
     try {
       config = await aiService.loadConfig();
       final key = await aiService.loadApiKey(provider: config.provider);
       hasKey = key != null && key.trim().isNotEmpty;
     } catch (_) {}
+    try {
+      pinned = await aiService.loadPinnedTab();
+    } catch (_) {}
     if (!mounted) return;
     setState(() {
       _aiConfig = config;
       _aiHasKey = hasKey;
+      _aiConfigVersion++;
+      if (pinned != _aiPinned) {
+        if (pinned && page >= 2) {
+          page = page + 1;
+        } else if (!pinned) {
+          if (page == 2) {
+            page = 0;
+          } else if (page > 2) {
+            page = page - 1;
+          }
+        }
+        _aiPinned = pinned;
+      }
     });
+  }
+
+  Future<void> _setAiPinned(bool value) async {
+    if (value == _aiPinned) return;
+    setState(() {
+      if (value && page >= 2) {
+        page = page + 1;
+      } else if (!value) {
+        if (page == 2) {
+          page = 0;
+        } else if (page > 2) {
+          page = page - 1;
+        }
+      }
+      _aiPinned = value;
+    });
+    try {
+      await aiService.savePinnedTab(value);
+    } catch (_) {}
   }
 
   @override
@@ -474,18 +525,30 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 child: ConstrainedBox(
                   constraints: BoxConstraints(maxWidth: 780),
                   child: IndexedStack(
-                    index: page,
+                    index: _stackIndex,
                     children: [
                       Stack(
                         children: [
                           calendarPage(),
-                          AiFloatingButton(
-                            onTap: () => openAiChat(initialRange: 30),
-                          ),
+                          if (!_aiPinned)
+                            AiFloatingButton(
+                              onTap: () => openAiChat(initialRange: 30),
+                            ),
                         ],
                       ),
                       trendPage(),
                       settingsPage(),
+                      if (_aiPinned)
+                        AiChatPage(
+                          key: const ValueKey('docked-ai-chat'),
+                          data: data,
+                          initialRange: _aiDockedRange,
+                          service: aiService,
+                          scheduler: widget.aiScheduler,
+                          embedded: true,
+                          configVersion: _aiConfigVersion,
+                          onConfigUpdated: _refreshAiStatus,
+                        ),
                     ],
                   ),
                 ),
@@ -524,7 +587,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                           child: CircularProgressIndicator(strokeWidth: 2),
                         ),
                       )
-                    else if (page != 2 && !loading && loadError == null)
+                    else if (!_isSettingsTab &&
+                        !_isAiTab &&
+                        !loading &&
+                        loadError == null)
                       Padding(
                         padding: EdgeInsets.only(right: 12),
                         child: TextButton.icon(
@@ -595,53 +661,65 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                             ),
                           ),
                         ),
-                        ...List.generate(
-                          3,
-                          (i) => Padding(
-                            padding: EdgeInsets.only(bottom: 6),
-                            child: Material(
-                              color:
-                                  page == i
-                                      ? paletteOf(
-                                        context,
-                                      ).surface.withValues(alpha: .85)
-                                      : Colors.transparent,
-                              borderRadius: BorderRadius.circular(11),
-                              child: ListTile(
-                                shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(11),
-                                ),
-                                dense: true,
-                                selected: page == i,
-                                leading: Icon(
-                                  FrostedTabs.icons[i],
-                                  size: 19,
-                                  color:
-                                      page == i
-                                          ? paletteOf(context).accentColor
-                                          : paletteOf(context).secondary,
-                                ),
-                                title: Text(
-                                  tr(context, FrostedTabs.labels[i]),
-                                  style: TextStyle(
+                        ...() {
+                          final tabLabels = FrostedTabs.labelsFor(
+                            showAiTab: _aiPinned,
+                          );
+                          final tabIcons = FrostedTabs.iconsFor(
+                            showAiTab: _aiPinned,
+                          );
+                          return List.generate(
+                            tabLabels.length,
+                            (i) => Padding(
+                              padding: EdgeInsets.only(bottom: 6),
+                              child: Material(
+                                color:
+                                    page == i
+                                        ? paletteOf(
+                                          context,
+                                        ).surface.withValues(alpha: .85)
+                                        : Colors.transparent,
+                                borderRadius: BorderRadius.circular(11),
+                                child: ListTile(
+                                  key: ValueKey('sidebar-tab-${tabLabels[i]}'),
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(11),
+                                  ),
+                                  dense: true,
+                                  selected: page == i,
+                                  leading: Icon(
+                                    tabIcons[i],
+                                    size: 19,
                                     color:
                                         page == i
-                                            ? paletteOf(context).text
+                                            ? paletteOf(context).accentColor
                                             : paletteOf(context).secondary,
-                                    fontSize: 14,
-                                    fontWeight:
-                                        page == i
-                                            ? FontWeight.w600
-                                            : FontWeight.w400,
                                   ),
+                                  title: Text(
+                                    tr(context, tabLabels[i]),
+                                    style: TextStyle(
+                                      color:
+                                          page == i
+                                              ? paletteOf(context).text
+                                              : paletteOf(context).secondary,
+                                      fontSize: 14,
+                                      fontWeight:
+                                          page == i
+                                              ? FontWeight.w600
+                                              : FontWeight.w400,
+                                    ),
+                                  ),
+                                  onTap: () => setState(() => page = i),
                                 ),
-                                onTap: () => setState(() => page = i),
                               ),
                             ),
-                          ),
-                        ),
+                          );
+                        }(),
                         Spacer(),
-                        if (page != 2 && !loading && loadError == null)
+                        if (!_isSettingsTab &&
+                            !_isAiTab &&
+                            !loading &&
+                            loadError == null)
                           Padding(
                             padding: EdgeInsets.only(bottom: 18),
                             child: SizedBox(
@@ -676,6 +754,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 ? null
                 : FrostedTabs(
                   selected: page,
+                  showAiTab: _aiPinned,
                   onChanged: (i) => setState(() => page = i),
                 ),
       );
@@ -721,6 +800,13 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   }
 
   void openAiChat({int? initialRange}) {
+    if (_aiPinned) {
+      setState(() {
+        _aiDockedRange = initialRange ?? range;
+        page = 2;
+      });
+      return;
+    }
     Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder:
@@ -743,6 +829,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       setState(() {
         _aiConfig = result.config;
         _aiHasKey = result.hasKey;
+        _aiConfigVersion++;
       });
     }
   }
@@ -1991,6 +2078,18 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             color: paletteOf(context).secondary,
           ),
           onTap: openAiConfig,
+        ),
+        SwitchListTile(
+          key: const ValueKey('settings-ai-pin-switch'),
+          contentPadding: EdgeInsets.zero,
+          secondary: settingIcon(
+            CupertinoIcons.chat_bubble_2,
+            paletteOf(context).accentColor,
+          ),
+          title: Text(tr(context, '常驻 AI 聊天窗口')),
+          subtitle: Text(tr(context, '在底部导航「趋势」右侧显示 AI 图标，隐藏悬浮球')),
+          value: _aiPinned,
+          onChanged: _setAiPinned,
         ),
       ]),
       settingGroup('数据备份', [

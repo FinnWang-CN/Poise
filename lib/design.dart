@@ -406,10 +406,12 @@ class AppleSegments<T extends Object> extends StatelessWidget {
 class FrostedTabs extends StatelessWidget {
   final int selected;
   final ValueChanged<int> onChanged;
+  final bool showAiTab;
   const FrostedTabs({
     super.key,
     required this.selected,
     required this.onChanged,
+    this.showAiTab = false,
   });
   static const labels = ['日历', '趋势', '设置'];
   static const icons = [
@@ -417,9 +419,22 @@ class FrostedTabs extends StatelessWidget {
     CupertinoIcons.chart_bar,
     CupertinoIcons.gear_alt,
   ];
+  static const labelsWithAi = ['日历', '趋势', 'AI', '设置'];
+  static const iconsWithAi = [
+    CupertinoIcons.calendar,
+    CupertinoIcons.chart_bar,
+    CupertinoIcons.sparkles,
+    CupertinoIcons.gear_alt,
+  ];
+  static List<String> labelsFor({required bool showAiTab}) =>
+      showAiTab ? labelsWithAi : labels;
+  static List<IconData> iconsFor({required bool showAiTab}) =>
+      showAiTab ? iconsWithAi : icons;
   @override
   Widget build(BuildContext context) {
     final p = paletteOf(context);
+    final tabLabels = labelsFor(showAiTab: showAiTab);
+    final tabIcons = iconsFor(showAiTab: showAiTab);
     return ClipRect(
       child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
@@ -434,18 +449,19 @@ class FrostedTabs extends StatelessWidget {
               height: 66,
               child: Row(
                 children: List.generate(
-                  3,
+                  tabLabels.length,
                   (i) => Expanded(
                     child: Semantics(
                       selected: selected == i,
                       button: true,
                       child: InkWell(
+                        key: ValueKey('nav-tab-${tabLabels[i]}'),
                         onTap: () => onChanged(i),
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
                             Icon(
-                              icons[i],
+                              tabIcons[i],
                               size: 23,
                               applyTextScaling: false,
                               color:
@@ -453,7 +469,7 @@ class FrostedTabs extends StatelessWidget {
                             ),
                             SizedBox(height: 5),
                             Text(
-                              tr(context, labels[i]),
+                              tr(context, tabLabels[i]),
                               maxLines: 1,
                               softWrap: false,
                               overflow: TextOverflow.ellipsis,

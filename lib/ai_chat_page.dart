@@ -18,6 +18,8 @@ class AiChatPage extends StatefulWidget {
   final GeminiBodyService? service;
   final AiScheduler? scheduler;
   final VoidCallback? onConfigUpdated;
+  final bool embedded;
+  final int configVersion;
 
   const AiChatPage({
     super.key,
@@ -26,6 +28,8 @@ class AiChatPage extends StatefulWidget {
     this.service,
     this.scheduler,
     this.onConfigUpdated,
+    this.embedded = false,
+    this.configVersion = 0,
   });
 
   @override
@@ -67,6 +71,34 @@ class _AiChatPageState extends State<AiChatPage> {
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant AiChatPage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.initialRange != oldWidget.initialRange &&
+        const [7, 30, 90, 365].contains(widget.initialRange)) {
+      _range = widget.initialRange;
+    }
+    if (widget.configVersion != oldWidget.configVersion) {
+      unawaited(_reloadConfigOnly());
+    }
+  }
+
+  Future<void> _reloadConfigOnly() async {
+    var config = const AiConfig();
+    String? key;
+    try {
+      config = await _service.loadConfig();
+    } catch (_) {}
+    try {
+      key = await _service.loadApiKey(provider: config.provider);
+    } catch (_) {}
+    if (!mounted) return;
+    setState(() {
+      _config = config;
+      _apiKey = key;
+    });
   }
 
   @override
@@ -658,6 +690,164 @@ class _AiChatPageState extends State<AiChatPage> {
     final windowDays = _daysInWindow(_range);
     final rangeLabel = _range == 365 ? '近一年' : '近 $_range 天';
 
+    final body =
+        _loading
+            ? const Center(child: CircularProgressIndicator())
+            : Column(
+              children: [
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: p.surface,
+                    border: Border(
+                      bottom: BorderSide(color: p.line, width: .6),
+                    ),
+                  ),
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 8,
+                    runSpacing: 6,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            CupertinoIcons.sparkles,
+                            size: 14,
+                            color: p.accentColor,
+                          ),
+                          const SizedBox(width: 6),
+                          ConstrainedBox(
+                            constraints: const BoxConstraints(maxWidth: 180),
+                            child: Text(
+                              hasKey
+                                  ? '${tr(context, _config.meta.label)} · ${_config.model}'
+                                  : tr(context, '未配置 API Key'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w500,
+                                color: p.text,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(14),
+                              onTap: _pickRange,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: p.segment,
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Flexible(
+                                      child: Text(
+                                        '${tr(context, rangeLabel)} · ${tr(context, '$windowDays 天记录')}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: p.secondary,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Icon(
+                                      CupertinoIcons.chevron_down,
+                                      size: 11,
+                                      color: p.secondary,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (widget.embedded && _messages.isNotEmpty) ...[
+                            const SizedBox(width: 4),
+                            IconButton(
+                              key: const ValueKey('ai-chat-clear'),
+                              tooltip: tr(context, '新对话'),
+                              onPressed: _loading ? null : _clearConversation,
+                              visualDensity: VisualDensity.compact,
+                              constraints: const BoxConstraints(
+                                minWidth: 32,
+                                minHeight: 32,
+                              ),
+                              padding: EdgeInsets.zero,
+                              icon: const Icon(CupertinoIcons.trash, size: 18),
+                            ),
+                          ],
+                          if (widget.embedded) ...[
+                            const SizedBox(width: 2),
+                            IconButton(
+                              key: const ValueKey('ai-config-open'),
+                              tooltip: tr(context, 'AI 模型与 API Key'),
+                              onPressed: _loading ? null : () => _openConfig(),
+                              visualDensity: VisualDensity.compact,
+                              constraints: const BoxConstraints(
+                                minWidth: 32,
+                                minHeight: 32,
+                              ),
+                              padding: EdgeInsets.zero,
+                              icon: const Icon(
+                                CupertinoIcons.slider_horizontal_3,
+                                size: 18,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+                Expanded(
+                  child:
+                      _messages.isEmpty
+                          ? _emptyView(p, hasKey, windowDays)
+                          : ListView.builder(
+                            controller: _scrollController,
+                            padding: const EdgeInsets.fromLTRB(
+                              16,
+                              14,
+                              16,
+                              16,
+                            ),
+                            itemCount: _messages.length,
+                            itemBuilder: (context, index) {
+                              final msg = _messages[index];
+                              final isLast = index == _messages.length - 1;
+                              return _messageBubble(
+                                p,
+                                msg,
+                                isLast: isLast,
+                              );
+                            },
+                          ),
+                ),
+                _composer(p, hasKey),
+              ],
+            );
+
+    if (widget.embedded) return body;
+
     return Scaffold(
       appBar: AppBar(
         title: FittedBox(
@@ -680,121 +870,7 @@ class _AiChatPageState extends State<AiChatPage> {
           ),
         ],
       ),
-      body:
-          _loading
-              ? const Center(child: CircularProgressIndicator())
-              : Column(
-                children: [
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: p.surface,
-                      border: Border(
-                        bottom: BorderSide(color: p.line, width: .6),
-                      ),
-                    ),
-                    child: Wrap(
-                      alignment: WrapAlignment.spaceBetween,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      spacing: 8,
-                      runSpacing: 6,
-                      children: [
-                        Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              CupertinoIcons.sparkles,
-                              size: 14,
-                              color: p.accentColor,
-                            ),
-                            const SizedBox(width: 6),
-                            ConstrainedBox(
-                              constraints: const BoxConstraints(maxWidth: 180),
-                              child: Text(
-                                hasKey
-                                    ? '${tr(context, _config.meta.label)} · ${_config.model}'
-                                    : tr(context, '未配置 API Key'),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w500,
-                                  color: p.text,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        InkWell(
-                          borderRadius: BorderRadius.circular(14),
-                          onTap: _pickRange,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: p.segment,
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Flexible(
-                                  child: Text(
-                                    '${tr(context, rangeLabel)} · ${tr(context, '$windowDays 天记录')}',
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      fontSize: 11,
-                                      color: p.secondary,
-                                    ),
-                                  ),
-                                ),
-                                const SizedBox(width: 4),
-                                Icon(
-                                  CupertinoIcons.chevron_down,
-                                  size: 11,
-                                  color: p.secondary,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  Expanded(
-                    child:
-                        _messages.isEmpty
-                            ? _emptyView(p, hasKey, windowDays)
-                            : ListView.builder(
-                              controller: _scrollController,
-                              padding: const EdgeInsets.fromLTRB(
-                                16,
-                                14,
-                                16,
-                                16,
-                              ),
-                              itemCount: _messages.length,
-                              itemBuilder: (context, index) {
-                                final msg = _messages[index];
-                                final isLast = index == _messages.length - 1;
-                                return _messageBubble(
-                                  p,
-                                  msg,
-                                  isLast: isLast,
-                                );
-                              },
-                            ),
-                  ),
-                  _composer(p, hasKey),
-                ],
-              ),
+      body: body,
     );
   }
 
@@ -1592,6 +1668,7 @@ class _AiChatPageState extends State<AiChatPage> {
     ),
     child: SafeArea(
       top: false,
+      bottom: !widget.embedded,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
         child: Column(

@@ -782,4 +782,7 @@ const translations = <String, String>{
   "首次记录": "First record",
   "Keep 新增了健康查询权限校验，请点击「重新授权」完成授权。":
       "Keep now requires health query scope permission. Tap Reauthorize to grant access.",
+  "常驻 AI 聊天窗口": "Pin AI chat tab",
+  "在底部导航「趋势」右侧显示 AI 图标，隐藏悬浮球":
+      "Show an AI tab beside Trends and hide the floating button",
 };

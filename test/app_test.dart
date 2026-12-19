@@ -34,7 +34,7 @@ void main() {
       expect(find.text('68.2 kg'), findsWidgets);
       await tester.tap(find.text('设置'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byType(Switch));
+      await tester.tap(find.text('使用斤显示'));
       await tester.pumpAndSettle();
       expect((await BodyStore().load()).jin, isTrue);
       await tester.pump(const Duration(seconds: 2));
