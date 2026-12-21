@@ -4,6 +4,10 @@ on:
     branches: [main]
     paths:
       - 'website/**'
+      - 'lib/**'
+      - 'web/**'
+      - 'assets/**'
+      - 'pubspec.*'
       - '.github/workflows/pages.yml'
   workflow_dispatch:
 permissions:
@@ -16,19 +20,40 @@ concurrency:
 jobs:
   deploy:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
+      - name: Set up Flutter 3.29.3
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.29.3'
+          channel: stable
+          cache: true
+      - name: Install dependencies
+        run: flutter pub get
+      - name: Build Flutter Web demo
+        run: flutter build web --release --base-href /demo/ --pwa-strategy=none --no-web-resources-cdn
+      - name: Assemble GitHub Pages artifact
+        run: |
+          rm -rf _site
+          mkdir -p _site/demo
+          cp -R website/. _site/
+          cp -R build/web/. _site/demo/
+          test -f _site/CNAME
+          test -f _site/.nojekyll
+          test -f _site/index.html
+          test -f _site/demo/index.html
       - name: Configure Pages
         uses: actions/configure-pages@v5
         with:
           enablement: true
-      - name: Upload static website
+      - name: Upload static website & web demo
         uses: actions/upload-pages-artifact@v3
         with:
-          path: website
+          path: _site
       - name: Deploy to GitHub Pages
         id: deployment
         uses: actions/deploy-pages@v4

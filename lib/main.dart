@@ -19,6 +19,7 @@ import 'language.dart';
 import 'dart:async';
 import 'dart:math';
 import 'package:flutter/cupertino.dart';
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'design.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -40,17 +41,63 @@ void main() {
   runApp(const BodyApp());
 }
 
+BodyData buildDemoBodyData(BodyData base, {DateTime? now}) {
+  final anchor = now ?? DateTime.now();
+  final records = List.generate(
+    45,
+    (i) => Measurement(
+      id: 'demo-$i',
+      time: DateTime(anchor.year, anchor.month, anchor.day - 44 + i, 7, 20),
+      kg: 73 - i * .075 + sin(i * .8) * .3,
+      fat: 24 - i * .045 + sin(i) * .15,
+      note: '演示数据 · 非真实测量',
+    ),
+  );
+  return base.copyWith(
+    records: records,
+    height: base.height,
+    goal: base.goal,
+    isMale: base.isMale ?? true,
+    birthYear: base.birthYear ?? 1994,
+  );
+}
+
+({bool autoDemo, AppLanguage? lang, ThemeMode? theme}) parseWebDemoParams(
+  Uri? uri,
+) {
+  if (uri == null) return (autoDemo: false, lang: null, theme: null);
+  final q = uri.queryParameters;
+  final demoRaw = (q['demo'] ?? '').toLowerCase();
+  final langRaw = (q['lang'] ?? '').toLowerCase();
+  final themeRaw = (q['theme'] ?? '').toLowerCase();
+  return (
+    autoDemo: demoRaw == '1' || demoRaw == 'true',
+    lang: switch (langRaw) {
+      'en' => AppLanguage.en,
+      'zh' => AppLanguage.zh,
+      _ => null,
+    },
+    theme: switch (themeRaw) {
+      'dark' => ThemeMode.dark,
+      'light' => ThemeMode.light,
+      _ => null,
+    },
+  );
+}
+
 class BodyApp extends StatefulWidget {
   final HealthService? healthService;
   final GeminiBodyService? aiService;
   final AiScheduler? aiScheduler;
   final BleScaleTransport? bleScaleTransport;
+  final Uri? initialUri;
   const BodyApp({
     super.key,
     this.healthService,
     this.aiService,
     this.aiScheduler,
     this.bleScaleTransport,
+    this.initialUri,
   });
   @override
   State<BodyApp> createState() => _BodyAppState();
@@ -60,6 +107,7 @@ class _BodyAppState extends State<BodyApp> {
   final appearance = AppearanceStore();
   ThemeMode mode = ThemeMode.system;
   AppLanguage language = AppLanguage.zh;
+  bool autoLoadDemo = false;
   final languageStore = LanguageStore();
   bool ready = false;
   @override
@@ -69,6 +117,9 @@ class _BodyAppState extends State<BodyApp> {
   }
 
   Future<void> _load() async {
+    final params = parseWebDemoParams(
+      widget.initialUri ?? (kIsWeb ? Uri.base : null),
+    );
     ThemeMode value;
     try {
       value = await appearance.load();
@@ -83,8 +134,9 @@ class _BodyAppState extends State<BodyApp> {
     }
     if (mounted) {
       setState(() {
-        language = loaded;
-        mode = value;
+        language = params.lang ?? loaded;
+        mode = params.theme ?? value;
+        autoLoadDemo = params.autoDemo;
         ready = true;
       });
     }
@@ -140,6 +192,7 @@ class _BodyAppState extends State<BodyApp> {
               onAppearanceChanged: changeAppearance,
               language: language,
               onLanguageChanged: changeLanguage,
+              autoLoadDemo: autoLoadDemo,
             )
             : Scaffold(body: Center(child: CircularProgressIndicator())),
   );
@@ -154,6 +207,7 @@ class Home extends StatefulWidget {
   final Future<bool> Function(AppLanguage)? onLanguageChanged;
   final ThemeMode appearanceMode;
   final Future<bool> Function(ThemeMode)? onAppearanceChanged;
+  final bool autoLoadDemo;
   const Home({
     super.key,
     this.healthService,
@@ -164,6 +218,7 @@ class Home extends StatefulWidget {
     this.onLanguageChanged,
     this.appearanceMode = ThemeMode.system,
     this.onAppearanceChanged,
+    this.autoLoadDemo = false,
   });
   @override
   State<Home> createState() => _HomeState();
@@ -417,6 +472,13 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             unawaited(store.save(d).catchError((_) {}));
           }
         } catch (_) {}
+      }
+      if (widget.autoLoadDemo &&
+          d.records.isEmpty &&
+          d.healthSamples.isEmpty &&
+          d.keepSamples.isEmpty) {
+        d = buildDemoBodyData(d);
+        unawaited(store.save(d).catchError((_) {}));
       }
       if (mounted) {
         setState(() {
@@ -3005,17 +3067,6 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
 
   Future<void> demo() async {
     if (!await confirm('载入演示数据？', '将生成近 45 天的虚构记录，仅用于体验界面，不代表你的身体数据。')) return;
-    final now = DateTime.now();
-    final records = List.generate(
-      45,
-      (i) => Measurement(
-        id: 'demo-$i',
-        time: DateTime(now.year, now.month, now.day - 44 + i, 7, 20),
-        kg: 73 - i * .075 + sin(i * .8) * .3,
-        fat: 24 - i * .045 + sin(i) * .15,
-        note: '演示数据 · 非真实测量',
-      ),
-    );
-    await save(data.copyWith(records: records));
+    await save(buildDemoBodyData(data));
   }
 }

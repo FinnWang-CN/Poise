@@ -8,7 +8,7 @@
 
 本地优先的跨平台身体记录应用（Android / iOS / Web）。
 
-[官方网站](https://poise.onepeak.cn/) · [GitHub Releases](https://github.com/FinnWang-CN/Poise/releases/latest) · [GitCode 国内镜像](https://gitcode.com/FinnWang/Poise/releases)
+[官方网站](https://poise.onepeak.cn/) · [在线体验](https://poise.onepeak.cn/demo/?demo=1&lang=zh) · [GitHub Releases](https://github.com/FinnWang-CN/Poise/releases/latest) · [GitCode 国内镜像](https://gitcode.com/FinnWang/Poise/releases)
 
 </div>
 

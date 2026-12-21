@@ -111,4 +111,64 @@ void main() {
     final restored = await BodyStore().load();
     expect(restored.records.single.fat, 20);
   });
+
+  testWidgets(
+    'web demo query params auto-load 45 records, apply lang and theme, and never overwrite existing records',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      SharedPreferences.setMockInitialValues({});
+
+      await tester.pumpWidget(
+        BodyApp(
+          initialUri: Uri.parse(
+            'https://poise.onepeak.cn/demo/?demo=1&lang=en&theme=dark',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final loaded = await BodyStore().load();
+      expect(loaded.records, hasLength(45));
+      expect(loaded.isMale, isTrue);
+      expect(loaded.birthYear, 1994);
+
+      final materialApp = tester.widget<MaterialApp>(find.byType(MaterialApp));
+      expect(materialApp.themeMode, ThemeMode.dark);
+      expect(materialApp.locale?.languageCode, 'en');
+      expect(find.text('Settings'), findsOneWidget);
+
+      final han = RegExp(r'[\u4e00-\u9fff]');
+      for (final t in tester.widgetList<Text>(find.byType(Text))) {
+        final text = t.data ?? '';
+        expect(
+          han.hasMatch(text),
+          isFalse,
+          reason: 'Unexpected Han text in EN web demo: $text',
+        );
+      }
+
+      // Existing records are never overwritten when ?demo=1 is reopened.
+      final custom = BodyData(
+        records: [
+          Measurement(id: 'keep-me', time: DateTime(2026, 12, 20, 8), kg: 64.5),
+        ],
+      );
+      SharedPreferences.setMockInitialValues({BodyStore.key: custom.encode()});
+      await tester.pumpWidget(
+        BodyApp(
+          key: UniqueKey(),
+          initialUri: Uri.parse(
+            'https://poise.onepeak.cn/demo/?demo=1&lang=zh&theme=light',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final preserved = await BodyStore().load();
+      expect(preserved.records, hasLength(1));
+      expect(preserved.records.single.id, 'keep-me');
+      expect(preserved.records.single.kg, 64.5);
+    },
+  );
 }

@@ -8,7 +8,7 @@
 
 A local-first Flutter body journal for Android, iOS, and Web.
 
-[Website](https://poise.onepeak.cn/en/) · [GitHub Releases](https://github.com/FinnWang-CN/Poise/releases/latest) · [GitCode Mirror](https://gitcode.com/FinnWang/Poise/releases)
+[Website](https://poise.onepeak.cn/en/) · [Live Web Demo](https://poise.onepeak.cn/demo/?demo=1&lang=en) · [GitHub Releases](https://github.com/FinnWang-CN/Poise/releases/latest) · [GitCode Mirror](https://gitcode.com/FinnWang/Poise/releases)
 
 </div>
 
