@@ -357,7 +357,28 @@ void main() {
     expect(male.waterPercent, inInclusiveRange(45.0, 70.0));
     expect(male.bmrKcal, inInclusiveRange(1400, 1900));
     final extras = male.toExtrasMap();
-    expect(extras.keys, containsAll(['脂肪量', '肌肉量', '肌肉率', '水分', '骨量', '基础代谢', '身体年龄']));
+    expect(
+      extras.keys,
+      containsAll([
+        '脂肪量',
+        '肌肉率',
+        '肌肉量',
+        '骨骼肌率',
+        '骨量',
+        '蛋白质',
+        '蛋白量',
+        '体水分',
+        '含水量',
+        '皮下脂肪',
+        '内脏脂肪',
+        '身体年龄',
+        '基础代谢率',
+        '去脂体重',
+        '标准体重',
+        '肥胖等级',
+        '体型',
+      ]),
+    );
 
     final female = estimateBodyComposition(
       weightKg: 55.0,
@@ -380,6 +401,109 @@ void main() {
       ),
       isNull,
     );
+  });
+
+  test('Fitdays AC 27/29 config packet checksum and stateful D5/D6/D7 session', () async {
+    final now = DateTime.fromMillisecondsSinceEpoch(1700000000 * 1000);
+    final cfg = buildFitdaysAc27ConfigPacket(
+      const BiaUserProfile(
+        heightCm: 175,
+        birthYear: 1994,
+        isMale: true,
+        currentWeightKg: 66.45,
+        goalWeightKg: 65.0,
+      ),
+      now,
+    );
+    expect(cfg.length, 20);
+    expect(cfg[0], 0xAC);
+    expect(cfg[1], 0x27);
+    expect(cfg[18], 0xD0);
+    var sum = 0;
+    for (var i = 2; i <= 16; i++) {
+      sum = (sum + cfg[i]) & 0xff;
+    }
+    expect(cfg[19], sum);
+
+    // Raw ADC 4266 at 66.45 kg -> ~500 Ω via legacy correction.
+    expect(decodeFitdaysAc27Impedance(rawAdc: 4266, weightKg: 66.45), 500);
+    expect(decodeFitdaysAc27Impedance(rawAdc: 0, weightKg: 66.45), isNull);
+
+    final events = <ScaleReading>[];
+    final session = FitdaysAc27Session(
+      onReading: events.add,
+      biaWaitTimeout: const Duration(milliseconds: 120),
+    );
+    addTearDown(session.dispose);
+
+    // Live D5 (67.30 kg)
+    session.handlePacket([
+      0xAC, 0x29, 0x00, 0x69, 0x06, 0xE4, 0x02, 0x00, 0x05, 0x01,
+      0x00, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x24, 0xD5, 0x73,
+    ]);
+    expect(events.last.kg, 67.3);
+    expect(events.last.stabilized, isFalse);
+    expect(events.last.measuringImpedance, isFalse);
+
+    // Locked D5 (66.45 kg = 0x010395 grams) -> waits for D6 impedance.
+    session.handlePacket([
+      0xAC, 0x29, 0x80, 0x01, 0x03, 0x95, 0x02, 0x00, 0x05, 0x01,
+      0x00, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x24, 0xD5, 0x00,
+    ]);
+    expect(events.last.kg, 66.45);
+    expect(events.last.stabilized, isFalse);
+    expect(events.last.measuringImpedance, isTrue);
+
+    // D6 with raw ADC 4266 (0x10AA BE) -> ~500 Ω and stabilized = true.
+    session.handlePacket([
+      0xAC, 0x29, 0x01, 0x00, 0x10, 0xAA, 0x00, 0x00, 0x00, 0x00,
+      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x07, 0xD6, 0x00,
+    ]);
+    expect(events.last.kg, 66.45);
+    expect(events.last.stabilized, isTrue);
+    expect(events.last.measuringImpedance, isFalse);
+    expect(events.last.impedanceOhm, 500);
+    expect(events.last.impedanceFailed, isFalse);
+
+    // D7 heart rate enriches reading.
+    session.handlePacket([
+      0xAC, 0x29, 0x00, 0x48, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xD7, 0x00,
+    ]);
+    expect(events.last.heartRateBpm, 72);
+
+    // Socks / no impedance D6 packet.
+    events.clear();
+    session.handlePacket([
+      0xAC, 0x29, 0x00, 0x01, 0x03, 0x95, 0x02, 0x00, 0x05, 0x01,
+      0x00, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x24, 0xD5, 0x00,
+    ]);
+    session.handlePacket([
+      0xAC, 0x29, 0x80, 0x01, 0x03, 0x95, 0x02, 0x00, 0x05, 0x01,
+      0x00, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x24, 0xD5, 0x00,
+    ]);
+    session.handlePacket([
+      0xAC, 0x29, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+      0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xD6, 0x00,
+    ]);
+    expect(events.last.stabilized, isTrue);
+    expect(events.last.impedanceOhm, isNull);
+    expect(events.last.impedanceFailed, isTrue);
+
+    // Timeout fallback emits stabilized weight-only if no D6 arrives.
+    events.clear();
+    session.handlePacket([
+      0xAC, 0x29, 0x00, 0x01, 0x03, 0x95, 0x02, 0x00, 0x05, 0x01,
+      0x00, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x24, 0xD5, 0x00,
+    ]);
+    session.handlePacket([
+      0xAC, 0x29, 0x80, 0x01, 0x03, 0x95, 0x02, 0x00, 0x05, 0x01,
+      0x00, 0xFF, 0x00, 0x00, 0x00, 0x00, 0x00, 0x24, 0xD5, 0x00,
+    ]);
+    await Future<void>.delayed(const Duration(milliseconds: 220));
+    expect(events.last.stabilized, isTrue);
+    expect(events.last.kg, 66.45);
+    expect(events.last.impedanceOhm, isNull);
   });
 
   for (final locale in const [Locale('zh'), Locale('en')]) {

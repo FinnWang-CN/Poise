@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'scale_bia.dart';
 
 enum BleScaleFamily {
@@ -15,6 +16,9 @@ class ScaleReading {
   final double? fatPercent;
   final int? impedanceOhm;
   final bool stabilized;
+  final bool measuringImpedance;
+  final bool impedanceFailed;
+  final int? heartRateBpm;
   final DateTime timestamp;
   final BleScaleFamily family;
   final String? rawHex;
@@ -24,6 +28,9 @@ class ScaleReading {
     this.fatPercent,
     this.impedanceOhm,
     required this.stabilized,
+    this.measuringImpedance = false,
+    this.impedanceFailed = false,
+    this.heartRateBpm,
     required this.timestamp,
     required this.family,
     this.rawHex,
@@ -455,9 +462,36 @@ ScaleReading? parseFitdaysIcomonPacket(
   final b0 = bytes[0] & 0xff;
   final b1 = bytes[1] & 0xff;
 
-  // 20-byte ICOMON / Fitdays frames (e.g. AC 29 from JZ_Fitdays on 0xFFB2):
-  // byte 2: status (0x00 live, 0x80 locked, 0x01 stepped off)
-  // bytes 3..5: 24-bit big-endian where lower 18 bits (0x03FFFF) are weight in grams.
+  // 20-byte ICOMON / Fitdays AC 27 / AC 29 frames (e.g. JZ_Fitdays on 0xFFB2):
+  // byte 18: packet type (0xD5 weight, 0xD6 impedance, 0xD7 HR, 0xD0 balance, 0xD8 history).
+  if (b0 == 0xAC && bytes.length == 20) {
+    final pktType = bytes[18] & 0xff;
+    if (pktType == 0xD0 ||
+        pktType == 0xD6 ||
+        pktType == 0xD7 ||
+        pktType == 0xD8) {
+      return null;
+    }
+    if (pktType == 0xD5) {
+      final raw24 =
+          ((bytes[3] & 0xff) << 16) |
+          ((bytes[4] & 0xff) << 8) |
+          (bytes[5] & 0xff);
+      final grams = raw24 & 0x03FFFF;
+      final kg = grams / 1000.0;
+      if (!_plausibleKg(kg)) return null;
+      final stabilized = (bytes[2] & 0x80) != 0;
+      return ScaleReading(
+        kg: double.parse(kg.toStringAsFixed(2)),
+        stabilized: stabilized,
+        timestamp: now ?? DateTime.now(),
+        family: BleScaleFamily.fitdaysIcomon,
+        rawHex: bytesToHex(bytes),
+      );
+    }
+  }
+
+  // Other 16..19 byte ICOMON / Fitdays frames:
   if (b0 == 0xAC && bytes.length >= 16) {
     final raw24 =
         ((bytes[3] & 0xff) << 16) |
@@ -570,6 +604,251 @@ List<int> buildFitdaysHandshakePacket(BiaUserProfile profile, DateTime now) {
 }
 
 List<int> buildFitdaysUnitPacket() => const [0xAC, 0x02, 0xFE, 0x06, 0x00, 0x00, 0x00, 0x06];
+
+/// Builds the 20-byte user/time config packet for Fitdays / ICOMON 0x27AC scales
+/// (service 0xFFB0, write 0xFFB1, notify 0xFFB2). Checksum sums bytes [2..16].
+List<int> buildFitdaysAc27ConfigPacket(
+  BiaUserProfile profile,
+  DateTime now, {
+  int deviceType = 0x27,
+}) {
+  final sec = now.millisecondsSinceEpoch ~/ 1000;
+  final heightCm = profile.heightCm.round().clamp(90, 230);
+  final age = (profile.ageAt(now) ?? 28).clamp(10, 99);
+  final sex = profile.isMale == false ? 0x02 : 0x01;
+  final initW = ((profile.currentWeightKg ?? 65.0) * 100.0).ceil().clamp(
+    1000,
+    30000,
+  );
+  final goalW =
+      ((profile.goalWeightKg ?? profile.currentWeightKg ?? 65.0) * 100.0)
+          .ceil()
+          .clamp(1000, 30000);
+  final pkt = <int>[
+    0xAC,
+    deviceType & 0xff,
+    (sec >> 24) & 0xff,
+    (sec >> 16) & 0xff,
+    (sec >> 8) & 0xff,
+    sec & 0xff,
+    0x04,
+    0x00, // unit: kg
+    0x01, // scale user slot
+    heightCm & 0xff,
+    (initW >> 8) & 0xff,
+    initW & 0xff,
+    age & 0xff,
+    sex,
+    (goalW >> 8) & 0xff,
+    goalW & 0xff,
+    0x03,
+    0x00,
+    0xD0,
+    0x00,
+  ];
+  var sum = 0;
+  for (var i = 2; i <= 16; i++) {
+    sum = (sum + pkt[i]) & 0xff;
+  }
+  pkt[19] = sum;
+  return pkt;
+}
+
+/// Converts a raw ADC impedance integer from a Fitdays AC 27/29 D6 packet into ohms.
+int? decodeFitdaysAc27Impedance({
+  required int rawAdc,
+  required double weightKg,
+}) {
+  if (rawAdc <= 0) return null;
+  var ohm = rawAdc.toDouble();
+  if (ohm >= 1500.0 && weightKg > 0) {
+    ohm = (((ohm - 1000.0) - (weightKg * 4.0)) / 0.6) / 10.0;
+  }
+  if (!ohm.isFinite || ohm < 120.0 || ohm > 1800.0) return null;
+  return ohm.round();
+}
+
+/// Stateful packet decoder for 20-byte Fitdays / ICOMON 0x27AC scales that emit
+/// weight (0xD5) and bio-impedance (0xD6) / heart-rate (0xD7) in separate frames.
+class FitdaysAc27Session {
+  final void Function(ScaleReading reading) onReading;
+  final Duration biaWaitTimeout;
+
+  double? _lastKg;
+  double? _stableKg;
+  int? _impedanceOhm;
+  int? _heartRateBpm;
+  bool _awaitingImpedance = false;
+  Timer? _biaTimeoutTimer;
+
+  FitdaysAc27Session({
+    required this.onReading,
+    this.biaWaitTimeout = const Duration(milliseconds: 4500),
+  });
+
+  void _reset() {
+    _biaTimeoutTimer?.cancel();
+    _biaTimeoutTimer = null;
+    _lastKg = null;
+    _stableKg = null;
+    _impedanceOhm = null;
+    _heartRateBpm = null;
+    _awaitingImpedance = false;
+  }
+
+  void handlePacket(List<int> bytes, {DateTime? now}) {
+    final ts = now ?? DateTime.now();
+    if (bytes.length == 20 && (bytes[0] & 0xff) == 0xAC) {
+      final pktType = bytes[18] & 0xff;
+      switch (pktType) {
+        case 0xD5:
+          final raw24 =
+              ((bytes[3] & 0xff) << 16) |
+              ((bytes[4] & 0xff) << 8) |
+              (bytes[5] & 0xff);
+          final grams = raw24 & 0x03FFFF;
+          final kg = grams / 1000.0;
+          if (!_plausibleKg(kg)) {
+            if ((bytes[2] & 0xff) == 0x01) _reset();
+            return;
+          }
+          final roundedKg = double.parse(kg.toStringAsFixed(2));
+          _lastKg = roundedKg;
+          final locked = (bytes[2] & 0x80) != 0;
+          if (!locked) {
+            _biaTimeoutTimer?.cancel();
+            _biaTimeoutTimer = null;
+            _awaitingImpedance = false;
+            _stableKg = null;
+            _impedanceOhm = null;
+            onReading(
+              ScaleReading(
+                kg: roundedKg,
+                stabilized: false,
+                timestamp: ts,
+                family: BleScaleFamily.fitdaysIcomon,
+                rawHex: bytesToHex(bytes),
+              ),
+            );
+            return;
+          }
+
+          if (_impedanceOhm != null) {
+            onReading(
+              ScaleReading(
+                kg: roundedKg,
+                impedanceOhm: _impedanceOhm,
+                heartRateBpm: _heartRateBpm,
+                stabilized: true,
+                timestamp: ts,
+                family: BleScaleFamily.fitdaysIcomon,
+                rawHex: bytesToHex(bytes),
+              ),
+            );
+            return;
+          }
+
+          if (!_awaitingImpedance || _stableKg != roundedKg) {
+            _stableKg = roundedKg;
+            _awaitingImpedance = true;
+            onReading(
+              ScaleReading(
+                kg: roundedKg,
+                stabilized: false,
+                measuringImpedance: true,
+                timestamp: ts,
+                family: BleScaleFamily.fitdaysIcomon,
+                rawHex: bytesToHex(bytes),
+              ),
+            );
+            _biaTimeoutTimer?.cancel();
+            final capturedKg = roundedKg;
+            final capturedHex = bytesToHex(bytes);
+            _biaTimeoutTimer = Timer(biaWaitTimeout, () {
+              if (!_awaitingImpedance) return;
+              _awaitingImpedance = false;
+              if (_stableKg != null) {
+                onReading(
+                  ScaleReading(
+                    kg: capturedKg,
+                    heartRateBpm: _heartRateBpm,
+                    stabilized: true,
+                    timestamp: DateTime.now(),
+                    family: BleScaleFamily.fitdaysIcomon,
+                    rawHex: capturedHex,
+                  ),
+                );
+              }
+            });
+          }
+          return;
+
+        case 0xD6:
+          _biaTimeoutTimer?.cancel();
+          _biaTimeoutTimer = null;
+          _awaitingImpedance = false;
+          final kg = _stableKg ?? _lastKg;
+          if (kg == null) return;
+          final count = bytes[2] & 0xff;
+          final rawAdc = count == 1 ? _u16be(bytes, 4) : 0;
+          final imp = decodeFitdaysAc27Impedance(rawAdc: rawAdc, weightKg: kg);
+          _impedanceOhm = imp;
+          onReading(
+            ScaleReading(
+              kg: kg,
+              impedanceOhm: imp,
+              impedanceFailed: imp == null,
+              heartRateBpm: _heartRateBpm,
+              stabilized: true,
+              measuringImpedance: false,
+              timestamp: ts,
+              family: BleScaleFamily.fitdaysIcomon,
+              rawHex: bytesToHex(bytes),
+            ),
+          );
+          return;
+
+        case 0xD7:
+          final hr = bytes[3] & 0xff;
+          if (hr >= 35 && hr <= 220) {
+            _heartRateBpm = hr;
+            if (!_awaitingImpedance && _stableKg != null) {
+              onReading(
+                ScaleReading(
+                  kg: _stableKg!,
+                  impedanceOhm: _impedanceOhm,
+                  impedanceFailed: _impedanceOhm == null,
+                  heartRateBpm: hr,
+                  stabilized: true,
+                  timestamp: ts,
+                  family: BleScaleFamily.fitdaysIcomon,
+                  rawHex: bytesToHex(bytes),
+                ),
+              );
+            }
+          }
+          return;
+
+        case 0xD0:
+        case 0xD8:
+          return;
+
+        default:
+          final parsed = parseFitdaysIcomonPacket(bytes, now: ts);
+          if (parsed != null) onReading(parsed);
+          return;
+      }
+    }
+
+    final parsed = parseFitdaysIcomonPacket(bytes, now: ts);
+    if (parsed != null) onReading(parsed);
+  }
+
+  void dispose() {
+    _biaTimeoutTimer?.cancel();
+    _biaTimeoutTimer = null;
+  }
+}
 
 /// QNScale / Renpho / FitIndex `0x10` frame parser.
 ScaleReading? parseQnScalePacket(List<int> bytes, {DateTime? now}) {

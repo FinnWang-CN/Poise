@@ -97,13 +97,15 @@ void main() {
       expect(find.text('68.0'), findsOneWidget);
       await tester.tap(find.text('68.05'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('查看表格全部数据'));
-      await tester.pumpAndSettle();
-      expect(
-        find.byWidgetPredicate((w) => w is SelectableText && w.data == '匀称型'),
-        findsOneWidget,
+      expect(find.text('测量详情'), findsOneWidget);
+      await tester.dragUntilVisible(
+        find.text('匀称型'),
+        find.byType(ListView),
+        const Offset(0, -250),
       );
-      await tester.tap(find.text('取消'));
+      expect(find.text('匀称型'), findsOneWidget);
+      expect(find.text('52.3'), findsWidgets);
+      await tester.tap(find.byTooltip('返回'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('趋势'));
       await tester.pumpAndSettle();

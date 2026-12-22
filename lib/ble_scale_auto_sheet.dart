@@ -5,7 +5,6 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
-import 'ble_scale_page.dart' show localizedValueUnit;
 import 'ble_scale_protocols.dart';
 import 'ble_scale_service.dart';
 import 'design.dart';
@@ -75,10 +74,13 @@ class BleScaleAutoController extends ChangeNotifier {
 
   BiaUserProfile get _biaProfile {
     final body = getBodyData();
+    final all = body.allRecords;
     return BiaUserProfile(
       heightCm: body.height,
       birthYear: body.birthYear ?? validBirthYear(_settings.birthYear),
       isMale: body.isMale ?? _settings.isMale,
+      currentWeightKg: all.isEmpty ? body.goal : all.last.kg,
+      goalWeightKg: body.goal,
     );
   }
 
@@ -248,6 +250,17 @@ class BleScaleAutoController extends ChangeNotifier {
 
     _emit();
 
+    // Late-BIA upgrade: if already saved weight-only and impedance arrives, update in place.
+    final savedId = _savedRecordId;
+    if (r.stabilized &&
+        savedId != null &&
+        !alreadySaved &&
+        (r.impedanceOhm != null || r.fatPercent != null) &&
+        !_saving) {
+      unawaited(saveCurrentReading(upgradeRecordId: savedId));
+      return;
+    }
+
     if (r.stabilized &&
         _settings.autoSaveOnLock &&
         _savedRecordId == null &&
@@ -315,11 +328,15 @@ class BleScaleAutoController extends ChangeNotifier {
   String _signatureOf(ScaleReading r, BleDiscoveredScale? d) =>
       '${d?.id ?? 'adv'}:${r.kg.toStringAsFixed(2)}:${r.impedanceOhm ?? 0}:${r.timestamp.year}-${r.timestamp.month}-${r.timestamp.day}-${r.timestamp.hour}-${r.timestamp.minute}';
 
-  Future<bool> saveCurrentReading() async {
+  Future<bool> saveCurrentReading({String? upgradeRecordId}) async {
     final r = _reading;
     if (r == null || _saving || _disposed) return false;
     final sig = _signatureOf(r, _device);
-    if (_savedRecordId != null && _lastSavedSignature == sig) return true;
+    if (upgradeRecordId == null &&
+        _savedRecordId != null &&
+        _lastSavedSignature == sig) {
+      return true;
+    }
 
     _saving = true;
     _emit();
@@ -329,8 +346,11 @@ class BleScaleAutoController extends ChangeNotifier {
       final extras = <String, String>{
         if (comp != null) ...comp.toExtrasMap(),
         if (r.impedanceOhm != null) '电阻抗': '${r.impedanceOhm} Ω',
+        if (r.heartRateBpm != null) '心率': '${r.heartRateBpm} bpm',
       };
-      final id = 'ble:${r.timestamp.millisecondsSinceEpoch}:${r.kg.round()}';
+      final id =
+          upgradeRecordId ??
+          'ble:${r.timestamp.millisecondsSinceEpoch}:${r.kg.round()}';
       final record = Measurement(
         id: id,
         time: r.timestamp,
@@ -340,7 +360,11 @@ class BleScaleAutoController extends ChangeNotifier {
         extras: extras,
       );
       final current = getBodyData();
-      final next = current.copyWith(records: [...current.records, record]);
+      final nextRecords =
+          upgradeRecordId != null
+              ? [...current.records.where((e) => e.id != upgradeRecordId), record]
+              : [...current.records, record];
+      final next = current.copyWith(records: nextRecords);
       final ok = await onSaveBodyData(next);
       if (ok && !_disposed) {
         _savedRecordId = id;
@@ -547,7 +571,10 @@ class _BleWeighingSheetState extends State<BleWeighingSheet>
         c.autoSaveOnLock ? tr(context, '已自动保存') : tr(context, '已保存到身体记录'),
       BleScaleAutoPhase.locked => tr(context, '已锁定'),
       BleScaleAutoPhase.disconnected => tr(context, '体脂秤已断开'),
-      _ => tr(context, '正在称重…'),
+      _ =>
+        reading?.measuringImpedance == true
+            ? tr(context, '测量体脂中…')
+            : tr(context, '正在称重…'),
     };
 
     final displayWeight =
@@ -769,13 +796,31 @@ class _BleWeighingSheetState extends State<BleWeighingSheet>
                                   bg: p.accentColor.withValues(alpha: .12),
                                 ),
                               if (comp != null)
-                                for (final e in comp.toExtrasMap().entries)
+                                for (final pill in comp.toPreviewPills(
+                                  jin: view.jin,
+                                  english: english,
+                                ))
                                   _MetricPill(
-                                    label:
-                                        '${tr(context, e.key)} ${english ? localizedValueUnit(e.value) : e.value}',
+                                    label: '${tr(context, pill.key)} ${pill.value}',
                                     color: p.text,
                                     bg: p.raised,
                                   ),
+                              if (reading?.impedanceFailed == true &&
+                                  comp == null)
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 4),
+                                  child: Text(
+                                    tr(
+                                      context,
+                                      '未测到生物阻抗（需赤脚接触电极片），本次仅记录体重',
+                                    ),
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      color: p.secondary,
+                                    ),
+                                  ),
+                                ),
                             ],
                           ),
                         ),
@@ -783,7 +828,12 @@ class _BleWeighingSheetState extends State<BleWeighingSheet>
               const SizedBox(height: 18),
               if (isWeighing) ...[
                 Text(
-                  tr(context, '请赤脚保持站稳，等待读数锁定…'),
+                  tr(
+                    context,
+                    reading?.measuringImpedance == true
+                        ? '体重已稳定，正在测量体脂（请赤脚保持站稳）…'
+                        : '请赤脚保持站稳，等待读数锁定…',
+                  ),
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 12.5, color: p.secondary),
                 ),

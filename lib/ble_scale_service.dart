@@ -443,12 +443,15 @@ class FlutterBluePlusScaleTransport implements BleScaleTransport {
     StreamSubscription<List<ScanResult>>? passiveSub;
     StreamSubscription<BluetoothConnectionState>? connSub;
     BluetoothDevice? btDevice;
+    FitdaysAc27Session? fitdaysSession;
     var everConnected = false;
     var closed = false;
 
     Future<void> cleanup() async {
       if (closed) return;
       closed = true;
+      fitdaysSession?.dispose();
+      fitdaysSession = null;
       await passiveSub?.cancel();
       await connSub?.cancel();
       for (final s in charSubs) {
@@ -515,13 +518,23 @@ class FlutterBluePlusScaleTransport implements BleScaleTransport {
         final notifyTargets = profileSpec.notifyCharUuids.toSet();
         final writeTargets = profileSpec.writeCharUuids.toSet();
 
+        if (device.match.family == BleScaleFamily.fitdaysIcomon) {
+          fitdaysSession = FitdaysAc27Session(
+            onReading: (r) {
+              if (!controller.isClosed) controller.add(r);
+            },
+          );
+        }
+
         final writableChars = <BluetoothCharacteristic>[];
+        var hasFfb3 = false;
         for (final s in services) {
           final sUuid = normalizeBleUuid(s.uuid.str);
           onDiagnosticPacket?.call('SVC $sUuid');
           if (!targetServices.contains(sUuid)) continue;
           for (final c in s.characteristics) {
             final cUuid = normalizeBleUuid(c.uuid.str);
+            if (cUuid == 'ffb3') hasFfb3 = true;
             onDiagnosticPacket?.call(
               'CHR $sUuid/$cUuid (n:${c.properties.notify}, i:${c.properties.indicate}, w:${c.properties.write}, wnr:${c.properties.writeWithoutResponse})',
             );
@@ -532,6 +545,12 @@ class FlutterBluePlusScaleTransport implements BleScaleTransport {
                 c.lastValueStream.listen((value) {
                   if (value.isEmpty) return;
                   onDiagnosticPacket?.call('RX $cUuid ${bytesToHex(value)}');
+                  if (fitdaysSession != null &&
+                      cUuid != '2a9d' &&
+                      cUuid != '2a9c') {
+                    fitdaysSession!.handlePacket(value);
+                    return;
+                  }
                   final reading = parseGattNotification(
                     family: device.match.family,
                     characteristicUuid: cUuid,
@@ -552,11 +571,16 @@ class FlutterBluePlusScaleTransport implements BleScaleTransport {
 
         // Send protocol handshake packets if required.
         final now = DateTime.now();
+        final isLegacyFitdays =
+            device.manufacturerData.containsKey(0x02AC) || hasFfb3;
         final handshakes = switch (device.match.family) {
-          BleScaleFamily.fitdaysIcomon => [
-            buildFitdaysHandshakePacket(profile, now),
-            buildFitdaysUnitPacket(),
-          ],
+          BleScaleFamily.fitdaysIcomon =>
+            isLegacyFitdays
+                ? [
+                  buildFitdaysHandshakePacket(profile, now),
+                  buildFitdaysUnitPacket(),
+                ]
+                : [buildFitdaysAc27ConfigPacket(profile, now)],
           BleScaleFamily.qnScale => buildQnScaleHandshakePackets(now),
           BleScaleFamily.yunmai => buildYunmaiSyncPackets(profile, now),
           _ => const <List<int>>[],

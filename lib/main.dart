@@ -9,6 +9,7 @@ import 'app_version.dart';
 import 'calendar_export.dart';
 import 'calendar_month_transition.dart';
 import 'comparison_page.dart';
+import 'record_detail_page.dart';
 import 'support_author.dart';
 import 'keep_page.dart';
 import 'keep_icon.dart';
@@ -1329,7 +1330,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
 
   Widget recordCard(Measurement r, {bool compact = false}) => panel(
     InkWell(
-      onTap: saving ? null : () => edit(r),
+      onTap: saving ? null : () => openRecordDetail(r),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -1869,36 +1870,42 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             .take(15)
             .map(
               (r) => panel(
-                Row(
-                  children: [
-                    Expanded(child: Text(tr(context, dateLabel(r.time)))),
-                    Text(
-                      tr(context, '${r.value.toStringAsFixed(1)} $unit'),
-                      style: TextStyle(fontWeight: FontWeight.w600),
-                    ),
-                    IconButton(
-                      tooltip: tr(
-                        context,
-                        r.record?.keepKey != null
-                            ? 'Keep 记录'
-                            : r.record?.healthKey != null
-                            ? '系统记录'
-                            : '编辑记录',
+                InkWell(
+                  onTap:
+                      saving || r.record == null
+                          ? null
+                          : () => openRecordDetail(r.record!),
+                  child: Row(
+                    children: [
+                      Expanded(child: Text(tr(context, dateLabel(r.time)))),
+                      Text(
+                        tr(context, '${r.value.toStringAsFixed(1)} $unit'),
+                        style: TextStyle(fontWeight: FontWeight.w600),
                       ),
-                      onPressed:
-                          saving || r.record == null
-                              ? null
-                              : () => edit(r.record),
-                      icon: Icon(
-                        r.record?.keepKey != null
-                            ? Icons.link
-                            : r.record?.healthKey != null
-                            ? Icons.cloud_done_outlined
-                            : Icons.edit_outlined,
-                        size: 18,
+                      IconButton(
+                        tooltip: tr(
+                          context,
+                          r.record?.keepKey != null
+                              ? 'Keep 记录'
+                              : r.record?.healthKey != null
+                              ? '系统记录'
+                              : '查看详情',
+                        ),
+                        onPressed:
+                            saving || r.record == null
+                                ? null
+                                : () => openRecordDetail(r.record!),
+                        icon: Icon(
+                          r.record?.keepKey != null
+                              ? Icons.link
+                              : r.record?.healthKey != null
+                              ? Icons.cloud_done_outlined
+                              : CupertinoIcons.chevron_forward,
+                          size: 18,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -2298,49 +2305,46 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       ),
     ],
   );
-  Future<void> edit([Measurement? existing]) async {
-    if (existing?.keepKey != null) {
-      await showDialog<void>(
-        context: context,
+  Future<void> openRecordDetail(Measurement record) async {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
         builder:
-            (c) => AlertDialog(
-              scrollable: true,
-              title: Text(tr(context, 'Keep 记录')),
-              content: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(dateLabel(existing!.time)),
-                  Text(
-                    tr(
-                      context,
-                      '体重 ${viewData.displayWeight(existing.kg).toStringAsFixed(2)} ${viewData.unit}',
+            (_) => RecordDetailPage(
+              record: record,
+              data: data,
+              onEdit: (current) async => edit(current),
+              onDelete: (current) async {
+                if (!await confirm('删除这条记录？', '删除后无法撤销。')) return false;
+                return save(
+                  data.copyWith(
+                    records:
+                        data.records.where((r) => r.id != current.id).toList(),
+                  ),
+                );
+              },
+              onCompare:
+                  () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder:
+                          (_) => ComparisonPage(
+                            data: data,
+                            initialDay: dayOf(record.time),
+                          ),
                     ),
                   ),
-                  Text('BMI ${existing.bmi(data.height).toStringAsFixed(1)}'),
-                  if (existing.fat != null)
-                    Text(
-                      tr(context, '体脂率 ${existing.fat!.toStringAsFixed(1)}%'),
-                    ),
-                  SizedBox(height: 12),
-                  Text(
-                    tr(context, 'Keep 仅提供日期，未提供测量时间。在 Keep 中修改后，可重新读取并更新此处记录。'),
-                  ),
-                ],
-              ),
-              actions: [
-                TextButton(
-                  onPressed: () => Navigator.pop(c),
-                  child: Text(tr(context, '关闭')),
-                ),
-              ],
             ),
-      );
-      return;
+      ),
+    );
+  }
+
+  Future<Measurement?> edit([Measurement? existing]) async {
+    if (existing?.keepKey != null) {
+      await openRecordDetail(existing!);
+      return null;
     }
     if (existing?.healthKey != null) {
-      message('系统记录请在来源 App 中修改，再到健康数据页重新同步。');
-      return;
+      await openRecordDetail(existing!);
+      return null;
     }
     final view = viewData;
     final form = GlobalKey<FormState>();
@@ -2701,7 +2705,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       fat.dispose();
       note.dispose();
     });
-    if (!mounted) return;
+    if (!mounted) return null;
     if (result == 'delete' && existing != null) {
       if (await confirm('删除这条记录？', '删除后无法撤销。')) {
         await save(
@@ -2710,6 +2714,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           ),
         );
       }
+      return null;
     } else if (result is Measurement) {
       final ok = await save(
         data.copyWith(
@@ -2721,8 +2726,10 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           selected = dayOf(result.time);
           month = DateTime(selected.year, selected.month);
         });
+        return result;
       }
     }
+    return null;
   }
 
   Future<void> settings() async {

@@ -785,4 +785,41 @@ const translations = <String, String>{
   "常驻 AI 聊天窗口": "Pin AI chat tab",
   "在底部导航「趋势」右侧显示 AI 图标，隐藏悬浮球":
       "Show an AI tab beside Trends and hide the floating button",
+  "身体数据": "Body data",
+  "测量详情": "Measurement details",
+  "查看详情": "View details",
+  "体重目标：{0}": "Goal weight: {0}",
+  "距目标 {0}": "{0} to goal",
+  "推荐目标体重": "Recommended weight",
+  "体重控制": "Weight control",
+  "心率": "Heart rate",
+  "偏低": "Low",
+  "标准": "Normal",
+  "优": "Optimal",
+  "偏高": "High",
+  "严重偏高": "Very high",
+  "偏瘦": "Underweight",
+  "偏胖": "Overweight",
+  "肥胖": "Obese",
+  "偏瘦型": "Slender",
+  "肌肉型": "Muscular",
+  "健美型": "Athletic",
+  "运动不足型": "Low muscle",
+  "匀称型": "Balanced",
+  "健壮型": "Fit",
+  "隐性肥胖": "Hidden fat",
+  "偏胖型": "Plus",
+  "肥胖型": "Heavy",
+  "测量体脂中…": "Measuring fat…",
+  "体重已稳定，正在测量体脂（请赤脚保持站稳）…":
+      "Weight locked. Measuring body fat — stand barefoot…",
+  "未测到生物阻抗（需赤脚接触电极片），本次仅记录体重":
+      "No bio-impedance detected (stand barefoot on electrodes); weight only",
+  "已测到阻抗 {0} Ω，请在「身体档案」补充性别与出生年份以计算体成分":
+      "Impedance {0} Ω captured — set sex & birth year in Body Profile for body metrics",
+  "补充体脂率或赤脚使用蓝牙体脂秤可查看全部 20 项体成分指标":
+      "Add body fat % or weigh barefoot on a smart scale to view all 20 body metrics",
+  "声明：体成分数据基于身高、体重及生物阻抗模型估算，仅供个人健康趋势参考，不作为医疗诊断依据。":
+      "Disclaimer: Body composition metrics are estimated for personal wellness tracking only and are not medical advice.",
+  "编辑": "Edit",
 };

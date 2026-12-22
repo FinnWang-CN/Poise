@@ -73,11 +73,16 @@ class _BleScalePageState extends State<BleScalePage> {
     setState(() => _settings = loaded);
   }
 
-  BiaUserProfile get _biaProfile => BiaUserProfile(
-    heightCm: _data.height,
-    birthYear: _data.birthYear ?? validBirthYear(_settings.birthYear),
-    isMale: _data.isMale ?? _settings.isMale,
-  );
+  BiaUserProfile get _biaProfile {
+    final all = _data.allRecords;
+    return BiaUserProfile(
+      heightCm: _data.height,
+      birthYear: _data.birthYear ?? validBirthYear(_settings.birthYear),
+      isMale: _data.isMale ?? _settings.isMale,
+      currentWeightKg: all.isEmpty ? _data.goal : all.last.kg,
+      goalWeightKg: _data.goal,
+    );
+  }
 
   void _appendDiag(String line) {
     if (!mounted) return;
@@ -227,11 +232,21 @@ class _BleScalePageState extends State<BleScalePage> {
         .listen(
           (reading) {
             if (!mounted) return;
+            final nextStatus =
+                reading.measuringImpedance
+                    ? '体重已稳定，正在测量体脂（请赤脚保持站稳）…'
+                    : reading.stabilized
+                    ? (reading.impedanceFailed
+                        ? '未测到生物阻抗（需赤脚接触电极片），本次仅记录体重'
+                        : reading.impedanceOhm != null &&
+                            !_biaProfile.canEstimateBia
+                        ? '已测到阻抗 ${reading.impedanceOhm} Ω，请在「身体档案」补充性别与出生年份以计算体成分'
+                        : '已锁定稳定读数，可保存到记录')
+                    : '正在称重中，请保持站稳…';
             setState(() {
               _connecting = false;
               _latestReading = reading;
-              _statusText =
-                  reading.stabilized ? '已锁定稳定读数，可保存到记录' : '正在称重中，请保持站稳…';
+              _statusText = nextStatus;
             });
             if (reading.stabilized && _settings.autoSaveOnLock) {
               unawaited(_saveReading(reading, device));
@@ -303,6 +318,7 @@ class _BleScalePageState extends State<BleScalePage> {
         if (comp != null) ...comp.toExtrasMap(),
         if (reading.impedanceOhm != null)
           '电阻抗': '${reading.impedanceOhm} Ω',
+        if (reading.heartRateBpm != null) '心率': '${reading.heartRateBpm} bpm',
       };
       final record = Measurement(
         id: 'ble:${reading.timestamp.millisecondsSinceEpoch}:${reading.kg.round()}',
@@ -556,7 +572,10 @@ class _BleScalePageState extends State<BleScalePage> {
                     spacing: 6,
                     runSpacing: 6,
                     children: [
-                      for (final e in comp.toExtrasMap().entries)
+                      for (final pill in comp.toPreviewPills(
+                        jin: view.jin,
+                        english: english,
+                      ))
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 8,
@@ -567,7 +586,7 @@ class _BleScalePageState extends State<BleScalePage> {
                             borderRadius: BorderRadius.circular(8),
                           ),
                           child: Text(
-                            '${tr(context, e.key)} ${english ? localizedValueUnit(e.value) : e.value}',
+                            '${tr(context, pill.key)} ${pill.value}',
                             style: TextStyle(
                               fontSize: 11,
                               color: p.text,
