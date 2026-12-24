@@ -19,20 +19,26 @@
 <table align="center">
   <tr>
     <td align="center"><strong>今日看板</strong></td>
+    <td align="center"><strong>饮食记录</strong></td>
     <td align="center"><strong>变化趋势</strong></td>
+    <td align="center"><strong>Poise AI</strong></td>
     <td align="center"><strong>个人设置</strong></td>
   </tr>
   <tr>
-    <td><img src="website/assets/calendar.webp" width="250" alt="中文身体日历"></td>
-    <td><img src="website/assets/trend.webp" width="250" alt="中文变化趋势"></td>
-    <td><img src="website/assets/settings.webp" width="250" alt="中文个人设置"></td>
+    <td><img src="website/assets/calendar.webp" width="165" alt="中文今日看板"></td>
+    <td><img src="website/assets/food.webp" width="165" alt="中文饮食记录"></td>
+    <td><img src="website/assets/trend.webp" width="165" alt="中文变化趋势"></td>
+    <td><img src="website/assets/ai.webp" width="165" alt="中文 Poise AI"></td>
+    <td><img src="website/assets/settings.webp" width="165" alt="中文个人设置"></td>
   </tr>
 </table>
 
 <p align="center">
   深色模式：
-  <a href="website/assets/calendar-dark.webp">身体日历</a> ·
+  <a href="website/assets/calendar-dark.webp">今日看板</a> ·
+  <a href="website/assets/food-dark.webp">饮食记录</a> ·
   <a href="website/assets/trend-dark.webp">变化趋势</a> ·
+  <a href="website/assets/ai-dark.webp">Poise AI</a> ·
   <a href="website/assets/settings-dark.webp">个人设置</a>
   &nbsp;|&nbsp;
   更多界面：

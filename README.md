@@ -19,20 +19,26 @@ Poise helps you track weight, body fat, BMI, and imported body composition metri
 <table align="center">
   <tr>
     <td align="center"><strong>Today Dashboard</strong></td>
+    <td align="center"><strong>Meal Tracking</strong></td>
     <td align="center"><strong>Trends</strong></td>
+    <td align="center"><strong>Poise AI</strong></td>
     <td align="center"><strong>Settings</strong></td>
   </tr>
   <tr>
-    <td><img src="website/assets/calendar-en.webp" width="250" alt="Poise English body calendar"></td>
-    <td><img src="website/assets/trend-en.webp" width="250" alt="Poise English trends"></td>
-    <td><img src="website/assets/settings-en.webp" width="250" alt="Poise English settings"></td>
+    <td><img src="website/assets/calendar-en.webp" width="165" alt="Poise English Today dashboard"></td>
+    <td><img src="website/assets/food-en.webp" width="165" alt="Poise English meal tracking"></td>
+    <td><img src="website/assets/trend-en.webp" width="165" alt="Poise English trends"></td>
+    <td><img src="website/assets/ai-en.webp" width="165" alt="Poise English AI chat"></td>
+    <td><img src="website/assets/settings-en.webp" width="165" alt="Poise English settings"></td>
   </tr>
 </table>
 
 <p align="center">
   Dark mode:
-  <a href="website/assets/calendar-en-dark.webp">Calendar</a> ·
+  <a href="website/assets/calendar-en-dark.webp">Today</a> ·
+  <a href="website/assets/food-en-dark.webp">Meals</a> ·
   <a href="website/assets/trend-en-dark.webp">Trends</a> ·
+  <a href="website/assets/ai-en-dark.webp">Poise AI</a> ·
   <a href="website/assets/settings-en-dark.webp">Settings</a>
   &nbsp;|&nbsp;
   Details:

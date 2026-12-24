@@ -4,11 +4,11 @@ let release = null, toastTimer;
 const demo = lang === 'zh' ? '界面展示均为虚构演示数据' : 'Screens show fictional demo measurements';
 const mirrorReady = lang === 'zh' ? '国内高速镜像 · APK 直连下载' : 'China mirror · Direct APK';
 const screenNames = lang === 'zh'
-  ? {calendar: '今日看板', trend: '变化趋势', settings: '个人设置'}
-  : {calendar: 'Today dashboard', trend: 'Trends', settings: 'Your settings'};
+  ? {calendar: '今日看板', food: '饮食记录', trend: '变化趋势', ai: 'Poise AI', settings: '个人设置'}
+  : {calendar: 'Today dashboard', food: 'Meal tracking', trend: 'Trends', ai: 'Poise AI', settings: 'Your settings'};
 
 function shot(page) {
-  return `/assets/${page}${lang === 'en' ? '-en' : ''}${mode === 'dark' ? '-dark' : ''}.webp?v=0.9.12`;
+  return `/assets/${page}${lang === 'en' ? '-en' : ''}${mode === 'dark' ? '-dark' : ''}.webp?v=0.9.12-5`;
 }
 function render() {
   document.querySelectorAll('[data-shot]').forEach(img => {
