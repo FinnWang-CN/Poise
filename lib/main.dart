@@ -2017,162 +2017,202 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         const SizedBox(height: 16),
 
         // 6. Selected day measurement records.
-        Padding(
-          key: const ValueKey('day-records'),
-          padding: const EdgeInsets.only(bottom: 8, left: 2),
-          child: Row(
+        ...() {
+          final isSelectedToday = dayOf(selected) == today;
+          final dayTitle =
+              isSelectedToday
+                  ? tr(context, '今日记录')
+                  : tr(
+                    context,
+                    '${selected.month.toString().padLeft(2, '0')}-${selected.day.toString().padLeft(2, '0')} 记录',
+                  );
+          Widget titleWithBadge({bool showCount = false}) => Row(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
-              Expanded(
+              Flexible(
                 child: Text(
-                  tr(context, '${dateLabel(selected)} 记录'),
+                  dayTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 14,
+                    fontSize: 15,
                     fontWeight: FontWeight.w600,
                     color: p.text,
                   ),
                 ),
               ),
-              Text(
-                tr(context, '${selectedRecords.length} 次记录 · ${d.unit}'),
-                style: TextStyle(fontSize: 11.5, color: p.secondary),
-              ),
-            ],
-          ),
-        ),
-        if (selectedRecords.isEmpty)
-          Container(
-            padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
-            decoration: poiseCardDecoration(context, radius: 20),
-            child: Column(
-              children: [
-                Text(
-                  tr(context, '这一天还没有记录'),
-                  style: TextStyle(
-                    fontSize: 14,
-                    fontWeight: FontWeight.w600,
-                    color: p.text,
+              if (showCount) ...[
+                const SizedBox(width: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6.5,
+                    vertical: 1.5,
                   ),
-                ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 10,
-                  runSpacing: 8,
-                  alignment: WrapAlignment.center,
-                  children: [
-                    FilledButton.tonalIcon(
-                      key: const ValueKey('day-records-add-weight'),
-                      onPressed: () => edit(),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: p.accentColor.withValues(alpha: .12),
-                        foregroundColor: p.accentColor,
-                        minimumSize: const Size(0, 36),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 8,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        textStyle: const TextStyle(
-                          fontFamily: 'NotoSansSC',
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                      icon: const Icon(CupertinoIcons.add, size: 15),
-                      label: Text(tr(context, '记体重')),
+                  decoration: BoxDecoration(
+                    color: p.raised,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    '${selectedRecords.length}',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: p.secondary,
+                      height: 1.2,
+                      fontFeatures: const [FontFeature.tabularFigures()],
                     ),
-                    FilledButton.tonalIcon(
-                      key: const ValueKey('day-records-add-food'),
-                      onPressed: () => _openQuickAddFood(selected),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: p.warmAccent.withValues(alpha: .12),
-                        foregroundColor: p.warmAccent,
-                        minimumSize: const Size(0, 36),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 8,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        textStyle: const TextStyle(
-                          fontFamily: 'NotoSansSC',
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                        ),
+                  ),
+                ),
+              ],
+            ],
+          );
+
+          if (selectedRecords.isEmpty) {
+            return <Widget>[
+              Padding(
+                key: const ValueKey('day-records'),
+                padding: const EdgeInsets.only(bottom: 8, left: 2),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: titleWithBadge(),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
+                decoration: poiseCardDecoration(context, radius: 20),
+                child: Column(
+                  children: [
+                    Text(
+                      tr(context, '这一天还没有记录'),
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: p.text,
                       ),
-                      icon: const Icon(Icons.restaurant_outlined, size: 15),
-                      label: Text(tr(context, '记饮食')),
+                    ),
+                    const SizedBox(height: 12),
+                    _dayRecordQuickAddPills(
+                      context,
+                      p,
+                      compact: false,
+                      alignment: WrapAlignment.center,
                     ),
                   ],
                 ),
-              ],
+              ),
+            ];
+          }
+          return <Widget>[
+            LayoutBuilder(
+              key: const ValueKey('day-records'),
+              builder: (ctx, constraints) {
+                final textScale = MediaQuery.textScalerOf(ctx).scale(1);
+                final inlineActions =
+                    constraints.maxWidth >= 300 && textScale <= 1.15;
+                if (inlineActions) {
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 10, left: 2),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Expanded(child: titleWithBadge(showCount: true)),
+                        const SizedBox(width: 8),
+                        _dayRecordQuickAddPills(
+                          ctx,
+                          p,
+                          compact: true,
+                          alignment: WrapAlignment.end,
+                        ),
+                      ],
+                    ),
+                  );
+                }
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 10, left: 2),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      titleWithBadge(showCount: true),
+                      const SizedBox(height: 8),
+                      _dayRecordQuickAddPills(
+                        ctx,
+                        p,
+                        compact: true,
+                        alignment: WrapAlignment.start,
+                      ),
+                    ],
+                  ),
+                );
+              },
             ),
-          )
-        else ...[
-          for (final r in selectedRecords) recordCard(r, compact: true),
-          Padding(
-            padding: const EdgeInsets.only(top: 6, bottom: 2),
-            child: Wrap(
-              spacing: 10,
-              runSpacing: 8,
-              alignment: WrapAlignment.start,
-              children: [
-                FilledButton.tonalIcon(
-                  key: const ValueKey('day-records-add-weight'),
-                  onPressed: () => edit(),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: p.accentColor.withValues(alpha: .12),
-                    foregroundColor: p.accentColor,
-                    minimumSize: const Size(0, 34),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 7,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    textStyle: const TextStyle(
-                      fontFamily: 'NotoSansSC',
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  icon: const Icon(CupertinoIcons.add, size: 14),
-                  label: Text(tr(context, '记体重')),
-                ),
-                FilledButton.tonalIcon(
-                  key: const ValueKey('day-records-add-food'),
-                  onPressed: () => _openQuickAddFood(selected),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: p.warmAccent.withValues(alpha: .12),
-                    foregroundColor: p.warmAccent,
-                    minimumSize: const Size(0, 34),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 7,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                    textStyle: const TextStyle(
-                      fontFamily: 'NotoSansSC',
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  icon: const Icon(Icons.restaurant_outlined, size: 14),
-                  label: Text(tr(context, '记饮食')),
-                ),
-              ],
+            for (final r in selectedRecords) recordCard(r, compact: true),
+          ];
+        }(),
+      ],
+    );
+  }
+
+  Widget _dayRecordQuickAddPills(
+    BuildContext context,
+    AppPalette p, {
+    required bool compact,
+    required WrapAlignment alignment,
+  }) {
+    final minH = compact ? 28.0 : 36.0;
+    final hPad = compact ? 10.0 : 14.0;
+    final vPad = compact ? 4.0 : 8.0;
+    final iconSize = compact ? 13.0 : 15.0;
+    final fontSize = compact ? 12.0 : 13.0;
+    return Wrap(
+      spacing: compact ? 8 : 10,
+      runSpacing: compact ? 6 : 8,
+      alignment: alignment,
+      children: [
+        FilledButton.tonalIcon(
+          key: const ValueKey('day-records-add-weight'),
+          onPressed: () => edit(),
+          style: FilledButton.styleFrom(
+            backgroundColor: p.accentColor.withValues(alpha: .14),
+            foregroundColor: p.accentColor,
+            minimumSize: Size(0, minH),
+            padding: EdgeInsets.symmetric(horizontal: hPad, vertical: vPad),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(999),
+            ),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            visualDensity: compact ? VisualDensity.compact : null,
+            textStyle: TextStyle(
+              fontFamily: 'NotoSansSC',
+              fontSize: fontSize,
+              fontWeight: FontWeight.w600,
             ),
           ),
-        ],
+          icon: Icon(CupertinoIcons.add, size: iconSize),
+          label: Text(tr(context, '记体重')),
+        ),
+        FilledButton.tonalIcon(
+          key: const ValueKey('day-records-add-food'),
+          onPressed: () => _openQuickAddFood(selected),
+          style: FilledButton.styleFrom(
+            backgroundColor: p.warmAccent.withValues(alpha: .14),
+            foregroundColor: p.warmAccent,
+            minimumSize: Size(0, minH),
+            padding: EdgeInsets.symmetric(horizontal: hPad, vertical: vPad),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(999),
+            ),
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            visualDensity: compact ? VisualDensity.compact : null,
+            textStyle: TextStyle(
+              fontFamily: 'NotoSansSC',
+              fontSize: fontSize,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          icon: Icon(Icons.restaurant_outlined, size: iconSize),
+          label: Text(tr(context, '记饮食')),
+        ),
       ],
     );
   }

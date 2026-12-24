@@ -1004,6 +1004,7 @@ const translations = <String, String>{
   "今日": "Today",
   "月度日历": "Month calendar",
   "今日饮食": "Today's meals",
+  "今日记录": "Today's logs",
   "近 7 天变化": "7-day change",
   "目标进度": "Goal progress",
   "已达目标": "Goal reached",
