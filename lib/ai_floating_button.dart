@@ -161,7 +161,7 @@ class _AiFloatingButtonState extends State<AiFloatingButton> {
                     _scheduleIdle();
                   },
                   child: Tooltip(
-                    message: tr(context, '轻衡 AI'),
+                    message: tr(context, 'Poise AI'),
                     child: Material(
                       key: const ValueKey('calendar-ai-fab'),
                       color: p.accentColor,

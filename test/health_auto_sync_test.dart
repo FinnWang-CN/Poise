@@ -123,7 +123,10 @@ void main() {
     expect(service.calls, 1);
     expect(service.gotDays, 30);
     expect(service.gotHeight, true);
-    await tester.tap(find.text('记一笔'));
+    final addWeightBtn = find.byKey(const ValueKey('day-records-add-weight'));
+    await tester.ensureVisible(addWeightBtn);
+    await tester.pumpAndSettle();
+    await tester.tap(addWeightBtn);
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField).first, '71');
     await tester.tap(find.text('保存'));

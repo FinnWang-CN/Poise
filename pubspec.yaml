@@ -1,7 +1,7 @@
 name: bodylog
 description: Offline-first body weight and body fat tracker.
 publish_to: none
-version: 0.9.11+40
+version: 0.9.12+41
 environment:
   sdk: '>=3.7.0 <4.0.0'
 dependencies:
@@ -40,12 +40,12 @@ flutter_launcher_icons:
   android: true
   ios: true
   image_path: assets/brand/qingheng.png
-  adaptive_icon_background: '#113A35'
+  adaptive_icon_background: '#00B578'
   adaptive_icon_foreground: assets/brand/qingheng.png
   adaptive_icon_foreground_inset: 0
   remove_alpha_ios: true
   web:
     generate: true
     image_path: assets/brand/qingheng.png
-    background_color: '#113A35'
-    theme_color: '#113A35'
+    background_color: '#00B578'
+    theme_color: '#00B578'

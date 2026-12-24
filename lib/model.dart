@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'nutrition_core.dart';
 
 DateTime dayOf(DateTime d) => DateTime(d.year, d.month, d.day);
 String dateLabel(DateTime d) =>
@@ -167,6 +168,9 @@ class BodyData {
   final bool jin;
   final bool? isMale;
   final int? birthYear;
+  final BodyGoalMode? bodyMode;
+  final ActivityLevel? activityLevel;
+  final SpecialCondition specialCondition;
   final List<HealthSample> healthSamples;
   final List<KeepSample> keepSamples;
   BodyData({
@@ -176,6 +180,9 @@ class BodyData {
     this.jin = false,
     this.isMale,
     this.birthYear,
+    this.bodyMode,
+    this.activityLevel,
+    this.specialCondition = SpecialCondition.none,
     List<KeepSample>? keepSamples,
     List<HealthSample>? healthSamples,
   }) : records = List.unmodifiable(records ?? []),
@@ -194,6 +201,11 @@ class BodyData {
     bool clearIsMale = false,
     int? birthYear,
     bool clearBirthYear = false,
+    BodyGoalMode? bodyMode,
+    bool clearBodyMode = false,
+    ActivityLevel? activityLevel,
+    bool clearActivityLevel = false,
+    SpecialCondition? specialCondition,
     List<KeepSample>? keepSamples,
     List<HealthSample>? healthSamples,
   }) => BodyData(
@@ -203,6 +215,10 @@ class BodyData {
     jin: jin ?? this.jin,
     isMale: clearIsMale ? null : (isMale ?? this.isMale),
     birthYear: clearBirthYear ? null : (birthYear ?? this.birthYear),
+    bodyMode: clearBodyMode ? null : (bodyMode ?? this.bodyMode),
+    activityLevel:
+        clearActivityLevel ? null : (activityLevel ?? this.activityLevel),
+    specialCondition: specialCondition ?? this.specialCondition,
     healthSamples: healthSamples ?? this.healthSamples,
     keepSamples: keepSamples ?? this.keepSamples,
   );
@@ -211,7 +227,7 @@ class BodyData {
   String get unit => jin ? '斤' : 'kg';
   double displayWeight(double kg) => jin ? kg * 2 : kg;
   String encode() => const JsonEncoder.withIndent('  ').convert({
-    'version': 3,
+    'version': 4,
     'keepSamples': keepSamples.map((s) => s.toJson()).toList(),
     'healthSamples': healthSamples.map((s) => s.toJson()).toList(),
     'heightCm': height,
@@ -219,11 +235,15 @@ class BodyData {
     'unit': jin ? 'jin' : 'kg',
     if (isMale != null) 'isMale': isMale,
     if (birthYear != null) 'birthYear': birthYear,
+    if (bodyMode != null) 'bodyMode': bodyMode!.name,
+    if (activityLevel != null) 'activityLevel': activityLevel!.name,
+    if (specialCondition != SpecialCondition.none)
+      'specialCondition': specialCondition.name,
     'records': records.map((r) => r.toJson()).toList(),
   });
   factory BodyData.decode(String source) {
     final j = jsonDecode(source) as Map<String, dynamic>;
-    if (![1, 2, 3].contains(j['version'])) {
+    if (![1, 2, 3, 4].contains(j['version'])) {
       throw const FormatException('不支持的备份版本');
     }
     final height = (j['heightCm'] as num).toDouble();
@@ -262,6 +282,13 @@ class BodyData {
     final birthYear = validBirthYear(
       j['birthYear'] is num ? (j['birthYear'] as num).toInt() : null,
     );
+    final bodyMode = BodyGoalModeInfo.fromName(j['bodyMode'] as String?);
+    final activityLevel = ActivityLevelInfo.fromName(
+      j['activityLevel'] as String?,
+    );
+    final specialCondition = SpecialConditionInfo.fromName(
+      j['specialCondition'] as String?,
+    );
     return BodyData(
       keepSamples: keep,
       healthSamples: samples,
@@ -271,6 +298,9 @@ class BodyData {
       jin: j['unit'] == 'jin',
       isMale: isMale,
       birthYear: birthYear,
+      bodyMode: bodyMode,
+      activityLevel: activityLevel,
+      specialCondition: specialCondition,
     );
   }
   List<Measurement> get allRecords => [
@@ -353,7 +383,7 @@ class BodyData {
     final keys = <String>{};
     for (final r in records) {
       for (final key in r.extras.keys) {
-        if (!['时间', '体重', '体脂率', '体型', '肥胖等级'].contains(key) &&
+        if (!['时间', '体重', '体脂率', '体型', '肥胖等级', '称重状态'].contains(key) &&
             (knownNumericMetrics.contains(key) ||
                 numericReading(r.extras[key]!) != null)) {
           keys.add(key);

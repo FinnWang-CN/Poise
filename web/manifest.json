@@ -1,10 +1,10 @@
 {
-    "name": "Poise · 轻衡",
+    "name": "Poise",
     "short_name": "Poise",
     "start_url": ".",
     "display": "standalone",
-    "background_color": "#113A35",
-    "theme_color": "#113A35",
+    "background_color": "#00B578",
+    "theme_color": "#00B578",
     "description": "A private body journal for weight, body fat and trends.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,

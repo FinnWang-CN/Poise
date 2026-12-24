@@ -1,5 +1,4 @@
 import 'package:bodylog/main.dart';
-import 'package:bodylog/design.dart';
 import 'package:bodylog/model.dart';
 import 'package:bodylog/store.dart';
 import 'package:flutter/material.dart';
@@ -30,10 +29,12 @@ void main() {
         });
         await tester.pumpWidget(const BodyApp());
         await tester.pumpAndSettle();
-        final navTop = tester.getTopLeft(find.byType(FrostedTabs)).dy;
+        await tester.tap(find.byKey(const ValueKey('calendar-open-month-btn')));
+        await tester.pumpAndSettle();
+        final navTop = size.height;
         final before = tester.getRect(find.text('68.50'));
         expect(before.top, greaterThan(0));
-        expect(before.bottom, lessThan(navTop));
+        expect(before.bottom, lessThanOrEqualTo(navTop));
         // Reach a six-row month without selecting another day; current day's summary remains pinned.
         var month = DateTime(now.year, now.month);
         bool reached = false;
@@ -52,9 +53,9 @@ void main() {
           month = DateTime(month.year, month.month - 1);
         }
         expect(reached, isTrue);
-        expect(tester.getRect(find.text('68.50')).bottom, lessThan(navTop));
+        expect(tester.getRect(find.text('68.50')).bottom, lessThanOrEqualTo(navTop));
         await tester.drag(
-          find.byKey(const ValueKey('calendar-scroll')),
+          find.byType(SingleChildScrollView).first,
           const Offset(0, -180),
         );
         await tester.pumpAndSettle();
@@ -82,6 +83,8 @@ void main() {
       });
       await tester.pumpWidget(const BodyApp());
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('calendar-open-month-btn')));
+      await tester.pumpAndSettle();
       final dayPanel = find.byKey(const ValueKey('day-records'));
       expect(find.text('68.40'), findsOneWidget);
       expect(find.textContaining('1 / 5'), findsOneWidget);
@@ -89,10 +92,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('68.30'), findsOneWidget);
       expect(find.textContaining('2 / 5'), findsOneWidget);
-      expect(
-        tester.getRect(find.text('68.30')).bottom,
-        lessThan(tester.getTopLeft(find.byType(FrostedTabs)).dy),
-      );
+      expect(tester.getRect(find.text('68.30')).bottom, lessThanOrEqualTo(844));
     },
   );
   testWidgets(
@@ -116,10 +116,11 @@ void main() {
       });
       await tester.pumpWidget(const BodyApp());
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('calendar-open-month-btn')));
+      await tester.pumpAndSettle();
       final noteBottom = tester.getRect(find.text('单条测量')).bottom;
-      final navTop = tester.getTopLeft(find.byType(FrostedTabs)).dy;
-      expect(navTop - noteBottom, lessThanOrEqualTo(36));
-      expect(navTop - noteBottom, greaterThanOrEqualTo(12));
+      expect(844 - noteBottom, lessThanOrEqualTo(40));
+      expect(844 - noteBottom, greaterThanOrEqualTo(10));
     },
   );
   for (final size in [const Size(320, 640), const Size(390, 844)]) {
@@ -151,6 +152,8 @@ void main() {
       });
       await tester.pumpWidget(const BodyApp());
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('calendar-open-month-btn')));
+      await tester.pumpAndSettle();
       final pane = find.byKey(const ValueKey('day-records'));
       final calendar = find.byType(GridView);
       final paneRect = tester.getRect(pane);
@@ -178,4 +181,51 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets(
+    'month calendar lets users add weight and meal directly on empty dates',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      SharedPreferences.setMockInitialValues({
+        BodyStore.key: BodyData(height: 170, goal: 65).encode(),
+      });
+      await tester.pumpWidget(const BodyApp());
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('calendar-open-month-btn')));
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('month-day-add-weight')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('month-day-add-food')), findsOneWidget);
+
+      // Tap Add food -> opens quick meal options sheet.
+      await tester.tap(find.byKey(const ValueKey('month-day-add-food')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('home-food-quick-ai')), findsOneWidget);
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+
+      // Tap Add weight -> opens editor, save updates month calendar immediately.
+      await tester.tap(find.byKey(const ValueKey('month-day-add-weight')));
+      await tester.pumpAndSettle();
+      expect(find.text('记录身体变化'), findsOneWidget);
+      await tester.enterText(find.byType(TextFormField).at(0), '68.0');
+      await tester.tap(find.text('保存'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
+
+      expect(find.text('这一天还没有记录'), findsNothing);
+      expect(find.textContaining('68.0'), findsWidgets);
+      expect(
+        find.byKey(const ValueKey('month-day-add-weight')),
+        findsOneWidget,
+      );
+      expect(find.byKey(const ValueKey('month-day-add-food')), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

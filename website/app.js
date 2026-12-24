@@ -4,11 +4,11 @@ let release = null, toastTimer;
 const demo = lang === 'zh' ? '界面展示均为虚构演示数据' : 'Screens show fictional demo measurements';
 const mirrorReady = lang === 'zh' ? '国内高速镜像 · APK 直连下载' : 'China mirror · Direct APK';
 const screenNames = lang === 'zh'
-  ? {calendar: '身体日历', trend: '变化趋势', settings: '个人设置'}
-  : {calendar: 'Body calendar', trend: 'Trends', settings: 'Your settings'};
+  ? {calendar: '今日看板', trend: '变化趋势', settings: '个人设置'}
+  : {calendar: 'Today dashboard', trend: 'Trends', settings: 'Your settings'};
 
 function shot(page) {
-  return `/assets/${page}${lang === 'en' ? '-en' : ''}${mode === 'dark' ? '-dark' : ''}.webp?v=0.9.8`;
+  return `/assets/${page}${lang === 'en' ? '-en' : ''}${mode === 'dark' ? '-dark' : ''}.webp?v=0.9.12`;
 }
 function render() {
   document.querySelectorAll('[data-shot]').forEach(img => {
@@ -22,7 +22,7 @@ function render() {
 const systemTheme=matchMedia('(prefers-color-scheme: dark)');
 function updateThemeControls(){
  document.documentElement.dataset.theme=mode;
- document.querySelector('meta[name="theme-color"]').content=mode==='dark'?'#0e1816':'#f6f8f6';
+ document.querySelector('meta[name="theme-color"]').content=mode==='dark'?'#111316':'#f3f5f7';
  const button=document.getElementById('themeToggle');
  const label=lang==='zh'?(mode==='dark'?'切换到浅色':'切换到深色'):(mode==='dark'?'Switch to light mode':'Switch to dark mode');
  button.setAttribute('aria-label',label);button.title=label;button.setAttribute('aria-pressed',String(mode==='dark'));

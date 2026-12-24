@@ -443,16 +443,16 @@ void main() {
       expect(fab, findsOneWidget);
       await tester.tap(fab);
       await tester.pumpAndSettle();
-      expect(find.text('轻衡 AI'), findsOneWidget);
+      expect(find.text('Poise AI'), findsOneWidget);
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
 
       // 2. Trends button enters AiChatPage
       await tester.tap(find.text('趋势'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('轻衡 AI'));
+      await tester.tap(find.text('Poise AI'));
       await tester.pumpAndSettle();
-      expect(find.text('轻衡 AI'), findsOneWidget);
+      expect(find.text('Poise AI'), findsOneWidget);
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
 
@@ -462,9 +462,11 @@ void main() {
       final aiTile = find.byKey(const ValueKey('settings-ai-config'));
       await tester.scrollUntilVisible(
         aiTile,
-        160,
+        240,
         scrollable: find.byType(Scrollable).last,
       );
+      await tester.ensureVisible(aiTile);
+      await tester.pumpAndSettle();
       await tester.tap(aiTile);
       await tester.pumpAndSettle();
 
@@ -558,7 +560,7 @@ void main() {
         }
 
         // 4. Calendar hides AiFloatingButton when pinned.
-        await tester.tap(find.byKey(const ValueKey('nav-tab-日历')));
+        await tester.tap(find.byKey(const ValueKey('nav-tab-今日')));
         await tester.pumpAndSettle();
         expect(find.byType(AiFloatingButton), findsNothing);
 
@@ -590,7 +592,7 @@ void main() {
         await tester.pumpAndSettle();
 
         // Tapping AI Analysis on Trends switches to the docked tab instead of pushing a route.
-        await tester.tap(find.text(locale == 'zh' ? '轻衡 AI' : 'Poise AI'));
+        await tester.tap(find.text('Poise AI'));
         await tester.pumpAndSettle();
         expect(find.byType(BackButton), findsNothing);
         expect(find.byKey(const ValueKey('docked-ai-chat')), findsOneWidget);
@@ -616,7 +618,7 @@ void main() {
         expect(find.byKey(const ValueKey('nav-tab-AI')), findsNothing);
         expect(await service.loadPinnedTab(), isFalse);
 
-        await tester.tap(find.byKey(const ValueKey('nav-tab-日历')));
+        await tester.tap(find.byKey(const ValueKey('nav-tab-今日')));
         await tester.pumpAndSettle();
         expect(find.byType(AiFloatingButton), findsOneWidget);
 

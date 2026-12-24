@@ -1,6 +1,30 @@
 import 'dart:convert';
 import 'dart:math' as math;
 import 'ai_chart.dart';
+import 'nutrition_core.dart';
+
+class AiFoodLogBatch {
+  final String id;
+  final String? date; // YYYY-MM-DD (optional)
+  final MealType meal;
+  final List<FoodEntry> items;
+  final String notes;
+
+  const AiFoodLogBatch({
+    required this.id,
+    this.date,
+    required this.meal,
+    required this.items,
+    this.notes = '',
+  });
+
+  DateTime resolveDate({DateTime? now}) {
+    final base = now ?? DateTime.now();
+    final parsed = _parseDateOnly(date);
+    if (parsed != null) return parsed;
+    return DateTime(base.year, base.month, base.day);
+  }
+}
 
 enum AiScheduleActionType { calendarEvent, alarm }
 
@@ -178,15 +202,19 @@ class ParsedAiMessage {
   final String visibleText;
   final List<AiScheduleAction> actions;
   final List<AiChartSpec> charts;
+  final List<AiFoodLogBatch> foodLogs;
   final bool hasPendingActionsBlock;
   final bool hasPendingChartsBlock;
+  final bool hasPendingFoodBlock;
 
   const ParsedAiMessage({
     required this.visibleText,
     required this.actions,
     this.charts = const [],
+    this.foodLogs = const [],
     this.hasPendingActionsBlock = false,
     this.hasPendingChartsBlock = false,
+    this.hasPendingFoodBlock = false,
   });
 }
 
@@ -200,8 +228,13 @@ final _closedChartFencePattern = RegExp(
   caseSensitive: false,
 );
 
+final _closedFoodFencePattern = RegExp(
+  r'```\s*poise-foods?\b[^\n]*\r?\n([\s\S]*?)```',
+  caseSensitive: false,
+);
+
 final _openPoiseFencePattern = RegExp(
-  r'```\s*poise(?:-(actions?|charts?))?\b[\s\S]*$',
+  r'```\s*poise(?:-(actions?|charts?|foods?))?\b[\s\S]*$',
   caseSensitive: false,
 );
 
@@ -212,6 +245,7 @@ ParsedAiMessage parseAiMessageContent(String raw, {bool isStreaming = false}) {
 
   final actions = <AiScheduleAction>[];
   final charts = <AiChartSpec>[];
+  final foodLogs = <AiFoodLogBatch>[];
 
   var visible = raw.replaceAllMapped(_closedActionFencePattern, (match) {
     final body = match.group(1)?.trim() ?? '';
@@ -225,8 +259,16 @@ ParsedAiMessage parseAiMessageContent(String raw, {bool isStreaming = false}) {
     return '';
   });
 
+  visible = visible.replaceAllMapped(_closedFoodFencePattern, (match) {
+    final body = match.group(1)?.trim() ?? '';
+    final parsed = _parseFoodLogJson(body, index: foodLogs.length);
+    if (parsed != null) foodLogs.add(parsed);
+    return '';
+  });
+
   var hasPendingActions = false;
   var hasPendingCharts = false;
+  var hasPendingFood = false;
 
   // Handle unclosed poise fences (either still streaming or truncated output).
   while (true) {
@@ -234,9 +276,12 @@ ParsedAiMessage parseAiMessageContent(String raw, {bool isStreaming = false}) {
     if (openMatch == null) break;
     final tagKind = (openMatch.group(1) ?? '').toLowerCase();
     final isChartTag = tagKind.startsWith('chart');
+    final isFoodTag = tagKind.startsWith('food');
     if (isStreaming) {
       if (isChartTag) {
         hasPendingCharts = true;
+      } else if (isFoodTag) {
+        hasPendingFood = true;
       } else {
         hasPendingActions = true;
       }
@@ -249,22 +294,27 @@ ParsedAiMessage parseAiMessageContent(String raw, {bool isStreaming = false}) {
     final maybeJson = tail.substring(newlineIdx + 1).trim();
     if (isChartTag) {
       charts.addAll(parseChartsJson(maybeJson, startIndex: charts.length));
+    } else if (isFoodTag) {
+      final parsed = _parseFoodLogJson(maybeJson, index: foodLogs.length);
+      if (parsed != null) foodLogs.add(parsed);
     } else {
       actions.addAll(_parseActionsJson(maybeJson, startIndex: actions.length));
     }
     visible = visible.substring(0, openMatch.start);
   }
 
-  if (isStreaming && !hasPendingActions && !hasPendingCharts) {
+  if (isStreaming && !hasPendingActions && !hasPendingCharts && !hasPendingFood) {
     // Hide partial opening fence like "```p" / "```poise-" at the very end while streaming.
     final partialFence = RegExp(
-      r'```\s*p(?:o(?:i(?:s(?:e(?:-(?:a(?:c(?:t(?:i(?:o(?:n(?:s)?)?)?)?)?)?|c(?:h(?:a(?:r(?:t(?:s)?)?)?)?)?))?)?)?)?)?$',
+      r'```\s*p(?:o(?:i(?:s(?:e(?:-(?:a(?:c(?:t(?:i(?:o(?:n(?:s)?)?)?)?)?)?|c(?:h(?:a(?:r(?:t(?:s)?)?)?)?)?|f(?:o(?:o(?:d(?:s)?)?)?)?))?)?)?)?)?$',
       caseSensitive: false,
     ).firstMatch(visible);
     if (partialFence != null) {
       final matched = partialFence.group(0)?.toLowerCase() ?? '';
       if (matched.contains('-c')) {
         hasPendingCharts = true;
+      } else if (matched.contains('-f')) {
+        hasPendingFood = true;
       } else {
         hasPendingActions = true;
       }
@@ -276,9 +326,58 @@ ParsedAiMessage parseAiMessageContent(String raw, {bool isStreaming = false}) {
     visibleText: visible.trim(),
     actions: actions.length > 12 ? actions.sublist(0, 12) : actions,
     charts: charts.length > 3 ? charts.sublist(0, 3) : charts,
+    foodLogs: foodLogs.length > 3 ? foodLogs.sublist(0, 3) : foodLogs,
     hasPendingActionsBlock: hasPendingActions,
     hasPendingChartsBlock: hasPendingCharts,
+    hasPendingFoodBlock: hasPendingFood,
   );
+}
+
+MealType _parseMealType(String? raw) {
+  final v = (raw ?? '').trim().toLowerCase();
+  return switch (v) {
+    'breakfast' || '早餐' => MealType.breakfast,
+    'lunch' || '午餐' => MealType.lunch,
+    'dinner' || '晚餐' => MealType.dinner,
+    'snack' || '加餐' || 'snacks' => MealType.snack,
+    _ => MealType.snack,
+  };
+}
+
+AiFoodLogBatch? _parseFoodLogJson(String raw, {required int index}) {
+  if (raw.isEmpty) return null;
+  dynamic decoded;
+  try {
+    decoded = jsonDecode(raw);
+  } catch (_) {
+    final objStart = raw.indexOf('{');
+    final objEnd = raw.lastIndexOf('}');
+    if (objStart != -1 && objEnd > objStart) {
+      try {
+        decoded = jsonDecode(raw.substring(objStart, objEnd + 1));
+      } catch (_) {}
+    }
+  }
+  if (decoded is! Map) return null;
+  final map = Map<String, dynamic>.from(decoded);
+  final meal = _parseMealType(map['meal']?.toString());
+  final rawDate = map['date']?.toString().trim();
+  final date =
+      rawDate != null && _parseDateOnly(rawDate) != null ? rawDate : null;
+  try {
+    final draft = AiFoodDraft.fromModelText(jsonEncode(map), meal: meal);
+    if (draft.items.isEmpty) return null;
+    final idRaw = map['id']?.toString().trim();
+    return AiFoodLogBatch(
+      id: (idRaw != null && idRaw.isNotEmpty) ? idRaw : 'food-$index',
+      date: date,
+      meal: meal,
+      items: draft.items,
+      notes: draft.notes,
+    );
+  } catch (_) {
+    return null;
+  }
 }
 
 List<AiScheduleAction> _parseActionsJson(String raw, {int startIndex = 0}) {

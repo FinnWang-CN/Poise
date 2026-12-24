@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math';
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -11,23 +13,33 @@ import 'ai_service.dart';
 import 'design.dart';
 import 'language.dart';
 import 'model.dart';
+import 'nutrition_core.dart';
+import 'photo_compress.dart';
 
 class AiChatPage extends StatefulWidget {
   final BodyData data;
+  final FoodData? foodData;
   final int initialRange;
   final GeminiBodyService? service;
   final AiScheduler? scheduler;
   final VoidCallback? onConfigUpdated;
+  final Future<bool> Function(DateTime day, List<FoodEntry> entries)?
+  onSaveFoodEntries;
+  final Future<({Uint8List bytes, String name, String? extension})?> Function()?
+  pickPhotoOverride;
   final bool embedded;
   final int configVersion;
 
   const AiChatPage({
     super.key,
     required this.data,
+    this.foodData,
     this.initialRange = 30,
     this.service,
     this.scheduler,
     this.onConfigUpdated,
+    this.onSaveFoodEntries,
+    this.pickPhotoOverride,
     this.embedded = false,
     this.configVersion = 0,
   });
@@ -66,6 +78,14 @@ class _AiChatPageState extends State<AiChatPage> {
   final Map<String, Set<String>> _deselectedActions = {};
   final Set<String> _busyActionKeys = {};
   final Set<String> _calendarFallbackMessages = {};
+  final Map<String, Uint8List> _sentImageThumbs = {};
+  final Map<String, MealType> _foodMealOverrides = {};
+  final Map<String, Set<int>> _deselectedFoodIndices = {};
+  Uint8List? _attachedImageBytes;
+  String? _attachedImageMime;
+  String? _attachedImageName;
+  bool _attachedImageCompressed = false;
+  bool _pickingPhoto = false;
 
   @override
   void initState() {
@@ -283,19 +303,85 @@ class _AiChatPageState extends State<AiChatPage> {
     await _service.saveChatHistory(_messages);
   }
 
+  Future<void> _pickChatPhoto() async {
+    if (_pickingPhoto || _streaming) return;
+    setState(() => _pickingPhoto = true);
+    try {
+      Uint8List? bytes;
+      String name = '';
+      String? extension;
+      if (widget.pickPhotoOverride != null) {
+        final picked = await widget.pickPhotoOverride!();
+        if (picked == null) return;
+        bytes = picked.bytes;
+        name = picked.name;
+        extension = picked.extension;
+      } else {
+        final result = await FilePicker.platform.pickFiles(
+          type: FileType.image,
+          withData: true,
+        );
+        if (result == null || result.files.isEmpty) return;
+        final file = result.files.first;
+        bytes = file.bytes;
+        name = file.name;
+        extension = file.extension;
+      }
+      if (bytes == null || bytes.isEmpty) {
+        _showMessage('未能读取所选图片，请换一张重试。');
+        return;
+      }
+      final prepared = await preparePhotoForAi(
+        bytes: bytes,
+        extension: extension,
+      );
+      if (!mounted) return;
+      setState(() {
+        _attachedImageBytes = prepared.bytes;
+        _attachedImageMime = prepared.mimeType;
+        _attachedImageName = name.isEmpty ? tr(context, '已选择照片') : name;
+        _attachedImageCompressed = prepared.compressed;
+      });
+    } on FormatException catch (e) {
+      _showMessage(e.message);
+    } catch (_) {
+      _showMessage('选择图片失败，请稍后重试。');
+    } finally {
+      if (mounted) setState(() => _pickingPhoto = false);
+    }
+  }
+
+  void _clearAttachedPhoto() {
+    setState(() {
+      _attachedImageBytes = null;
+      _attachedImageMime = null;
+      _attachedImageName = null;
+      _attachedImageCompressed = false;
+    });
+  }
+
   Future<void> _sendText([String? overrideText]) async {
     if (_streaming) return;
     final raw = (overrideText ?? _inputController.text).trim();
-    if (raw.isEmpty) return;
+    final photoBytes = overrideText == null ? _attachedImageBytes : null;
+    final photoMime = overrideText == null ? _attachedImageMime : null;
+    final hasImage = photoBytes != null && photoBytes.isNotEmpty;
+    if (raw.isEmpty && !hasImage) return;
 
     final hasKey = _apiKey != null && _apiKey!.trim().isNotEmpty;
     if (!hasKey) {
-      await _openConfig(sendAfterSave: raw);
+      await _openConfig(sendAfterSave: raw.isEmpty ? null : raw);
       return;
     }
 
     if (overrideText == null) {
       _inputController.clear();
+      if (hasImage) {
+        _attachedImageBytes = null;
+        _attachedImageMime = null;
+        _attachedImageName = null;
+        _attachedImageCompressed = false;
+      }
     }
 
     final now = DateTime.now();
@@ -308,7 +394,11 @@ class _AiChatPageState extends State<AiChatPage> {
       rangeDays: _range,
       model: _config.model,
       providerName: _config.meta.label,
+      hasImage: hasImage,
     );
+    if (hasImage) {
+      _sentImageThumbs[userMsg.id] = photoBytes;
+    }
     final assistantId =
         'a-${now.microsecondsSinceEpoch}-${Random().nextInt(1 << 20)}';
     final assistantPlaceholder = AiChatMessage(
@@ -331,10 +421,13 @@ class _AiChatPageState extends State<AiChatPage> {
     final buffer = StringBuffer();
     final stream = _service.sendChatMessageStream(
       data: widget.data,
+      foodData: widget.foodData,
       rangeDays: _range,
       english: isEnglish(context),
       history: historyBefore,
       userMessage: raw,
+      imageBase64: hasImage ? base64Encode(photoBytes) : null,
+      imageMimeType: photoMime,
       apiKeyOverride: _apiKey,
       configOverride: _config,
     );
@@ -852,7 +945,7 @@ class _AiChatPageState extends State<AiChatPage> {
       appBar: AppBar(
         title: FittedBox(
           fit: BoxFit.scaleDown,
-          child: Text(tr(context, '轻衡 AI')),
+          child: Text(tr(context, 'Poise AI')),
         ),
         actions: [
           if (_messages.isNotEmpty)
@@ -1005,6 +1098,7 @@ class _AiChatPageState extends State<AiChatPage> {
   }) {
     final isUser = msg.role == 'user';
     if (isUser) {
+      final thumb = _sentImageThumbs[msg.id];
       return Align(
         alignment: Alignment.centerRight,
         child: Container(
@@ -1014,9 +1108,60 @@ class _AiChatPageState extends State<AiChatPage> {
             color: p.accentColor,
             borderRadius: BorderRadius.circular(18),
           ),
-          child: Text(
-            msg.text,
-            style: TextStyle(fontSize: 14, height: 1.45, color: p.onAccent),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (thumb != null) ...[
+                ClipRRect(
+                  borderRadius: BorderRadius.circular(12),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(
+                      maxWidth: 180,
+                      maxHeight: 160,
+                    ),
+                    child: Image.memory(thumb, fit: BoxFit.cover),
+                  ),
+                ),
+                if (msg.text.isNotEmpty) const SizedBox(height: 8),
+              ] else if (msg.hasImage) ...[
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: p.onAccent.withValues(alpha: .16),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(CupertinoIcons.photo, size: 12, color: p.onAccent),
+                      const SizedBox(width: 4),
+                      Text(
+                        tr(context, '已附照片'),
+                        style: TextStyle(
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          color: p.onAccent,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                if (msg.text.isNotEmpty) const SizedBox(height: 6),
+              ],
+              if (msg.text.isNotEmpty)
+                Text(
+                  msg.text,
+                  style: TextStyle(
+                    fontSize: 14,
+                    height: 1.45,
+                    color: p.onAccent,
+                  ),
+                ),
+            ],
           ),
         ),
       );
@@ -1028,7 +1173,8 @@ class _AiChatPageState extends State<AiChatPage> {
         isStreamingThis &&
         parsed.visibleText.isEmpty &&
         !parsed.hasPendingActionsBlock &&
-        !parsed.hasPendingChartsBlock;
+        !parsed.hasPendingChartsBlock &&
+        !parsed.hasPendingFoodBlock;
 
     return Align(
       alignment: Alignment.centerLeft,
@@ -1142,6 +1288,38 @@ class _AiChatPageState extends State<AiChatPage> {
               if (!isStreamingThis && parsed.actions.isNotEmpty) ...[
                 if (parsed.visibleText.isNotEmpty) const SizedBox(height: 10),
                 _actionsConfirmationCard(p, msg, parsed.actions),
+              ],
+              if (isStreamingThis && parsed.hasPendingFoodBlock) ...[
+                if (parsed.visibleText.isNotEmpty) const SizedBox(height: 10),
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: 12,
+                      height: 12,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 1.8,
+                        color: p.accentColor,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Flexible(
+                      child: Text(
+                        tr(context, '正在整理餐食记录…'),
+                        style: TextStyle(fontSize: 12, color: p.secondary),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+              if (!isStreamingThis && parsed.foodLogs.isNotEmpty) ...[
+                for (var i = 0; i < parsed.foodLogs.length; i++) ...[
+                  if (parsed.visibleText.isNotEmpty ||
+                      parsed.actions.isNotEmpty ||
+                      i > 0)
+                    const SizedBox(height: 10),
+                  _foodLogConfirmationCard(p, msg, parsed.foodLogs[i]),
+                ],
               ],
             ],
             if (!waitingFirstToken && !isStreamingThis) ...[
@@ -1661,6 +1839,320 @@ class _AiChatPageState extends State<AiChatPage> {
     ),
   );
 
+  Widget _foodLogConfirmationCard(
+    AppPalette p,
+    AiChatMessage msg,
+    AiFoodLogBatch batch,
+  ) {
+    final batchKey = '${msg.id}:${batch.id}';
+    final statusKey = 'food:${batch.id}';
+    final isSaved = msg.actionStatuses[statusKey] == 'saved';
+    final isBusy = _busyActionKeys.contains(batchKey);
+    final selectedMeal = _foodMealOverrides[batchKey] ?? batch.meal;
+    final deselected = _deselectedFoodIndices[batchKey] ?? const <int>{};
+    final targetDate = batch.resolveDate(now: msg.createdAt);
+    final canSave = widget.onSaveFoodEntries != null;
+
+    String fmtAmount(FoodEntry e) {
+      final a =
+          e.amount == e.amount.roundToDouble()
+              ? e.amount.round().toString()
+              : e.amount.toStringAsFixed(1);
+      return '$a ${e.unit}';
+    }
+
+    Future<void> handleSave() async {
+      if (!canSave || isBusy || isSaved) return;
+      final selectedItems = <FoodEntry>[
+        for (var i = 0; i < batch.items.length; i++)
+          if (!deselected.contains(i))
+            batch.items[i].copyWith(
+              meal: selectedMeal,
+              id:
+                  'ai-chat-${DateTime.now().microsecondsSinceEpoch}-${Random().nextInt(1 << 20)}-$i',
+            ),
+      ];
+      if (selectedItems.isEmpty) {
+        _showMessage('请至少勾选一项食物。');
+        return;
+      }
+      setState(() => _busyActionKeys.add(batchKey));
+      var ok = false;
+      try {
+        ok = await widget.onSaveFoodEntries!(targetDate, selectedItems);
+      } catch (_) {
+        ok = false;
+      } finally {
+        if (mounted) {
+          setState(() => _busyActionKeys.remove(batchKey));
+        }
+      }
+      if (!mounted) return;
+      if (ok) {
+        await _recordActionStatuses(msg.id, {statusKey: 'saved'});
+        _showMessage('已写入饮食记录');
+      } else {
+        _showMessage('保存失败，请重试');
+      }
+    }
+
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: p.raised,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: p.line, width: .7),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.restaurant_rounded, size: 15, color: p.accentColor),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  tr(context, 'AI 餐食记录'),
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                    color: p.text,
+                  ),
+                ),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                decoration: BoxDecoration(
+                  color: p.accentColor.withValues(alpha: .12),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  dateLabel(targetDate),
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w600,
+                    color: p.accentColor,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 4,
+            children: [
+              for (final m in MealType.values)
+                ChoiceChip(
+                  label: Text(tr(context, m.label)),
+                  selected: selectedMeal == m,
+                  visualDensity: VisualDensity.compact,
+                  materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  labelStyle: const TextStyle(fontSize: 11),
+                  onSelected:
+                      isSaved || isBusy
+                          ? null
+                          : (_) => setState(
+                            () => _foodMealOverrides[batchKey] = m,
+                          ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          for (var i = 0; i < batch.items.length; i++) ...[
+            Builder(
+              builder: (_) {
+                final item = batch.items[i];
+                final checked = !deselected.contains(i);
+                final macroParts = <String>[
+                  if (item.protein != null)
+                    tr(context, '蛋白 ${item.protein!.round()} g'),
+                  if (item.carbs != null)
+                    tr(context, '碳水 ${item.carbs!.round()} g'),
+                  if (item.fat != null)
+                    tr(context, '脂肪 ${item.fat!.round()} g'),
+                ];
+                final confColor = switch (item.confidence) {
+                  'high' => p.greenAccent,
+                  'low' => p.warmAccent,
+                  _ => p.accentColor,
+                };
+                return Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: Checkbox(
+                          value: checked,
+                          materialTapTargetSize:
+                              MaterialTapTargetSize.shrinkWrap,
+                          onChanged:
+                              isSaved || isBusy
+                                  ? null
+                                  : (_) => setState(() {
+                                    final s = _deselectedFoodIndices
+                                        .putIfAbsent(batchKey, () => <int>{});
+                                    if (!s.add(i)) s.remove(i);
+                                  }),
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 2,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  item.name,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                    color: p.text,
+                                  ),
+                                ),
+                                Text(
+                                  fmtAmount(item),
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: p.secondary,
+                                  ),
+                                ),
+                                if (item.kcal != null)
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 1.5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: p.accentColor.withValues(
+                                        alpha: .14,
+                                      ),
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      '${item.kcal!.round()} kcal',
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: p.accentColor,
+                                      ),
+                                    ),
+                                  ),
+                              ],
+                            ),
+                            if (macroParts.isNotEmpty ||
+                                item.confidence.isNotEmpty)
+                              Padding(
+                                padding: const EdgeInsets.only(top: 2),
+                                child: Wrap(
+                                  spacing: 6,
+                                  runSpacing: 2,
+                                  children: [
+                                    if (macroParts.isNotEmpty)
+                                      Text(
+                                        macroParts.join(' · '),
+                                        style: TextStyle(
+                                          fontSize: 11,
+                                          color: p.secondary,
+                                        ),
+                                      ),
+                                    Text(
+                                      tr(
+                                        context,
+                                        item.confidence == 'high'
+                                            ? '置信度高'
+                                            : item.confidence == 'low'
+                                            ? '请核对份量'
+                                            : '置信度中',
+                                      ),
+                                      style: TextStyle(
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: confColor,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            if (item.note.isNotEmpty)
+                              Text(
+                                item.note,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  color: p.secondary,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              },
+            ),
+          ],
+          if (batch.notes.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 2, bottom: 6),
+              child: Text(
+                batch.notes,
+                style: TextStyle(fontSize: 11, color: p.secondary),
+              ),
+            ),
+          const SizedBox(height: 6),
+          if (isSaved)
+            Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(
+                  CupertinoIcons.checkmark_circle_fill,
+                  size: 16,
+                  color: p.greenAccent,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  tr(context, '已写入饮食记录'),
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: p.greenAccent,
+                  ),
+                ),
+              ],
+            )
+          else
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton.icon(
+                key: ValueKey('ai-chat-food-save-${batch.id}'),
+                onPressed: (!canSave || isBusy) ? null : handleSave,
+                icon:
+                    isBusy
+                        ? SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: p.onAccent,
+                          ),
+                        )
+                        : const Icon(CupertinoIcons.checkmark_alt, size: 16),
+                label: Text(tr(context, '确认写入饮食记录')),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+
   Widget _composer(AppPalette p, bool hasKey) => Container(
     decoration: BoxDecoration(
       color: p.surface,
@@ -1674,9 +2166,98 @@ class _AiChatPageState extends State<AiChatPage> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (_attachedImageBytes != null) ...[
+              Container(
+                width: double.infinity,
+                margin: const EdgeInsets.only(bottom: 8),
+                padding: const EdgeInsets.all(8),
+                decoration: BoxDecoration(
+                  color: p.raised,
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                child: Row(
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: Image.memory(
+                        _attachedImageBytes!,
+                        width: 44,
+                        height: 44,
+                        fit: BoxFit.cover,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            _attachedImageName ?? tr(context, '已选择照片'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12, color: p.text),
+                          ),
+                          if (_attachedImageCompressed) ...[
+                            const SizedBox(height: 3),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 1.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: p.greenAccent.withValues(alpha: .14),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                tr(context, '已自动压缩'),
+                                style: TextStyle(
+                                  fontSize: 10,
+                                  fontWeight: FontWeight.w600,
+                                  color: p.greenAccent,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: tr(context, '移除照片'),
+                      onPressed: _streaming ? null : _clearAttachedPhoto,
+                      visualDensity: VisualDensity.compact,
+                      constraints: const BoxConstraints(
+                        minWidth: 30,
+                        minHeight: 30,
+                      ),
+                      padding: EdgeInsets.zero,
+                      icon: const Icon(CupertinoIcons.xmark_circle, size: 18),
+                    ),
+                  ],
+                ),
+              ),
+            ],
             Row(
               crossAxisAlignment: CrossAxisAlignment.end,
               children: [
+                IconButton(
+                  key: const ValueKey('ai-chat-pick-photo'),
+                  tooltip: tr(context, '添加食物照片'),
+                  onPressed:
+                      (_streaming || _pickingPhoto) ? null : _pickChatPhoto,
+                  visualDensity: VisualDensity.compact,
+                  constraints: const BoxConstraints(
+                    minWidth: 36,
+                    minHeight: 36,
+                  ),
+                  padding: EdgeInsets.zero,
+                  icon: Icon(
+                    CupertinoIcons.photo,
+                    size: 20,
+                    color: p.secondary,
+                  ),
+                ),
+                const SizedBox(width: 4),
                 Expanded(
                   child: TextField(
                     key: const ValueKey('ai-chat-input'),
@@ -1690,7 +2271,7 @@ class _AiChatPageState extends State<AiChatPage> {
                       hintText: tr(
                         context,
                         hasKey
-                            ? '问问体重趋势，或让我排日程、设闹钟…'
+                            ? '问问趋势、发食物照片记餐，或设日程闹钟…'
                             : '点击右侧发送或先配置 API Key…',
                       ),
                       hintStyle: TextStyle(

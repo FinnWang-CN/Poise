@@ -1,11 +1,14 @@
+import 'dart:math' as math;
 import 'dart:ui' as ui;
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'design.dart';
+import 'food_charts.dart';
 import 'language.dart';
 import 'model.dart';
+import 'nutrition_core.dart';
 import 'poise_charts.dart';
 
 class MonthlyCalendarStats {
@@ -22,6 +25,7 @@ class MonthlyCalendarStats {
   final double? lowestWeight;
   final DateTime? lowestDay;
   final double? avgWeight;
+  final double? avgFat;
   final String weightUnit;
 
   const MonthlyCalendarStats({
@@ -38,6 +42,7 @@ class MonthlyCalendarStats {
     required this.lowestWeight,
     required this.lowestDay,
     required this.avgWeight,
+    this.avgFat,
     required this.weightUnit,
   });
 }
@@ -50,19 +55,27 @@ MonthlyCalendarStats computeMonthlyCalendarStats({
 }) {
   final viewData = data.forLanguage(english: english);
   final normalizedMonth = DateTime(month.year, month.month);
-  final daysInMonth = DateTime(normalizedMonth.year, normalizedMonth.month + 1, 0).day;
+  final daysInMonth =
+      DateTime(normalizedMonth.year, normalizedMonth.month + 1, 0).day;
   final dailyWeights = <DateTime, double>{};
   final loggedDates = <DateTime>[];
   var recordCount = 0;
+  var fatSum = 0.0;
+  var fatCount = 0;
 
   for (var d = 1; d <= daysInMonth; d++) {
     final day = DateTime(normalizedMonth.year, normalizedMonth.month, d);
     final entries = viewData.onDay(day, period);
     if (entries.isEmpty) continue;
     recordCount += entries.length;
-    final val = viewData.displayWeight(entries.last.kg);
+    final last = entries.last;
+    final val = viewData.displayWeight(last.kg);
     dailyWeights[day] = val;
     loggedDates.add(day);
+    if (last.fat != null && last.fat!.isFinite && last.fat! > 0) {
+      fatSum += last.fat!;
+      fatCount++;
+    }
   }
 
   var longestStreak = 0;
@@ -117,6 +130,7 @@ MonthlyCalendarStats computeMonthlyCalendarStats({
     lowestWeight: lowestWeight,
     lowestDay: lowestDay,
     avgWeight: avgWeight,
+    avgFat: fatCount == 0 ? null : fatSum / fatCount,
     weightUnit: viewData.unit,
   );
 }
@@ -246,24 +260,365 @@ String buildBodyRecordsCsv({
   return sb.toString();
 }
 
+class _MonthlyPosterPalette {
+  final bool dark;
+  final Color bgTop;
+  final Color bgBottom;
+  final Color glow;
+  final Color heroTop;
+  final Color heroBottom;
+  final Color card;
+  final Color cardBorder;
+  final Color divider;
+  final Color shadow;
+  final Color primary;
+  final Color onPrimary;
+  final Color warm;
+  final Color red;
+  final Color cyan;
+  final Color text;
+  final Color muted;
+
+  const _MonthlyPosterPalette({
+    required this.dark,
+    required this.bgTop,
+    required this.bgBottom,
+    required this.glow,
+    required this.heroTop,
+    required this.heroBottom,
+    required this.card,
+    required this.cardBorder,
+    required this.divider,
+    required this.shadow,
+    required this.primary,
+    required this.onPrimary,
+    required this.warm,
+    required this.red,
+    required this.cyan,
+    required this.text,
+    required this.muted,
+  });
+
+  factory _MonthlyPosterPalette.of(bool dark) {
+    if (dark) {
+      return _MonthlyPosterPalette(
+        dark: true,
+        bgTop: const Color(0xFF101317),
+        bgBottom: const Color(0xFF13191D),
+        glow: const Color(0xFF1FD192).withValues(alpha: .12),
+        heroTop: const Color(0xFF162621),
+        heroBottom: const Color(0xFF1B1F26),
+        card: const Color(0xFF1B1F26),
+        cardBorder: Colors.white.withValues(alpha: .07),
+        divider: Colors.white.withValues(alpha: .08),
+        shadow: Colors.black.withValues(alpha: .28),
+        primary: const Color(0xFF1FD192),
+        onPrimary: const Color(0xFF0B1A14),
+        warm: const Color(0xFFFFA052),
+        red: const Color(0xFFFF6B6B),
+        cyan: const Color(0xFF4DB5E8),
+        text: const Color(0xFFF2F4F7),
+        muted: const Color(0xFF8A929D),
+      );
+    }
+    return _MonthlyPosterPalette(
+      dark: false,
+      bgTop: const Color(0xFFF2F5F7),
+      bgBottom: const Color(0xFFEBF3F0),
+      glow: const Color(0xFF00B578).withValues(alpha: .10),
+      heroTop: const Color(0xFFEFFAF5),
+      heroBottom: const Color(0xFFFFFFFF),
+      card: const Color(0xFFFFFFFF),
+      cardBorder: const Color(0xFFE4ECE9),
+      divider: const Color(0xFFE5ECE9),
+      shadow: const Color(0x0A14191F),
+      primary: const Color(0xFF00B578),
+      onPrimary: const Color(0xFFFFFFFF),
+      warm: const Color(0xFFFF7D29),
+      red: const Color(0xFFF04E4E),
+      cyan: const Color(0xFF2D9CDB),
+      text: const Color(0xFF14191F),
+      muted: const Color(0xFF7F8892),
+    );
+  }
+
+  Color statusColor(NutrientStatus? status) => switch (status) {
+    NutrientStatus.ideal => primary,
+    NutrientStatus.low || NutrientStatus.high => warm,
+    NutrientStatus.severeLow || NutrientStatus.severeHigh => red,
+    null => primary,
+  };
+}
+
+class _MonthlyPosterSparkline extends StatelessWidget {
+  final Map<DateTime, double> dailyWeights;
+  final int totalDaysInMonth;
+  final DateTime? lowestDay;
+  final double? goalWeight;
+  final bool english;
+  final String enShortMonth;
+  final _MonthlyPosterPalette palette;
+
+  const _MonthlyPosterSparkline({
+    required this.dailyWeights,
+    required this.totalDaysInMonth,
+    required this.lowestDay,
+    required this.goalWeight,
+    required this.english,
+    required this.enShortMonth,
+    required this.palette,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final fontFamily = DefaultTextStyle.of(context).style.fontFamily ?? 'NotoSansSC';
+    return SizedBox(
+      height: 54,
+      width: double.infinity,
+      child: CustomPaint(
+        painter: _MonthlyPosterSparklinePainter(
+          dailyWeights: dailyWeights,
+          totalDaysInMonth: totalDaysInMonth,
+          lowestDay: lowestDay,
+          goalWeight: goalWeight,
+          english: english,
+          enShortMonth: enShortMonth,
+          palette: palette,
+          fontFamily: fontFamily,
+        ),
+      ),
+    );
+  }
+}
+
+class _MonthlyPosterSparklinePainter extends CustomPainter {
+  final Map<DateTime, double> dailyWeights;
+  final int totalDaysInMonth;
+  final DateTime? lowestDay;
+  final double? goalWeight;
+  final bool english;
+  final String enShortMonth;
+  final _MonthlyPosterPalette palette;
+  final String fontFamily;
+
+  _MonthlyPosterSparklinePainter({
+    required this.dailyWeights,
+    required this.totalDaysInMonth,
+    required this.lowestDay,
+    required this.goalWeight,
+    required this.english,
+    required this.enShortMonth,
+    required this.palette,
+    required this.fontFamily,
+  });
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (dailyWeights.length < 2 || size.width <= 20 || size.height <= 24) return;
+    final entries =
+        dailyWeights.entries.toList()..sort((a, b) => a.key.compareTo(b.key));
+    final vals = entries.map((e) => e.value).toList();
+    final minData = vals.reduce(math.min);
+    final maxData = vals.reduce(math.max);
+    final span = maxData - minData;
+
+    final includeGoal =
+        goalWeight != null &&
+        goalWeight!.isFinite &&
+        goalWeight! >= minData - span * 0.5 - 3 &&
+        goalWeight! <= maxData + span * 0.5 + 3;
+
+    var minY = includeGoal ? math.min(minData, goalWeight!) : minData;
+    var maxY = includeGoal ? math.max(maxData, goalWeight!) : maxData;
+    final ySpan = maxY - minY;
+    final padY = ySpan < 0.3 ? 1.0 : ySpan * 0.18;
+    minY -= padY;
+    maxY += padY;
+    final yRange = math.max(0.1, maxY - minY);
+
+    const padL = 6.0;
+    const padR = 6.0;
+    const padT = 8.0;
+    const padB = 16.0;
+    final plot = Rect.fromLTRB(padL, padT, size.width - padR, size.height - padB);
+    final denomX = math.max(1, totalDaysInMonth - 1);
+
+    Offset ptFor(MapEntry<DateTime, double> e) {
+      final tx = ((e.key.day - 1) / denomX).clamp(0.0, 1.0);
+      final ty = ((e.value - minY) / yRange).clamp(0.0, 1.0);
+      return Offset(plot.left + tx * plot.width, plot.bottom - ty * plot.height);
+    }
+
+    final pts = entries.map(ptFor).toList();
+
+    // Subtle warm-amber dashed goal hairline if within visual band.
+    if (includeGoal) {
+      final gy =
+          plot.bottom -
+          (((goalWeight! - minY) / yRange).clamp(0.0, 1.0)) * plot.height;
+      final dashPaint =
+          Paint()
+            ..color = palette.warm.withValues(alpha: .65)
+            ..strokeWidth = 1.0;
+      var x = plot.left;
+      while (x < plot.right) {
+        final nx = math.min(x + 4.0, plot.right);
+        canvas.drawLine(Offset(x, gy), Offset(nx, gy), dashPaint);
+        x += 7.0;
+      }
+    }
+
+    // Build smooth cubic Bezier path.
+    final linePath = Path()..moveTo(pts.first.dx, pts.first.dy);
+    if (pts.length == 2) {
+      linePath.lineTo(pts.last.dx, pts.last.dy);
+    } else {
+      for (var i = 0; i < pts.length - 1; i++) {
+        final p1 = pts[i];
+        final p2 = pts[i + 1];
+        final midX = (p1.dx + p2.dx) / 2;
+        linePath.cubicTo(midX, p1.dy, midX, p2.dy, p2.dx, p2.dy);
+      }
+    }
+
+    final fillPath =
+        Path.from(linePath)
+          ..lineTo(pts.last.dx, plot.bottom)
+          ..lineTo(pts.first.dx, plot.bottom)
+          ..close();
+
+    canvas.drawPath(
+      fillPath,
+      Paint()
+        ..shader = ui.Gradient.linear(
+          Offset(0, plot.top),
+          Offset(0, plot.bottom),
+          [
+            palette.primary.withValues(alpha: palette.dark ? .26 : .20),
+            palette.primary.withValues(alpha: 0.0),
+          ],
+        ),
+    );
+
+    canvas.drawPath(
+      linePath,
+      Paint()
+        ..color = palette.primary
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.1
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round,
+    );
+
+    // Highlight lowest day dot if distinct from latest day.
+    if (lowestDay != null) {
+      final lowIdx = entries.indexWhere((e) => e.key == lowestDay);
+      if (lowIdx >= 0 && lowIdx < entries.length - 1) {
+        final lp = pts[lowIdx];
+        canvas.drawCircle(lp, 4.0, Paint()..color = palette.heroBottom);
+        canvas.drawCircle(
+          lp,
+          3.2,
+          Paint()
+            ..color = palette.primary
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = 1.6,
+        );
+      }
+    }
+
+    // Glowing ringed latest dot.
+    final lastPt = pts.last;
+    canvas.drawCircle(
+      lastPt,
+      6.5,
+      Paint()..color = palette.primary.withValues(alpha: .20),
+    );
+    canvas.drawCircle(lastPt, 3.6, Paint()..color = palette.primary);
+    canvas.drawCircle(
+      lastPt,
+      3.6,
+      Paint()
+        ..color = palette.card
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.4,
+    );
+
+    // Subtle start/end captions without clipping or overlapping.
+    final capStyle = TextStyle(
+      fontFamily: fontFamily,
+      fontSize: 8.5,
+      fontWeight: FontWeight.w600,
+      color: palette.muted,
+      fontFeatures: const [ui.FontFeature.tabularFigures()],
+    );
+    final first = entries.first;
+    final last = entries.last;
+    final startLabel =
+        english
+            ? '$enShortMonth ${first.key.day} · ${first.value.toStringAsFixed(1)}'
+            : '${first.key.day}日 ${first.value.toStringAsFixed(1)}';
+    final endLabel =
+        english
+            ? '$enShortMonth ${last.key.day} · ${last.value.toStringAsFixed(1)}'
+            : '${last.key.day}日 ${last.value.toStringAsFixed(1)}';
+
+    final tpStart = TextPainter(
+      text: TextSpan(text: startLabel, style: capStyle),
+      textDirection: ui.TextDirection.ltr,
+    )..layout();
+    final tpEnd = TextPainter(
+      text: TextSpan(
+        text: endLabel,
+        style: capStyle.copyWith(color: palette.text.withValues(alpha: .78)),
+      ),
+      textDirection: ui.TextDirection.ltr,
+    )..layout();
+
+    final capY = size.height - tpStart.height;
+    tpStart.paint(canvas, Offset(plot.left, capY));
+    final endX = math.max(
+      plot.left + tpStart.width + 8,
+      plot.right - tpEnd.width,
+    );
+    if (endX + tpEnd.width <= size.width) {
+      tpEnd.paint(canvas, Offset(endX, capY));
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _MonthlyPosterSparklinePainter old) =>
+      old.dailyWeights != dailyWeights ||
+      old.totalDaysInMonth != totalDaysInMonth ||
+      old.lowestDay != lowestDay ||
+      old.goalWeight != goalWeight ||
+      old.palette.dark != palette.dark ||
+      old.english != english;
+}
+
 class PoiseCalendarPoster extends StatelessWidget {
   final BodyData data;
   final MonthlyCalendarStats stats;
   final bool dark;
+  final FoodPeriodStats? foodStats;
+  final NutrientBand? calorieTarget;
+  final bool calorieMode;
 
   const PoiseCalendarPoster({
     super.key,
     required this.data,
     required this.stats,
     this.dark = true,
+    this.foodStats,
+    this.calorieTarget,
+    this.calorieMode = false,
   });
 
   @override
   Widget build(BuildContext context) {
     final english = isEnglish(context);
-    final p = PoiseChartPalette.fromBrightness(
-      dark ? Brightness.dark : Brightness.light,
-    );
+    final viewData = data.forLanguage(english: english);
+    final p = _MonthlyPosterPalette.of(dark);
 
     final first = DateTime(stats.month.year, stats.month.month, 1);
     final offset = first.weekday % 7;
@@ -284,14 +639,17 @@ class PoiseCalendarPoster extends StatelessWidget {
       'Nov',
       'Dec',
     ];
+    final enShortMonth = enMonths[(stats.month.month - 1).clamp(0, 11)];
     final monthTitle =
         english
-            ? '${enMonths[(stats.month.month - 1).clamp(0, 11)]} ${stats.month.year}'
+            ? '$enShortMonth ${stats.month.year}'
             : '${stats.month.year}年${stats.month.month}月';
     final ymTag =
         '${stats.month.year}.${stats.month.month.toString().padLeft(2, '0')}';
     final periodTag =
-        stats.period == Period.all ? '' : ' · ${tr(context, stats.period.label)}';
+        (!calorieMode && stats.period != Period.all)
+            ? ' · ${tr(context, stats.period.label)}'
+            : '';
     final displayUnit = localizedUnit(stats.weightUnit, english: english);
 
     final deltaStr =
@@ -307,32 +665,131 @@ class PoiseCalendarPoster extends StatelessWidget {
             ? formatPoiseValue(stats.avgWeight!, unit: displayUnit)
             : '—';
 
+    final goalWeight =
+        viewData.goal > 0 ? viewData.displayWeight(viewData.goal) : null;
+
     final weekdays =
         english
             ? const ['S', 'M', 'T', 'W', 'T', 'F', 'S']
             : const ['日', '一', '二', '三', '四', '五', '六'];
 
+    // Food lookup map by calendar day.
+    final foodMap = <DateTime, FoodDailyPoint>{};
+    if (foodStats != null) {
+      for (final pt in foodStats!.daily) {
+        foodMap[DateTime(pt.date.year, pt.date.month, pt.date.day)] = pt;
+      }
+    }
+    final targetMid =
+        calorieTarget == null
+            ? null
+            : (calorieTarget!.low + calorieTarget!.high) / 2.0;
+
+    final activeLoggedDays =
+        calorieMode ? (foodStats?.loggedDays ?? 0) : stats.loggedDays;
+    final activeTotalDays =
+        calorieMode
+            ? (foodStats?.totalDays ?? stats.totalDaysInMonth)
+            : stats.totalDaysInMonth;
+    final attendanceFrac =
+        activeTotalDays <= 0
+            ? 0.0
+            : (activeLoggedDays / activeTotalDays).clamp(0.0, 1.0);
+    final attendancePct = (attendanceFrac * 100).round();
+
+    String? headlinePillText;
+    Color headlinePillColor = p.primary;
+    if (calorieMode) {
+      if (foodStats?.targetHitPercent != null) {
+        headlinePillText = tr(context, '达标 ${foodStats!.targetHitPercent!}%');
+        headlinePillColor =
+            foodStats!.targetHitPercent! >= 60 ? p.primary : p.warm;
+      } else if (foodStats?.avgKcal != null) {
+        headlinePillText = '${foodStats!.avgKcal!.round()} kcal';
+        headlinePillColor = p.primary;
+      }
+    } else {
+      if (stats.monthDelta != null) {
+        headlinePillText = deltaStr;
+        headlinePillColor = stats.monthDelta! <= 0 ? p.primary : p.warm;
+      } else if (stats.latestWeight != null) {
+        headlinePillText = formatPoiseValue(
+          stats.latestWeight!,
+          unit: displayUnit,
+        );
+        headlinePillColor = p.primary;
+      }
+    }
+
+    final checkInSubline =
+        calorieMode
+            ? () {
+              final base =
+                  english
+                      ? '$activeLoggedDays/$activeTotalDays days'
+                      : '记录 $activeLoggedDays/$activeTotalDays 天';
+              if (calorieTarget != null && (foodStats?.idealDays ?? 0) > 0) {
+                return '$base · ${tr(context, '达标 ${foodStats!.idealDays} 天')}';
+              }
+              return base;
+            }()
+            : (english
+                ? '${stats.loggedDays}/${stats.totalDaysInMonth} days · Best ${stats.longestStreak}d'
+                : '打卡 ${stats.loggedDays}/${stats.totalDaysInMonth} 天 · 最长连续 ${stats.longestStreak} 天');
+
+    final lowestSub =
+        stats.lowestDay != null
+            ? '${stats.lowestDay!.month.toString().padLeft(2, '0')}/${stats.lowestDay!.day.toString().padLeft(2, '0')}'
+            : null;
+    final avgFatSub =
+        stats.avgFat != null
+            ? tr(context, '均体脂 ${stats.avgFat!.toStringAsFixed(1)}%')
+            : null;
+
+    BoxDecoration cardBox({
+      double radius = 20,
+      bool tinted = false,
+    }) => BoxDecoration(
+      color: tinted ? null : p.card,
+      gradient:
+          tinted
+              ? LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [p.heroTop, p.heroBottom],
+              )
+              : null,
+      borderRadius: BorderRadius.circular(radius),
+      border: Border.all(color: p.cardBorder, width: 0.7),
+      boxShadow: [
+        BoxShadow(
+          color: p.shadow,
+          blurRadius: 14,
+          offset: const Offset(0, 4),
+        ),
+      ],
+    );
+
     return Container(
       width: 360,
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(24),
+        borderRadius: BorderRadius.circular(26),
         gradient: LinearGradient(
           begin: Alignment.topLeft,
           end: Alignment.bottomRight,
           colors: [p.bgTop, p.bgBottom],
         ),
-        border: Border.all(color: p.border, width: 1.0),
       ),
       clipBehavior: Clip.antiAlias,
       child: Stack(
         children: [
           Positioned(
-            top: -75,
+            top: -80,
             right: -65,
             child: IgnorePointer(
               child: Container(
-                width: 220,
-                height: 220,
+                width: 240,
+                height: 240,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
                   gradient: RadialGradient(colors: [p.glow, Colors.transparent]),
@@ -341,41 +798,53 @@ class PoiseCalendarPoster extends StatelessWidget {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(18, 18, 18, 16),
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
             child: Column(
               mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                // Masthead
+                // 1. Masthead
                 Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Flexible(
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          PoisePosterLogo(
-                            size: 26,
-                            borderColor: p.primary.withValues(alpha: .42),
-                            dark: p.dark,
-                          ),
-                          const SizedBox(width: 8),
-                          Flexible(
-                            child: Text(
-                              tr(context, '轻衡 · Poise'),
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                                color: p.text,
-                                letterSpacing: .3,
-                              ),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                          ),
-                        ],
+                    PoisePosterLogo(
+                      size: 24,
+                      borderColor: p.primary.withValues(alpha: .38),
+                      dark: p.dark,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Poise',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w800,
+                        color: p.text,
+                        letterSpacing: .2,
                       ),
                     ),
+                    const SizedBox(width: 6),
+                    Flexible(
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: p.primary.withValues(alpha: p.dark ? .14 : .10),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          tr(context, calorieMode ? '月度热量' : '月度打卡'),
+                          style: TextStyle(
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w700,
+                            color: p.primary,
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ),
+                    const Spacer(),
                     const SizedBox(width: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(
@@ -383,9 +852,8 @@ class PoiseCalendarPoster extends StatelessWidget {
                         vertical: 3.5,
                       ),
                       decoration: BoxDecoration(
-                        color: p.cardSurface,
+                        color: p.primary.withValues(alpha: p.dark ? .16 : .10),
                         borderRadius: BorderRadius.circular(999),
-                        border: Border.all(color: p.border, width: .6),
                       ),
                       child: Text(
                         '$ymTag$periodTag',
@@ -399,84 +867,204 @@ class PoiseCalendarPoster extends StatelessWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: 14),
-
-                // Hero Month & Streak Summary
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.baseline,
-                  textBaseline: TextBaseline.alphabetic,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        monthTitle,
-                        style: TextStyle(
-                          fontSize: 26,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.6,
-                          color: p.text,
-                        ),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      english
-                          ? '${stats.loggedDays}/${stats.totalDaysInMonth} days'
-                          : '打卡 ${stats.loggedDays}/${stats.totalDaysInMonth} 天',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w700,
-                        color: p.primary,
-                        fontFeatures: const [ui.FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  english
-                      ? '${stats.recordCount} entries · Best streak ${stats.longestStreak} days'
-                      : '共 ${stats.recordCount} 条测量 · 最长连续 ${stats.longestStreak} 天',
-                  style: TextStyle(
-                    fontSize: 11,
-                    color: p.muted,
-                    fontFeatures: const [ui.FontFeature.tabularFigures()],
-                  ),
-                ),
                 const SizedBox(height: 12),
 
-                // 3-Column KPI Strip
+                // 2. Tinted Hero Card
                 Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 9,
-                  ),
-                  decoration: BoxDecoration(
-                    color: p.cardSurface,
-                    borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: p.border, width: .7),
-                  ),
-                  child: Row(
+                  padding: const EdgeInsets.fromLTRB(14, 14, 14, 12),
+                  decoration: cardBox(radius: 20, tinted: true),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      _posterKpi(p, tr(context, '本月变化'), deltaStr),
-                      _kpiSep(p),
-                      _posterKpi(p, tr(context, '本月最低'), lowStr),
-                      _kpiSep(p),
-                      _posterKpi(p, tr(context, '本月均重'), avgStr),
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  monthTitle,
+                                  style: TextStyle(
+                                    fontSize: 23,
+                                    height: 1.1,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: -0.5,
+                                    color: p.text,
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  checkInSubline,
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    color: p.muted,
+                                    fontFeatures: const [
+                                      ui.FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (headlinePillText != null) ...[
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 9,
+                                vertical: 4.5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: headlinePillColor.withValues(
+                                  alpha: p.dark ? .18 : .12,
+                                ),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: Text(
+                                headlinePillText,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w800,
+                                  color: headlinePillColor,
+                                  fontFeatures: const [
+                                    ui.FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                      // Attendance progress bar
+                      Row(
+                        children: [
+                          Expanded(
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(999),
+                              child: SizedBox(
+                                height: 4.5,
+                                child: Stack(
+                                  fit: StackFit.expand,
+                                  children: [
+                                    ColoredBox(
+                                      color: p.primary.withValues(
+                                        alpha: p.dark ? .14 : .12,
+                                      ),
+                                    ),
+                                    FractionallySizedBox(
+                                      alignment: Alignment.centerLeft,
+                                      widthFactor: attendanceFrac,
+                                      child: ColoredBox(color: p.primary),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            '$attendancePct%',
+                            style: TextStyle(
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                              color: p.primary,
+                              fontFeatures: const [
+                                ui.FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      if (!calorieMode && stats.dailyWeights.length >= 2) ...[
+                        const SizedBox(height: 10),
+                        _MonthlyPosterSparkline(
+                          dailyWeights: stats.dailyWeights,
+                          totalDaysInMonth: stats.totalDaysInMonth,
+                          lowestDay: stats.lowestDay,
+                          goalWeight: goalWeight,
+                          english: english,
+                          enShortMonth: enShortMonth,
+                          palette: p,
+                        ),
+                      ],
+                      const SizedBox(height: 10),
+                      Divider(height: 0.7, thickness: 0.7, color: p.divider),
+                      const SizedBox(height: 10),
+                      // 3-Column KPI Strip
+                      Row(
+                        children:
+                            calorieMode
+                                ? [
+                                  _posterKpi(
+                                    p,
+                                    tr(context, '日均摄入'),
+                                    foodStats?.avgKcal != null
+                                        ? '${foodStats!.avgKcal!.round()} kcal'
+                                        : '—',
+                                  ),
+                                  _kpiSep(p),
+                                  _posterKpi(
+                                    p,
+                                    tr(context, '日均蛋白'),
+                                    foodStats?.avgProtein != null
+                                        ? '${foodStats!.avgProtein!.round()} g'
+                                        : '—',
+                                  ),
+                                  _kpiSep(p),
+                                  _posterKpi(
+                                    p,
+                                    tr(context, '达标天数'),
+                                    (calorieTarget != null &&
+                                            activeLoggedDays > 0)
+                                        ? (english
+                                            ? '${foodStats!.idealDays}/$activeLoggedDays d'
+                                            : '${foodStats!.idealDays}/$activeLoggedDays 天')
+                                        : '—',
+                                  ),
+                                ]
+                                : [
+                                  _posterKpi(
+                                    p,
+                                    tr(context, '本月变化'),
+                                    deltaStr,
+                                    valueColor:
+                                        stats.monthDelta == null
+                                            ? p.text
+                                            : (stats.monthDelta! <= 0
+                                                ? p.primary
+                                                : p.warm),
+                                  ),
+                                  _kpiSep(p),
+                                  _posterKpi(
+                                    p,
+                                    tr(context, '本月最低'),
+                                    lowStr,
+                                    sublabel: lowestSub,
+                                  ),
+                                  _kpiSep(p),
+                                  _posterKpi(
+                                    p,
+                                    tr(context, '本月均重'),
+                                    avgStr,
+                                    sublabel: avgFatSub,
+                                  ),
+                                ],
+                      ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 12),
+                const SizedBox(height: 10),
 
-                // Monthly Calendar Grid
+                // 3. Monthly Calendar Grid Card
                 Container(
-                  padding: const EdgeInsets.fromLTRB(10, 10, 10, 10),
-                  decoration: BoxDecoration(
-                    color: p.cardSurface,
-                    borderRadius: BorderRadius.circular(16),
-                    border: Border.all(color: p.border, width: .7),
-                  ),
+                  padding: const EdgeInsets.fromLTRB(10, 10, 10, 9),
+                  decoration: cardBox(radius: 20),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -497,25 +1085,89 @@ class PoiseCalendarPoster extends StatelessWidget {
                             ),
                         ],
                       ),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: 5),
                       GridView.builder(
                         shrinkWrap: true,
                         physics: const NeverScrollableScrollPhysics(),
                         itemCount: cells,
-                        gridDelegate:
-                            const SliverGridDelegateWithFixedCrossAxisCount(
-                              crossAxisCount: 7,
-                              mainAxisExtent: 38,
-                            ),
+                        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                          crossAxisCount: 7,
+                          mainAxisExtent: calorieMode ? 48 : 42,
+                        ),
                         itemBuilder: (c, i) {
                           final day = first.add(Duration(days: i - offset));
                           final inMonth = day.month == stats.month.month;
-                          final weight =
-                              inMonth ? stats.dailyWeights[day] : null;
+                          if (!inMonth) return const SizedBox.shrink();
+
+                          if (calorieMode) {
+                            final key = DateTime(day.year, day.month, day.day);
+                            final pt = foodMap[key];
+                            final hasFood = pt != null && pt.kcal > 0;
+                            final ringColor =
+                                hasFood ? p.statusColor(pt.status) : p.muted;
+                            final progress =
+                                !hasFood
+                                    ? 0.0
+                                    : targetMid == null || targetMid <= 0
+                                    ? 1.0
+                                    : (pt.kcal / targetMid).clamp(0.08, 1.0);
+                            return Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 1.5,
+                                vertical: 2,
+                              ),
+                              child: Column(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  AppleRing(
+                                    size: 24,
+                                    strokeWidth: 2.3,
+                                    progress: progress,
+                                    color: ringColor,
+                                    trackColor:
+                                        hasFood
+                                            ? ringColor.withValues(alpha: .20)
+                                            : p.divider,
+                                    child: Text(
+                                      '${day.day}',
+                                      style: TextStyle(
+                                        fontSize: 9.5,
+                                        fontWeight:
+                                            hasFood
+                                                ? FontWeight.w700
+                                                : FontWeight.w500,
+                                        color:
+                                            hasFood
+                                                ? p.text
+                                                : p.muted.withValues(alpha: .55),
+                                        fontFeatures: const [
+                                          ui.FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    hasFood ? '${pt.kcal.round()}' : '',
+                                    style: TextStyle(
+                                      fontSize: 8,
+                                      fontWeight: FontWeight.w700,
+                                      color: ringColor,
+                                      fontFeatures: const [
+                                        ui.FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.visible,
+                                  ),
+                                ],
+                              ),
+                            );
+                          }
+
+                          final weight = stats.dailyWeights[day];
                           final isLowest =
-                              inMonth &&
-                              stats.lowestDay != null &&
-                              day == stats.lowestDay;
+                              stats.lowestDay != null && day == stats.lowestDay;
                           final hasRecord = weight != null;
 
                           return Padding(
@@ -524,22 +1176,13 @@ class PoiseCalendarPoster extends StatelessWidget {
                               decoration: BoxDecoration(
                                 color:
                                     isLowest
-                                        ? p.primary.withValues(
-                                          alpha: p.dark ? .24 : .16,
-                                        )
+                                        ? p.primary
                                         : hasRecord
                                         ? p.primary.withValues(
-                                          alpha: p.dark ? .10 : .08,
+                                          alpha: p.dark ? .14 : .10,
                                         )
                                         : Colors.transparent,
-                                borderRadius: BorderRadius.circular(9),
-                                border:
-                                    isLowest
-                                        ? Border.all(
-                                          color: p.primary,
-                                          width: 1.1,
-                                        )
-                                        : null,
+                                borderRadius: BorderRadius.circular(10),
                               ),
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 2,
@@ -551,7 +1194,7 @@ class PoiseCalendarPoster extends StatelessWidget {
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     Text(
-                                      inMonth ? '${day.day}' : '',
+                                      '${day.day}',
                                       style: TextStyle(
                                         fontSize: 10.5,
                                         fontWeight:
@@ -559,13 +1202,11 @@ class PoiseCalendarPoster extends StatelessWidget {
                                                 ? FontWeight.w700
                                                 : FontWeight.w500,
                                         color:
-                                            !inMonth
-                                                ? Colors.transparent
-                                                : isLowest
-                                                ? p.text
+                                            isLowest
+                                                ? p.onPrimary
                                                 : hasRecord
                                                 ? p.text
-                                                : p.muted.withValues(alpha: .45),
+                                                : p.muted.withValues(alpha: .48),
                                         fontFeatures: const [
                                           ui.FontFeature.tabularFigures(),
                                         ],
@@ -581,8 +1222,9 @@ class PoiseCalendarPoster extends StatelessWidget {
                                         fontWeight:
                                             isLowest
                                                 ? FontWeight.w800
-                                                : FontWeight.w600,
-                                        color: p.primary,
+                                                : FontWeight.w700,
+                                        color:
+                                            isLowest ? p.onPrimary : p.primary,
                                         fontFeatures: const [
                                           ui.FontFeature.tabularFigures(),
                                         ],
@@ -595,50 +1237,194 @@ class PoiseCalendarPoster extends StatelessWidget {
                           );
                         },
                       ),
+                      const SizedBox(height: 6),
+                      Divider(height: 0.6, thickness: 0.6, color: p.divider),
+                      const SizedBox(height: 7),
+                      // Legend strip inside grid card
+                      Row(
+                        children: [
+                          if (calorieMode) ...[
+                            _legendDot(p, p.primary, tr(context, '达标')),
+                            const SizedBox(width: 8),
+                            _legendDot(p, p.warm, tr(context, '偏离')),
+                            const SizedBox(width: 8),
+                            _legendDot(p, p.red, tr(context, '明显偏离')),
+                            const Spacer(),
+                            if (calorieTarget != null)
+                              Flexible(
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerRight,
+                                  child: Text(
+                                    '${calorieTarget!.low.round()}–${calorieTarget!.high.round()} kcal',
+                                    style: TextStyle(
+                                      fontSize: 8.8,
+                                      fontWeight: FontWeight.w600,
+                                      color: p.muted,
+                                      fontFeatures: const [
+                                        ui.FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                          ] else ...[
+                            _legendDot(
+                              p,
+                              p.primary.withValues(alpha: p.dark ? .38 : .28),
+                              tr(context, '已打卡'),
+                            ),
+                            const SizedBox(width: 10),
+                            _legendSwatch(p, p.primary, tr(context, '本月最低')),
+                            const Spacer(),
+                            Text(
+                              '${tr(context, '单位')} $displayUnit',
+                              style: TextStyle(
+                                fontSize: 8.8,
+                                fontWeight: FontWeight.w600,
+                                color: p.muted,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
                     ],
                   ),
                 ),
-                const SizedBox(height: 12),
 
-                // Branded Footer with poise.onepeak.cn
-                Row(
-                  children: [
-                    Expanded(
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          PoisePosterLogo(
-                            size: 16,
-                            borderColor: p.primary.withValues(alpha: .35),
-                            dark: p.dark,
+                // 4. Optional Diet Summary Card (Weight mode only)
+                if (!calorieMode &&
+                    foodStats != null &&
+                    foodStats!.loggedDays > 0) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 9,
+                    ),
+                    decoration: cardBox(radius: 16),
+                    child: Row(
+                      children: [
+                        Icon(
+                          Icons.restaurant_rounded,
+                          size: 14,
+                          color: p.primary,
+                        ),
+                        const SizedBox(width: 6),
+                        Text(
+                          tr(context, '本月饮食'),
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w700,
+                            color: p.text,
                           ),
-                          const SizedBox(width: 6),
-                          Flexible(
+                        ),
+                        const Spacer(),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerRight,
                             child: Text(
-                              tr(context, '轻衡 · 记录每一次轻盈的变化'),
+                              [
+                                if (foodStats!.avgKcal != null)
+                                  tr(
+                                    context,
+                                    '月日均 ${foodStats!.avgKcal!.round()} kcal',
+                                  ),
+                                calorieTarget != null
+                                    ? tr(
+                                      context,
+                                      '达标 ${foodStats!.idealDays}/${foodStats!.loggedDays} 天',
+                                    )
+                                    : tr(
+                                      context,
+                                      '记录 ${foodStats!.loggedDays} 天',
+                                    ),
+                              ].join(' · '),
+                              style: TextStyle(
+                                fontSize: 10,
+                                fontWeight: FontWeight.w600,
+                                color: p.muted,
+                                fontFeatures: const [
+                                  ui.FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 10),
+
+                // 5. Branded QR Footer Card
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  decoration: cardBox(radius: 18),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                PoisePosterLogo(
+                                  size: 20,
+                                  borderColor: p.primary.withValues(alpha: .35),
+                                  dark: p.dark,
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  'Poise',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w800,
+                                    color: p.text,
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              tr(context, '记录每一次轻盈的变化'),
                               style: TextStyle(
                                 fontSize: 9.5,
-                                color: p.muted.withValues(alpha: .78),
-                                letterSpacing: .3,
+                                color: p.muted,
                               ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
-                          ),
-                        ],
+                            const SizedBox(height: 2),
+                            Text(
+                              'poise.onepeak.cn',
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w700,
+                                color: p.primary,
+                                letterSpacing: .2,
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    Text(
-                      'poise.onepeak.cn',
-                      style: TextStyle(
-                        fontSize: 9.5,
-                        fontWeight: FontWeight.w700,
-                        color: p.primary.withValues(alpha: .9),
-                        letterSpacing: .3,
+                      const SizedBox(width: 10),
+                      PoiseWebsiteQrBadge(
+                        key: const ValueKey('calendar-poster-website-qr'),
+                        size: 48,
+                        quietZone: 4,
+                        dark: p.dark,
+                        borderColor: p.cardBorder,
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ],
             ),
@@ -648,42 +1434,100 @@ class PoiseCalendarPoster extends StatelessWidget {
     );
   }
 
-  Widget _kpiSep(PoiseChartPalette p) => Container(
-    width: 0.7,
-    height: 24,
-    margin: const EdgeInsets.symmetric(horizontal: 6),
-    color: p.border,
+  Widget _legendDot(_MonthlyPosterPalette p, Color color, String label) => Row(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      Container(
+        width: 6.5,
+        height: 6.5,
+        decoration: BoxDecoration(color: color, shape: BoxShape.circle),
+      ),
+      const SizedBox(width: 4),
+      Text(
+        label,
+        style: TextStyle(fontSize: 8.8, color: p.muted, fontWeight: FontWeight.w500),
+      ),
+    ],
   );
 
-  Widget _posterKpi(PoiseChartPalette p, String label, String value) =>
-      Expanded(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              label,
-              style: TextStyle(fontSize: 9.5, color: p.muted),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+  Widget _legendSwatch(_MonthlyPosterPalette p, Color color, String label) =>
+      Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 8,
+            height: 8,
+            decoration: BoxDecoration(
+              color: color,
+              borderRadius: BorderRadius.circular(2.5),
             ),
-            const SizedBox(height: 2),
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Text(
-                value,
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800,
-                  color: p.text,
-                  fontFeatures: const [ui.FontFeature.tabularFigures()],
-                ),
-              ),
+          ),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: TextStyle(
+              fontSize: 8.8,
+              color: p.muted,
+              fontWeight: FontWeight.w500,
             ),
-          ],
-        ),
+          ),
+        ],
       );
+
+  Widget _kpiSep(_MonthlyPosterPalette p) => Container(
+    width: 0.7,
+    height: 28,
+    margin: const EdgeInsets.symmetric(horizontal: 6),
+    color: p.divider,
+  );
+
+  Widget _posterKpi(
+    _MonthlyPosterPalette p,
+    String label,
+    String value, {
+    Color? valueColor,
+    String? sublabel,
+  }) => Expanded(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          label,
+          style: TextStyle(fontSize: 9.5, color: p.muted),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        const SizedBox(height: 2),
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child: Text(
+            value,
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w800,
+              color: valueColor ?? p.text,
+              fontFeatures: const [ui.FontFeature.tabularFigures()],
+            ),
+          ),
+        ),
+        if (sublabel != null && sublabel.isNotEmpty) ...[
+          const SizedBox(height: 1),
+          Text(
+            sublabel,
+            style: TextStyle(
+              fontSize: 8.5,
+              color: p.muted.withValues(alpha: .88),
+              fontFeatures: const [ui.FontFeature.tabularFigures()],
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ],
+      ],
+    ),
+  );
 }
 
 Future<void> showCalendarPosterSheet({
@@ -691,18 +1535,39 @@ Future<void> showCalendarPosterSheet({
   required BodyData data,
   required DateTime month,
   Period period = Period.all,
+  FoodData? foodData,
+  bool initialCalorieMode = false,
   required Future<void> Function(Uint8List pngBytes, String fileName) onSavePng,
   required Future<void> Function(Uint8List pngBytes, String fileName) onSharePng,
 }) async {
   final repaintKey = GlobalKey();
+  final english = isEnglish(context);
   var posterDark = Theme.of(context).brightness == Brightness.dark;
   String? activeAction;
   final stats = computeMonthlyCalendarStats(
     data: data,
     month: month,
     period: period,
-    english: isEnglish(context),
+    english: english,
   );
+
+  final firstDay = DateTime(month.year, month.month, 1);
+  final lastDay = DateTime(month.year, month.month + 1, 0);
+  final targets =
+      foodData != null
+          ? calculateNutritionTargets(data: data.forLanguage(english: english))
+          : null;
+  final foodStats =
+      foodData != null
+          ? collectFoodSeries(
+            foodData: foodData,
+            start: firstDay,
+            end: lastDay,
+            calorieTarget: targets?.calorie,
+          )
+          : null;
+  final hasMonthFood = foodStats != null && foodStats.loggedDays > 0;
+  var calorieMode = initialCalorieMode && hasMonthFood;
 
   await showDialog<void>(
     context: context,
@@ -731,7 +1596,9 @@ Future<void> showCalendarPosterSheet({
                   final ym =
                       '${month.year}_${month.month.toString().padLeft(2, '0')}';
                   final stamp = DateTime.now().millisecondsSinceEpoch;
-                  final fileName = 'poise_calendar_${ym}_$stamp.png';
+                  final prefix =
+                      calorieMode ? 'poise_calorie_' : 'poise_calendar_';
+                  final fileName = '$prefix${ym}_$stamp.png';
                   if (share) {
                     await onSharePng(bytes, fileName);
                   } else {
@@ -771,7 +1638,6 @@ Future<void> showCalendarPosterSheet({
               ),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(24),
-                side: BorderSide(color: p.line, width: .7),
               ),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 400),
@@ -834,6 +1700,19 @@ Future<void> showCalendarPosterSheet({
                           ),
                         ],
                       ),
+                      if (hasMonthFood) ...[
+                        const SizedBox(height: 10),
+                        AppleSegments<bool>(
+                          key: const ValueKey('calendar-poster-mode-toggle'),
+                          value: calorieMode,
+                          items: const {false: '体重', true: '热量'},
+                          onChanged:
+                              exporting
+                                  ? (_) {}
+                                  : (v) =>
+                                      setModalState(() => calorieMode = v),
+                        ),
+                      ],
                       const SizedBox(height: 10),
                       FittedBox(
                         fit: BoxFit.scaleDown,
@@ -843,6 +1722,9 @@ Future<void> showCalendarPosterSheet({
                             data: data,
                             stats: stats,
                             dark: posterDark,
+                            foodStats: foodStats,
+                            calorieTarget: targets?.calorie,
+                            calorieMode: calorieMode,
                           ),
                         ),
                       ),
@@ -948,9 +1830,10 @@ Future<void> presentCsvExportResult({
   if (!context.mounted) return;
   if (openedShareSheet) return;
   if (unsupportedPlatform) {
-    final cleanPreview = csvContent.startsWith('\uFEFF')
-        ? csvContent.substring(1)
-        : csvContent;
+    final cleanPreview =
+        csvContent.startsWith('\uFEFF')
+            ? csvContent.substring(1)
+            : csvContent;
     final lines = cleanPreview.trimRight().split('\n');
     final preview =
         lines.length > 24
@@ -1035,6 +1918,8 @@ Future<void> showCalendarExportMenu({
   required BodyData data,
   required DateTime month,
   Period period = Period.all,
+  FoodData? foodData,
+  bool initialCalorieMode = false,
   required Future<void> Function(Uint8List pngBytes, String fileName) onSavePng,
   required Future<void> Function(Uint8List pngBytes, String fileName) onSharePng,
   required Future<void> Function(String csvContent, String fileName) onExportCsv,
@@ -1124,6 +2009,8 @@ Future<void> showCalendarExportMenu({
       data: data,
       month: month,
       period: period,
+      foodData: foodData,
+      initialCalorieMode: initialCalorieMode,
       onSavePng: onSavePng,
       onSharePng: onSharePng,
     );
@@ -1171,48 +2058,47 @@ Widget _exportOptionTile({
   required String title,
   required String subtitle,
   required VoidCallback onTap,
-}) => Material(
-  color: p.surface,
-  shape: RoundedRectangleBorder(
-    borderRadius: BorderRadius.circular(16),
-    side: BorderSide(color: p.line, width: .7),
-  ),
+}) => Container(
+  decoration: poiseCardDecoration(context, radius: 18),
   clipBehavior: Clip.antiAlias,
-  child: InkWell(
-    key: tileKey,
-    onTap: onTap,
-    child: Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-      child: Row(
-        children: [
-          settingIcon(icon, p.accentColor),
-          const SizedBox(width: 12),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  title,
-                  style: TextStyle(
-                    fontSize: 14.5,
-                    fontWeight: FontWeight.w600,
-                    color: p.text,
+  child: Material(
+    color: Colors.transparent,
+    child: InkWell(
+      key: tileKey,
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        child: Row(
+          children: [
+            settingIcon(icon, p.accentColor),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w600,
+                      color: p.text,
+                    ),
                   ),
-                ),
-                const SizedBox(height: 2),
-                Text(
-                  subtitle,
-                  style: TextStyle(fontSize: 11.5, color: p.secondary),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                ),
-              ],
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle,
+                    style: TextStyle(fontSize: 11.5, color: p.secondary),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
             ),
-          ),
-          const SizedBox(width: 8),
-          Icon(CupertinoIcons.chevron_right, size: 15, color: p.secondary),
-        ],
+            const SizedBox(width: 8),
+            Icon(CupertinoIcons.chevron_right, size: 15, color: p.secondary),
+          ],
+        ),
       ),
     ),
   ),

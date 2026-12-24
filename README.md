@@ -18,7 +18,7 @@ Poise helps you track weight, body fat, BMI, and imported body composition metri
 
 <table align="center">
   <tr>
-    <td align="center"><strong>Body Calendar</strong></td>
+    <td align="center"><strong>Today Dashboard</strong></td>
     <td align="center"><strong>Trends</strong></td>
     <td align="center"><strong>Settings</strong></td>
   </tr>
@@ -45,18 +45,25 @@ Poise helps you track weight, body fat, BMI, and imported body composition metri
 
 ## Features
 
-### Body Calendar & Record Comparison
-- Monthly calendar displaying the latest weight for each day, with swipe and button month navigation and smooth directional transitions (respects system reduced-motion settings).
-- Filter daily entries by **All day**, **Morning**, **Afternoon**, or **Evening**.
-- Multiple timed entries per day with manual add, edit, and delete (optional body fat percentage and notes; future timestamps are disallowed).
+### Today Dashboard, Month Calendar & Body Details
+- Clean **Today Dashboard** with a weekly strip, weight sparkline, goal progress bar, body-fat tile, and optional calorie summary.
+- Dedicated **Month Calendar** with **Weight / Calorie** mode switching, smooth directional month transitions (respects system reduced-motion settings), and direct **Log weight / Log meal** quick-add actions from both the dashboard and calendar empty states.
+- Tap any measurement card to open **20-metric Body Details**, covering weight, BMI, body fat, muscle, water, bone mass, protein, BMR, body age, and imported metrics.
+- Filter daily entries by **All day**, **Morning**, **Afternoon**, or **Evening**, with multiple timed entries per day and manual add, edit, and delete (future timestamps are disallowed).
 - Side-by-side **Record Comparison** for any two entries from Calendar or Trends, showing differences in weight, BMI, body fat, and imported metrics (missing or incompatible values are omitted; percentage metrics report percentage points).
 
+### Optional Meal Tracking & Calorie Trends
+- Toggle **Enable meal tracking** anytime in Settings to add a dedicated **Meals** tab with calorie ring, protein/carbs/fat macro ratio bar, favorites, and copy-yesterday.
+- **AI Photo & Text Meal Logging**: automatically compresses photos on-device before sending to your configured AI model, supports inline **AI chat meal confirmation cards**, and keeps unknown micronutrients blank (`null`) instead of guessing `0`.
+- Calorie trends, inferred TDEE calibration, and 90-day / annual diet heatmaps inside **Trends**.
+
 ### Trends, Posters & Exports
-- Smooth trend charts for weight, body fat, BMI, and imported body composition metrics across **7 / 30 / 90 / 365 days**, including goal line, period delta, and logged-day count.
+- Smooth trend charts for weight, body fat, BMI, calories, and imported body composition metrics across **7 / 30 / 90 / 365 days**, including goal line, period delta, and logged-day count.
 - **Trend Poster** export for sharing recent progress.
 - **Annual Body Review** in two formats: a full long poster and a **3:4 chapter card deck**, with single-card or batch gallery save, multi-image share, and an optional AI-generated year-end note.
-- **Monthly Calendar Poster** export featuring a scannable link to the official site.
+- **Monthly Calendar Poster** export (independent light/dark palette, attendance progress bar, monthly sparkline, optional diet summary card, and scannable QR code linking to `poise.onepeak.cn`).
 - **CSV Table Export** (UTF-8, ready for Excel and WPS) for either the selected month or all records.
+- Crisp **pure vector emerald "P" brand mark** across the app, posters, web favicon, and launcher icons.
 
 ### Data Sources
 - **Direct Bluetooth Smart Scales**: connects directly to common BLE scales without vendor clouds, covering:
@@ -76,7 +83,7 @@ Poise helps you track weight, body fat, BMI, and imported body composition metri
 - Streaming chat grounded in your selected body-data window (7 / 30 / 90 / 365 days).
 - Inline rendered data charts (line, dual-line, and monthly bar charts) exportable as PNG images.
 - User-confirmed actions to create **system Calendar events** or set **Clock alarms** (with `.ics` export fallback where direct write is unavailable).
-- Optional **Pin AI chat tab** setting (**Settings → Poise AI → Pin AI chat tab**) that places an AI tab right beside Trends in the bottom bar / desktop sidebar and automatically hides the floating button on Calendar.
+- Optional **Show AI in navigation bar** setting (**Settings → Poise AI → Show AI in navigation bar**) that places an AI tab right beside Trends in the bottom bar / desktop sidebar and automatically hides the floating button on Calendar.
 
 ### Local-First Design
 - Device-local persistence with no mandatory account or telemetry.

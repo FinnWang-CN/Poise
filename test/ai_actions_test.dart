@@ -5,6 +5,7 @@ import 'package:bodylog/ai_scheduler.dart';
 import 'package:bodylog/ai_service.dart';
 import 'package:bodylog/design.dart';
 import 'package:bodylog/model.dart';
+import 'package:bodylog/nutrition_core.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -559,6 +560,121 @@ Here is your plan — review and confirm below.
         'shareImages',
         'shareTextFile',
       ]);
+    },
+  );
+
+  test('parseAiMessageContent parses closed and streaming poise-food blocks', () {
+    const raw = '''我已识别出你的早餐杯贴，请确认下方餐食卡片：
+
+```poise-food
+{"date":"2026-12-24","meal":"breakfast","items":[{"name":"加浓美式（单份奶）","amount":1,"unit":"杯","kcal":40,"protein":null,"carbs":null,"fat":null,"confidence":"high","note":"不另外加糖"}],"notes":"来自杯贴标签"}
+```''';
+    final parsed = parseAiMessageContent(raw);
+    expect(parsed.visibleText, '我已识别出你的早餐杯贴，请确认下方餐食卡片：');
+    expect(parsed.foodLogs.length, 1);
+    final batch = parsed.foodLogs.first;
+    expect(batch.meal, MealType.breakfast);
+    expect(batch.resolveDate(), DateTime(2026, 12, 24));
+    expect(batch.items.single.name, '加浓美式（单份奶）');
+    expect(batch.items.single.kcal, 40);
+    expect(batch.items.single.protein, isNull);
+    expect(batch.items.single.confidence, 'high');
+    expect(batch.notes, '来自杯贴标签');
+
+    const partial = '识别中…\n```poise-food\n{"meal":"breakfast","items":[';
+    final streaming = parseAiMessageContent(partial, isStreaming: true);
+    expect(streaming.visibleText, '识别中…');
+    expect(streaming.hasPendingFoodBlock, isTrue);
+    expect(streaming.foodLogs, isEmpty);
+  });
+
+  testWidgets(
+    'AiChatPage attaches photo, sends multimodal request, and saves poise-food card',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final tinyPng = base64Decode(
+        'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      );
+      Map<String, dynamic>? capturedBody;
+      final client = MockClient((req) async {
+        capturedBody = jsonDecode(req.body) as Map<String, dynamic>;
+        const reply = '''这是杯贴上的热加浓美式（单份奶），确认后即可记入早餐。
+
+```poise-food
+{"date":"2026-12-24","meal":"breakfast","items":[{"name":"加浓美式（单份奶）","amount":1,"unit":"杯","kcal":40,"protein":null,"carbs":null,"fat":null,"confidence":"high","note":"不另外加糖"}],"notes":"标签标注约40大卡"}
+```''';
+        final sse =
+            'data: ${jsonEncode({'candidates': [{'content': {'parts': [{'text': reply}]}}]})}\n\n';
+        return http.Response(
+          sse,
+          200,
+          headers: {'content-type': 'text/event-stream; charset=utf-8'},
+        );
+      });
+
+      SharedPreferences.setMockInitialValues({});
+      final service = GeminiBodyService(
+        client: client,
+        vault: _FakeKeyVault('test-key'),
+      );
+      addTearDown(service.dispose);
+      await service.saveConfig(const AiConfig(provider: AiProvider.gemini));
+
+      DateTime? savedDay;
+      List<FoodEntry>? savedItems;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('zh'),
+          supportedLocales: const [Locale('zh'), Locale('en')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          theme: appleTheme(brightness: Brightness.light),
+          home: AiChatPage(
+            data: BodyData(height: 170, goal: 65),
+            service: service,
+            pickPhotoOverride:
+                () async => (
+                  bytes: tinyPng,
+                  name: 'coffee.png',
+                  extension: 'png',
+                ),
+            onSaveFoodEntries: (day, entries) async {
+              savedDay = day;
+              savedItems = entries;
+              return true;
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('ai-chat-pick-photo')));
+      await tester.pumpAndSettle();
+      expect(find.text('coffee.png'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('ai-chat-send')));
+      await tester.pumpAndSettle();
+
+      final contents = capturedBody?['contents'] as List?;
+      final parts = (contents?.last as Map?)?['parts'] as List?;
+      expect(parts?.any((p) => p is Map && p.containsKey('inlineData')), isTrue);
+
+      expect(find.text('AI 餐食记录'), findsOneWidget);
+      expect(find.text('加浓美式（单份奶）'), findsOneWidget);
+
+      final saveBtn = find.byKey(const ValueKey('ai-chat-food-save-food-0'));
+      await tester.ensureVisible(saveBtn);
+      await tester.tap(saveBtn);
+      await tester.pumpAndSettle();
+
+      expect(savedDay, DateTime(2026, 12, 24));
+      expect(savedItems?.single.name, '加浓美式（单份奶）');
+      expect(savedItems?.single.meal, MealType.breakfast);
+      expect(savedItems?.single.kcal, 40);
+      expect(find.text('已写入饮食记录'), findsWidgets);
+      expect(tester.takeException(), isNull);
     },
   );
 }

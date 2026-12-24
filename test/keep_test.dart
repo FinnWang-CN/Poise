@@ -117,7 +117,7 @@ void main() {
       final loaded = BodyData.decode(d.encode());
       expect(loaded.keepSamples.single.key, d.keepSamples.single.key);
       expect(loaded.allRecords.single.dateOnly, isTrue);
-      expect(jsonDecode(d.encode())['version'], 3);
+      expect(jsonDecode(d.encode())['version'], 4);
       for (final v in [1, 2]) {
         final old = jsonDecode(d.encode()) as Map<String, dynamic>;
         old['version'] = v;

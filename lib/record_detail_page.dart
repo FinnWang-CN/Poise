@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'design.dart';
 import 'language.dart';
 import 'model.dart';
+import 'nutrition_core.dart';
 import 'scale_bia.dart';
 
 class RecordDetailPage extends StatefulWidget {
@@ -152,7 +153,11 @@ class _RecordDetailPageState extends State<RecordDetailPage> {
       final rawKey = entry.key.trim();
       final val = entry.value.trim();
       if (rawKey.isEmpty || val.isEmpty) continue;
-      if (rawKey == '时间' || rawKey == '体重' || rawKey == 'BMI' || rawKey == '体脂率') {
+      if (rawKey == '时间' ||
+          rawKey == '体重' ||
+          rawKey == 'BMI' ||
+          rawKey == '体脂率' ||
+          rawKey == kWeighStateExtraKey) {
         continue;
       }
       final canonical = _legacyAliases[rawKey] ?? rawKey;
@@ -591,6 +596,9 @@ class _RecordDetailPageState extends State<RecordDetailPage> {
                 : _record.note)
             : null;
 
+    final weighStateLabel = _record.extras[kWeighStateExtraKey]?.trim();
+    final hasWeighState =
+        weighStateLabel != null && weighStateLabel.isNotEmpty;
     final goalWeightText =
         '${view.displayWeight(view.goal).toStringAsFixed(1)} ${view.unit}';
     final goalDiff =
@@ -650,11 +658,7 @@ class _RecordDetailPageState extends State<RecordDetailPage> {
           // Hero card: date, large weight, delta, goal banner, 7-point mini chart.
           Container(
             padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: p.surface,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: p.line, width: .7),
-            ),
+            decoration: poiseCardDecoration(context, radius: 20),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -679,23 +683,54 @@ class _RecordDetailPageState extends State<RecordDetailPage> {
                     ),
                   ],
                 ),
-                if (sourceLabel != null) ...[
+                if (sourceLabel != null || hasWeighState) ...[
                   const SizedBox(height: 6),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 2,
-                    ),
-                    decoration: BoxDecoration(
-                      color: p.raised,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      sourceLabel,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 11, color: p.secondary),
-                    ),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      if (sourceLabel != null)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: p.raised,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            sourceLabel,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 11, color: p.secondary),
+                          ),
+                        ),
+                      if (hasWeighState)
+                        Container(
+                          key: const ValueKey('record-detail-weigh-state'),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: p.accentColor.withValues(
+                              alpha: isDark ? .18 : .12,
+                            ),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            tr(context, weighStateLabel),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: p.accentColor,
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ],
                 const SizedBox(height: 10),
@@ -913,11 +948,7 @@ class _RecordDetailPageState extends State<RecordDetailPage> {
             const SizedBox(height: 12),
             Container(
               padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: p.surface,
-                borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: p.line, width: .6),
-              ),
+              decoration: poiseCardDecoration(context, radius: 14),
               child: Row(
                 children: [
                   Icon(CupertinoIcons.info, size: 16, color: p.accentColor),
@@ -936,11 +967,7 @@ class _RecordDetailPageState extends State<RecordDetailPage> {
             const SizedBox(height: 14),
             Container(
               padding: const EdgeInsets.all(16),
-              decoration: BoxDecoration(
-                color: p.surface,
-                borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: p.line, width: .7),
-              ),
+              decoration: poiseCardDecoration(context, radius: 18),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -1048,11 +1075,7 @@ class _RecordDetailPageState extends State<RecordDetailPage> {
     final badge = m.badge == null ? null : _badgeStyle(context, m.badge!, p);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
-      decoration: BoxDecoration(
-        color: p.surface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: p.line, width: .6),
-      ),
+      decoration: poiseCardDecoration(context, radius: 14),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [

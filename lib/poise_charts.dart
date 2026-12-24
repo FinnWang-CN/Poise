@@ -1,8 +1,8 @@
 import 'dart:math' as math;
 import 'dart:ui' as ui;
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:qr/qr.dart';
+import 'design.dart';
 import 'language.dart';
 import 'model.dart';
 
@@ -44,34 +44,34 @@ class PoiseChartPalette {
     if (isDark) {
       return PoiseChartPalette(
         dark: true,
-        bgTop: const Color(0xFF142120),
-        bgBottom: const Color(0xFF0B0F0F),
-        glow: const Color(0xFF5CE0C4).withValues(alpha: .14),
-        cardSurface: Colors.white.withValues(alpha: .045),
-        border: Colors.white.withValues(alpha: .09),
-        primary: const Color(0xFF5CE0C4),
-        secondary: const Color(0xFF7FA9FF),
-        goal: const Color(0xFFF5A94C),
-        text: const Color(0xFFF1F5F4),
-        muted: const Color(0xFF8FA3A0),
-        grid: Colors.white.withValues(alpha: .07),
-        tooltipBg: const Color(0xFF192423),
+        bgTop: const Color(0xFF1B1E23),
+        bgBottom: const Color(0xFF1B1E23),
+        glow: const Color(0xFF1FD192).withValues(alpha: .10),
+        cardSurface: Colors.white.withValues(alpha: .04),
+        border: Colors.transparent,
+        primary: const Color(0xFF1FD192),
+        secondary: const Color(0xFF4DB5E8),
+        goal: const Color(0xFFFFA052),
+        text: const Color(0xFFF2F4F7),
+        muted: const Color(0xFF8A929D),
+        grid: Colors.white.withValues(alpha: .06),
+        tooltipBg: const Color(0xFF252930),
       );
     }
     return PoiseChartPalette(
       dark: false,
       bgTop: const Color(0xFFFFFFFF),
-      bgBottom: const Color(0xFFF2F7F6),
-      glow: const Color(0xFF147A70).withValues(alpha: .08),
-      cardSurface: const Color(0xFF147A70).withValues(alpha: .045),
-      border: const Color(0xFFDCE7E5),
-      primary: const Color(0xFF147A70),
-      secondary: const Color(0xFF4273D6),
-      goal: const Color(0xFFE0851E),
-      text: const Color(0xFF13201F),
-      muted: const Color(0xFF6B7E7B),
-      grid: const Color(0xFF13201F).withValues(alpha: .075),
-      tooltipBg: const Color(0xFF1B2726),
+      bgBottom: const Color(0xFFFFFFFF),
+      glow: const Color(0xFF00B578).withValues(alpha: .07),
+      cardSurface: const Color(0xFF00B578).withValues(alpha: .04),
+      border: Colors.transparent,
+      primary: const Color(0xFF00B578),
+      secondary: const Color(0xFF2D9CDB),
+      goal: const Color(0xFFFF7D29),
+      text: const Color(0xFF14191F),
+      muted: const Color(0xFF838B95),
+      grid: const Color(0xFF14191F).withValues(alpha: .06),
+      tooltipBg: const Color(0xFF14191F),
     );
   }
 }
@@ -1327,19 +1327,10 @@ class PoisePosterLogo extends StatelessWidget {
     ),
     child: ClipRRect(
       borderRadius: BorderRadius.circular((size * 0.27) - 0.6),
-      child: Image.asset(
-        'assets/brand/qingheng.png',
+      child: SizedBox(
         width: size,
         height: size,
-        fit: BoxFit.cover,
-        filterQuality: FilterQuality.high,
-        excludeFromSemantics: true,
-        errorBuilder:
-            (_, __, ___) => Icon(
-              CupertinoIcons.sparkles,
-              size: size * 0.55,
-              color: borderColor,
-            ),
+        child: const CustomPaint(painter: PoiseVectorLogoPainter()),
       ),
     ),
   );
@@ -1524,7 +1515,7 @@ class PoiseSharePoster extends StatelessWidget {
                             const SizedBox(width: 8),
                             Flexible(
                               child: Text(
-                                tr(context, '轻衡 · Poise'),
+                                tr(context, 'Poise'),
                                 style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w700,
@@ -1700,7 +1691,7 @@ class PoiseSharePoster extends StatelessWidget {
                             const SizedBox(width: 6),
                             Flexible(
                               child: Text(
-                                tr(context, '轻衡 · 记录每一次轻盈的变化'),
+                                tr(context, 'Poise · 记录每一次轻盈的变化'),
                                 style: TextStyle(
                                   fontSize: 9.5,
                                   color: p.muted.withValues(alpha: .78),

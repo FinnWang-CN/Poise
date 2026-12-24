@@ -18,8 +18,8 @@ void main() {
     );
     expect(english('肌肉量'), 'Muscle mass');
     expect(english('我的备注保持原样'), '我的备注保持原样');
-    expect(english('轻衡 $kAppVersion · 身体记录'), 'Poise $kAppVersion · Body Journal');
-    expect(english('轻衡 0.9.8 · 身体记录'), 'Poise 0.9.8 · Body Journal');
+    expect(english('Poise $kAppVersion · 身体记录'), 'Poise $kAppVersion · Body Journal');
+    expect(english('Poise 0.9.8 · 身体记录'), 'Poise 0.9.8 · Body Journal');
   });
   test('kAppVersion matches pubspec.yaml version', () {
     final pubspec = File('pubspec.yaml').readAsStringSync();
@@ -61,11 +61,15 @@ void main() {
         (await SharedPreferences.getInstance()).getString(BodyStore.key),
         initial,
       );
-      await tester.tap(find.text('Calendar'));
+      await tester.tap(find.text('Today'));
       await tester.pumpAndSettle();
       expect(find.text('Poise'), findsOneWidget);
       expect(find.text('我的备注保持原样'), findsOneWidget);
-      await tester.tap(find.text('Add entry'));
+      expect(find.text('Log weight'), findsOneWidget);
+      final addBtn = find.byKey(const ValueKey('day-records-add-weight'));
+      await tester.ensureVisible(addBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(addBtn);
       await tester.pumpAndSettle();
       expect(find.text('Add measurement'), findsOneWidget);
       expect(find.text('Save'), findsOneWidget);
@@ -100,7 +104,7 @@ void main() {
     expect(find.text('Poise'), findsOneWidget);
     tester.platformDispatcher.localesTestValue = const [Locale('zh', 'CN')];
     await tester.pumpAndSettle();
-    expect(find.text('轻衡'), findsOneWidget);
+    expect(find.text('Poise'), findsOneWidget);
   });
   for (final width in [320.0, 390.0]) {
     testWidgets('English calendar and editor fit $width', (tester) async {
@@ -111,7 +115,10 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull, reason: 'English empty calendar');
       expect(find.text('No entries for this day'), findsOneWidget);
-      await tester.tap(find.text('Add entry'));
+      final addBtn = find.byKey(const ValueKey('day-records-add-weight'));
+      await tester.ensureVisible(addBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(addBtn);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull, reason: 'English editor');
       await tester.tap(find.text('Save'));

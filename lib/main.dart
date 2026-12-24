@@ -9,6 +9,10 @@ import 'app_version.dart';
 import 'calendar_export.dart';
 import 'calendar_month_transition.dart';
 import 'comparison_page.dart';
+import 'food_ai_sheet.dart';
+import 'food_charts.dart';
+import 'food_page.dart';
+import 'nutrition_core.dart';
 import 'record_detail_page.dart';
 import 'support_author.dart';
 import 'keep_page.dart';
@@ -165,7 +169,7 @@ class _BodyAppState extends State<BodyApp> {
 
   @override
   Widget build(BuildContext context) => MaterialApp(
-    onGenerateTitle: (context) => tr(context, '轻衡 · 身体记录'),
+    onGenerateTitle: (context) => tr(context, 'Poise · 身体记录'),
     locale: language == AppLanguage.system ? null : Locale(language.name),
     supportedLocales: [Locale('zh'), Locale('en')],
     localeResolutionCallback:
@@ -236,19 +240,25 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   AiConfig _aiConfig = const AiConfig();
   bool _aiHasKey = false;
   bool _aiPinned = false;
+  bool _foodEnabled = false;
+  bool _calendarCalorieMode = false;
+  DateTime? _foodFocusedDay;
+  int _foodFocusVersion = 0;
+  final FoodStore _foodStore = FoodStore();
+  FoodData _foodData = FoodData();
   int _aiConfigVersion = 0;
   int _aiDockedRange = 30;
-  int get _settingsPageIndex => _aiPinned ? 3 : 2;
-  bool get _isAiTab => _aiPinned && page == 2;
-  bool get _isSettingsTab => page == _settingsPageIndex;
+  int get _foodPageIndex => _foodEnabled ? 1 : -1;
+  int get _trendPageIndex => _foodEnabled ? 2 : 1;
+  int get _aiPageIndex => _aiPinned ? (_trendPageIndex + 1) : -1;
+  bool get _isFoodTab => _foodEnabled && page == _foodPageIndex;
+  bool get _isAiTab => _aiPinned && page == _aiPageIndex;
   int get _stackIndex {
-    if (!_aiPinned) return page;
-    return switch (page) {
-      0 => 0,
-      1 => 1,
-      2 => 3,
-      _ => 2,
-    };
+    if (page == 0) return 0;
+    if (_isFoodTab) return _aiPinned ? 4 : 3;
+    if (page == _trendPageIndex) return 1;
+    if (_isAiTab) return 3;
+    return 2;
   }
   bool healthSyncing = false;
   DateTime? lastHealthAttempt;
@@ -342,35 +352,294 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     try {
       pinned = await aiService.loadPinnedTab();
     } catch (_) {}
+    var foodEnabled = _foodEnabled;
+    try {
+      foodEnabled = await _foodStore.loadEnabled();
+    } catch (_) {}
     if (!mounted) return;
     setState(() {
       _aiConfig = config;
       _aiHasKey = hasKey;
       _aiConfigVersion++;
       if (pinned != _aiPinned) {
-        if (pinned && page >= 2) {
+        final oldAiIndex = _aiPinned ? (_foodEnabled ? 3 : 2) : -1;
+        final insertAt = _foodEnabled ? 3 : 2;
+        if (pinned && page >= insertAt) {
           page = page + 1;
-        } else if (!pinned) {
-          if (page == 2) {
+        } else if (!pinned && oldAiIndex >= 0) {
+          if (page == oldAiIndex) {
             page = 0;
-          } else if (page > 2) {
+          } else if (page > oldAiIndex) {
             page = page - 1;
           }
         }
         _aiPinned = pinned;
       }
+      if (foodEnabled != _foodEnabled) {
+        if (foodEnabled && page >= 1) {
+          page = page + 1;
+        } else if (!foodEnabled) {
+          if (page == 1) {
+            page = 0;
+          } else if (page > 1) {
+            page = page - 1;
+          }
+        }
+        _foodEnabled = foodEnabled;
+      }
     });
+  }
+
+  Future<void> _setFoodEnabled(bool value) async {
+    if (value == _foodEnabled) return;
+    setState(() {
+      if (value && page >= 1) {
+        page = page + 1;
+      } else if (!value) {
+        if (page == 1) {
+          page = 0;
+        } else if (page > 1) {
+          page = page - 1;
+        }
+        if (_foodData.totalEntries == 0) {
+          _calendarCalorieMode = false;
+          if (metric == 4) metric = 0;
+        }
+      }
+      _foodEnabled = value;
+    });
+    try {
+      await _foodStore.saveEnabled(value);
+    } catch (_) {}
+  }
+
+  void openFoodOnDay(DateTime day) {
+    final target = dayOf(day);
+    setState(() {
+      _foodFocusedDay = target;
+      _foodFocusVersion++;
+      if (!_foodEnabled) {
+        _foodEnabled = true;
+        unawaited(_foodStore.saveEnabled(true).catchError((_) {}));
+      }
+      page = 1;
+    });
+  }
+
+  Future<void> _saveFoodData(FoodData next) async {
+    setState(() => _foodData = next);
+    try {
+      await _foodStore.save(next);
+    } catch (_) {
+      message('饮食数据保存失败，请检查设备存储后重试');
+    }
+  }
+
+  Future<bool> _appendFoodEntries(
+    DateTime day,
+    List<FoodEntry> entries, {
+    bool saveToFavorites = false,
+  }) async {
+    if (entries.isEmpty) return false;
+    final key = dateLabel(dayOf(day));
+    final currentLog = _foodData.day(key);
+    var nextData = _foodData.withDay(
+      currentLog.copyWith(entries: [...currentLog.entries, ...entries]),
+    );
+    if (saveToFavorites) {
+      for (final e in entries) {
+        nextData = nextData.withFavorite(e);
+      }
+    }
+    await _saveFoodData(nextData);
+    if (!_foodEnabled) {
+      await _setFoodEnabled(true);
+    }
+    return true;
+  }
+
+  MealType _defaultMealForTime() {
+    final hour = DateTime.now().hour;
+    if (hour < 10) return MealType.breakfast;
+    if (hour < 14) return MealType.lunch;
+    if (hour < 20) return MealType.dinner;
+    return MealType.snack;
+  }
+
+  Future<void> _openQuickAddFood(
+    DateTime day, {
+    bool popBeforeOpenDay = false,
+  }) async {
+    final target = dayOf(day);
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      useSafeArea: true,
+      constraints: const BoxConstraints(maxWidth: 560),
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (c) {
+        final p = paletteOf(c);
+        Widget optionTile({
+          required Key tileKey,
+          required IconData icon,
+          required Color color,
+          required String title,
+          required String subtitle,
+          required String value,
+        }) => Container(
+          decoration: poiseCardDecoration(c, radius: 18),
+          clipBehavior: Clip.antiAlias,
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              key: tileKey,
+              onTap: () => Navigator.pop(c, value),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 12,
+                ),
+                child: Row(
+                  children: [
+                    settingIcon(icon, color),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(
+                            tr(c, title),
+                            style: TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: FontWeight.w600,
+                              color: p.text,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            tr(c, subtitle),
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: p.secondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Icon(
+                      CupertinoIcons.chevron_right,
+                      size: 15,
+                      color: p.secondary,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        return SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '${tr(c, '记饮食')} · ${dateLabel(target)}',
+                  style: const TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                optionTile(
+                  tileKey: const ValueKey('home-food-quick-ai'),
+                  icon: CupertinoIcons.sparkles,
+                  color: p.accentColor,
+                  title: 'AI 记餐（拍照 / 一句话）',
+                  subtitle: '自动压缩大图，支持识别标签与估算营养',
+                  value: 'ai',
+                ),
+                const SizedBox(height: 10),
+                optionTile(
+                  tileKey: const ValueKey('home-food-quick-manual'),
+                  icon: Icons.edit_outlined,
+                  color: p.warmAccent,
+                  title: '手动添加食物',
+                  subtitle: '直接填写餐次、食物名称与热量',
+                  value: 'manual',
+                ),
+                const SizedBox(height: 10),
+                optionTile(
+                  tileKey: const ValueKey('home-food-quick-open-day'),
+                  icon: Icons.restaurant_outlined,
+                  color: p.cyanAccent,
+                  title: '查看当日饮食明细',
+                  subtitle: '进入饮食页管理三餐、常用餐与校准',
+                  value: 'open',
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+
+    if (choice == null || !mounted) return;
+    if (choice == 'open') {
+      if (popBeforeOpenDay && Navigator.of(context).canPop()) {
+        Navigator.of(context).pop();
+      }
+      openFoodOnDay(target);
+      return;
+    }
+    if (choice == 'ai') {
+      final result = await showAiFoodEstimateSheet(
+        context: context,
+        aiService: aiService,
+        initialMeal: _defaultMealForTime(),
+        onOpenAiConfig: openAiConfig,
+      );
+      if (result == null || result.entries.isEmpty || !mounted) return;
+      await _appendFoodEntries(
+        target,
+        result.entries,
+        saveToFavorites: result.saveToFavorites,
+      );
+      if (!mounted) return;
+      message('已记录 ${result.entries.length} 项食物');
+      return;
+    }
+    if (choice == 'manual') {
+      final result = await showManualFoodEntrySheet(
+        context: context,
+        initialMeal: _defaultMealForTime(),
+      );
+      if (result == null || !mounted) return;
+      await _appendFoodEntries(
+        target,
+        [result.entry],
+        saveToFavorites: result.saveToFavorites,
+      );
+      if (!mounted) return;
+      message('已记录 1 项食物');
+    }
   }
 
   Future<void> _setAiPinned(bool value) async {
     if (value == _aiPinned) return;
     setState(() {
-      if (value && page >= 2) {
+      final insertAt = _foodEnabled ? 3 : 2;
+      if (value && page >= insertAt) {
         page = page + 1;
       } else if (!value) {
-        if (page == 2) {
+        if (page == insertAt) {
           page = 0;
-        } else if (page > 2) {
+        } else if (page > insertAt) {
           page = page - 1;
         }
       }
@@ -481,9 +750,18 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         d = buildDemoBodyData(d);
         unawaited(store.save(d).catchError((_) {}));
       }
+      FoodData loadedFood = FoodData();
+      try {
+        loadedFood = await _foodStore.load();
+      } catch (_) {}
+      if (widget.autoLoadDemo && loadedFood.totalEntries == 0) {
+        loadedFood = buildDemoFoodData();
+        unawaited(_foodStore.save(loadedFood).catchError((_) {}));
+      }
       if (mounted) {
         setState(() {
           data = d;
+          _foodData = loadedFood;
           loading = false;
           loadError = null;
         });
@@ -605,12 +883,31 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                         AiChatPage(
                           key: const ValueKey('docked-ai-chat'),
                           data: data,
+                          foodData:
+                              _foodEnabled || _foodData.totalEntries > 0
+                                  ? _foodData
+                                  : null,
                           initialRange: _aiDockedRange,
                           service: aiService,
                           scheduler: widget.aiScheduler,
                           embedded: true,
                           configVersion: _aiConfigVersion,
                           onConfigUpdated: _refreshAiStatus,
+                          onSaveFoodEntries:
+                              (day, entries) =>
+                                  _appendFoodEntries(day, entries),
+                        ),
+                      if (_foodEnabled)
+                        FoodPage(
+                          key: const ValueKey('docked-food-page'),
+                          bodyData: viewData,
+                          foodData: _foodData,
+                          aiService: aiService,
+                          onSave: _saveFoodData,
+                          onOpenAiConfig: openAiConfig,
+                          onOpenProfile: settings,
+                          focusedDay: _foodFocusedDay,
+                          focusVersion: _foodFocusVersion,
                         ),
                     ],
                   ),
@@ -621,6 +918,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             wide
                 ? null
                 : AppBar(
+                  toolbarHeight: 46,
                   centerTitle: false,
                   title: FittedBox(
                     fit: BoxFit.scaleDown,
@@ -631,7 +929,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                         BrandMark(size: 30),
                         SizedBox(width: 9),
                         Text(
-                          tr(context, '轻衡'),
+                          tr(context, 'Poise'),
                           style: TextStyle(
                             fontSize: 17,
                             fontWeight: FontWeight.w600,
@@ -648,18 +946,6 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                           width: 17,
                           height: 17,
                           child: CircularProgressIndicator(strokeWidth: 2),
-                        ),
-                      )
-                    else if (!_isSettingsTab &&
-                        !_isAiTab &&
-                        !loading &&
-                        loadError == null)
-                      Padding(
-                        padding: EdgeInsets.only(right: 12),
-                        child: TextButton.icon(
-                          onPressed: saving ? null : () => edit(),
-                          icon: Icon(CupertinoIcons.add, size: 19),
-                          label: Text(tr(context, '记一笔')),
                         ),
                       )
                     else
@@ -700,18 +986,23 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                       children: [
                         Padding(
                           padding: EdgeInsets.symmetric(horizontal: 12),
-                          child: Row(
-                            children: [
-                              BrandMark(size: 36),
-                              SizedBox(width: 10),
-                              Text(
-                                tr(context, '轻衡'),
-                                style: TextStyle(
-                                  fontSize: 24,
-                                  fontWeight: FontWeight.w700,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            alignment: Alignment.centerLeft,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                BrandMark(size: 36),
+                                SizedBox(width: 10),
+                                Text(
+                                  tr(context, 'Poise'),
+                                  style: TextStyle(
+                                    fontSize: 24,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                         Padding(
@@ -727,9 +1018,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                         ...() {
                           final tabLabels = FrostedTabs.labelsFor(
                             showAiTab: _aiPinned,
+                            showFoodTab: _foodEnabled,
                           );
                           final tabIcons = FrostedTabs.iconsFor(
                             showAiTab: _aiPinned,
+                            showFoodTab: _foodEnabled,
                           );
                           return List.generate(
                             tabLabels.length,
@@ -779,21 +1072,6 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                           );
                         }(),
                         Spacer(),
-                        if (!_isSettingsTab &&
-                            !_isAiTab &&
-                            !loading &&
-                            loadError == null)
-                          Padding(
-                            padding: EdgeInsets.only(bottom: 18),
-                            child: SizedBox(
-                              width: double.infinity,
-                              child: FilledButton.icon(
-                                onPressed: saving ? null : () => edit(),
-                                icon: Icon(CupertinoIcons.add, size: 18),
-                                label: Text(tr(context, '记一笔')),
-                              ),
-                            ),
-                          ),
                         Padding(
                           padding: EdgeInsets.symmetric(horizontal: 12),
                           child: Text(
@@ -818,19 +1096,20 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 : FrostedTabs(
                   selected: page,
                   showAiTab: _aiPinned,
+                  showFoodTab: _foodEnabled,
                   onChanged: (i) => setState(() => page = i),
                 ),
       );
     },
   );
-  Widget panel(Widget child, {double padding = 16}) => Card(
-    margin: EdgeInsets.only(bottom: 14),
-    shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(20),
-      side: BorderSide(color: paletteOf(context).line, width: .6),
-    ),
-    child: Padding(padding: EdgeInsets.all(padding), child: child),
-  );
+  Widget panel(Widget child, {double padding = 16, bool tinted = false}) =>
+      Container(
+        width: double.infinity,
+        margin: const EdgeInsets.only(bottom: 14),
+        padding: EdgeInsets.all(padding),
+        decoration: poiseCardDecoration(context, radius: 22, tinted: tinted),
+        child: child,
+      );
   Widget empty(String title, String subtitle) => Padding(
     padding: EdgeInsets.symmetric(vertical: 20, horizontal: 12),
     child: Column(
@@ -866,7 +1145,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     if (_aiPinned) {
       setState(() {
         _aiDockedRange = initialRange ?? range;
-        page = 2;
+        page = _aiPageIndex;
       });
       return;
     }
@@ -875,10 +1154,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         builder:
             (_) => AiChatPage(
               data: data,
+              foodData:
+                  _foodEnabled || _foodData.totalEntries > 0 ? _foodData : null,
               initialRange: initialRange ?? range,
               service: aiService,
               scheduler: widget.aiScheduler,
               onConfigUpdated: _refreshAiStatus,
+              onSaveFoodEntries:
+                  (day, entries) => _appendFoodEntries(day, entries),
             ),
       ),
     );
@@ -908,6 +1191,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       data: data,
       month: targetMonth,
       period: period,
+      foodData: (_foodEnabled || _foodData.totalEntries > 0) ? _foodData : null,
+      initialCalorieMode:
+          (_foodEnabled || _foodData.totalEntries > 0) && _calendarCalorieMode,
       onSavePng: (bytes, fileName) async {
         final res = await scheduler.saveChartImage(bytes, fileName);
         if (!mounted) return;
@@ -953,156 +1239,1285 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     );
   }
 
+  void _openMonthCalendar() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder:
+            (routeCtx) => StatefulBuilder(
+              builder: (ctx, setModalState) {
+                final p = paletteOf(ctx);
+                void syncSet(VoidCallback fn) {
+                  setState(fn);
+                  if (routeCtx.mounted) setModalState(() {});
+                }
+
+                return Scaffold(
+                  backgroundColor: p.background,
+                  appBar: AppBar(
+                    title: Text(tr(ctx, '月度日历')),
+                    actions: [
+                      IconButton(
+                        key: const ValueKey('calendar-export-btn'),
+                        tooltip: tr(ctx, '导出日历'),
+                        onPressed: () => openCalendarExport(month),
+                        icon: Icon(
+                          CupertinoIcons.share,
+                          size: 19,
+                          color: p.accentColor,
+                        ),
+                      ),
+                      IconButton(
+                        tooltip: tr(ctx, '数据对比'),
+                        onPressed: openComparison,
+                        icon: Icon(
+                          CupertinoIcons.arrow_right_arrow_left,
+                          size: 18,
+                          color: p.accentColor,
+                        ),
+                      ),
+                    ],
+                  ),
+                  body: SafeArea(
+                    top: false,
+                    child: _monthCalendarBody(
+                      ctx,
+                      syncSet: syncSet,
+                      onAddWeight: () async {
+                        await edit();
+                        if (routeCtx.mounted) setModalState(() {});
+                      },
+                      onAddFood: () async {
+                        await _openQuickAddFood(
+                          selected,
+                          popBeforeOpenDay: true,
+                        );
+                        if (routeCtx.mounted) setModalState(() {});
+                      },
+                    ),
+                  ),
+                );
+              },
+            ),
+      ),
+    );
+  }
+
+  Widget _roundHeaderIcon({
+    Key? key,
+    required IconData icon,
+    required String tooltip,
+    required VoidCallback? onPressed,
+    Color? color,
+  }) {
+    final p = paletteOf(context);
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: p.surface,
+        shape: const CircleBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: key,
+          onTap: onPressed,
+          child: SizedBox(
+            width: 34,
+            height: 34,
+            child: Icon(icon, size: 17, color: color ?? p.text),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _softCircleIcon(IconData icon, Color color, {double size = 28}) =>
+      Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          color: color.withValues(alpha: 0.13),
+          shape: BoxShape.circle,
+        ),
+        child: Icon(icon, size: size * 0.54, color: color),
+      );
+
   Widget calendarPage() {
+    final p = paletteOf(context);
+    final d = viewData;
+    final today = dayOf(DateTime.now());
+    final selectedRecords = d.onDay(selected, Period.all).reversed.toList();
+    final allSorted = d.allRecords.toList()..sort(compareMeasurements);
+    final heroRecord =
+        selectedRecords.isNotEmpty
+            ? selectedRecords.first
+            : (allSorted.isNotEmpty ? allSorted.last : null);
+    final heroIsSelectedDay = selectedRecords.isNotEmpty && heroRecord != null;
+    Measurement? prevRecord;
+    if (heroRecord != null) {
+      final idx = allSorted.indexWhere((r) => r.id == heroRecord.id);
+      if (idx > 0) prevRecord = allSorted[idx - 1];
+    }
+    final weightDeltaDisplay =
+        (heroRecord != null && prevRecord != null)
+            ? d.displayWeight(heroRecord.kg) - d.displayWeight(prevRecord.kg)
+            : null;
+    final heroBmi = heroRecord?.bmi(d.height);
+    final sparkSeries =
+        d
+            .trend(
+              0,
+              DateTime(selected.year, selected.month, selected.day - 29),
+              selected,
+            )
+            .map((e) => e.value)
+            .toList();
+    final sparkValues =
+        sparkSeries.length > 14
+            ? sparkSeries.sublist(sparkSeries.length - 14)
+            : sparkSeries;
+    final goalDisplay = d.displayWeight(d.goal);
+    final gapToGoal =
+        heroRecord == null
+            ? null
+            : d.displayWeight(heroRecord.kg) - goalDisplay;
+    final goalProgress = () {
+      if (heroRecord == null || allSorted.isEmpty) return 0.0;
+      final startKg = allSorted.first.kg;
+      final totalDist = (startKg - d.goal).abs();
+      if (totalDist < 0.2) {
+        return (heroRecord.kg - d.goal).abs() <= 0.3 ? 1.0 : 0.5;
+      }
+      final done = (startKg - heroRecord.kg) * (startKg >= d.goal ? 1 : -1);
+      return (done / totalDist).clamp(0.06, 1.0);
+    }();
+
+    final fatRecords = allSorted.where((r) => r.fat != null).toList();
+    final latestFatEntry =
+        heroRecord?.fat != null
+            ? heroRecord
+            : (fatRecords.isNotEmpty ? fatRecords.last : null);
+    final latestFat = latestFatEntry?.fat;
+    Measurement? prevFatRecord;
+    if (latestFatEntry != null) {
+      final fIdx = fatRecords.indexWhere((r) => r.id == latestFatEntry.id);
+      if (fIdx > 0) prevFatRecord = fatRecords[fIdx - 1];
+    }
+    final fatDelta =
+        (latestFat != null && prevFatRecord?.fat != null)
+            ? latestFat - prevFatRecord!.fat!
+            : null;
+
+    final showFoodControls = _foodEnabled || _foodData.totalEntries > 0;
+    final targets =
+        showFoodControls ? calculateNutritionTargets(data: d) : null;
+    final calorieTarget = targets?.calorie;
+    final selectedFood =
+        showFoodControls ? _foodData.summaryForDate(dateLabel(selected)) : null;
+    final foodKcal = selectedFood?.totalKcal;
+    final hasFood = foodKcal != null && foodKcal > 0;
+    final foodStatus =
+        (hasFood && calorieTarget != null)
+            ? evaluateNutrientStatus(foodKcal, calorieTarget)
+            : null;
+    final targetMid =
+        calorieTarget == null
+            ? null
+            : (calorieTarget.low + calorieTarget.high) / 2.0;
+    final foodProgress =
+        !hasFood
+            ? 0.0
+            : (targetMid != null && targetMid > 0)
+            ? (foodKcal / targetMid).clamp(0.10, 1.0)
+            : 0.72;
+
+    final trend7 = d.trend(
+      0,
+      DateTime(selected.year, selected.month, selected.day - 6),
+      selected,
+    );
+    final delta7 =
+        trend7.length > 1 ? trend7.last.value - trend7.first.value : null;
+
+    final weekStart = DateTime(
+      selected.year,
+      selected.month,
+      selected.day - (selected.weekday % 7),
+    );
+    const weekdays = ['日', '一', '二', '三', '四', '五', '六'];
+
+    return ListView(
+      key: const ValueKey('calendar-scroll'),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
+      children: [
+        // 1. Compact header + Month calendar trigger.
+        Row(
+          children: [
+            Expanded(
+              child: Row(
+                children: [
+                  Flexible(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        tr(
+                          context,
+                          MaterialLocalizations.of(
+                            context,
+                          ).formatMonthYear(selected),
+                        ),
+                        style: TextStyle(
+                          fontSize: 22,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.5,
+                          color: p.text,
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (selected != today) ...[
+                    const SizedBox(width: 6),
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(0, 26),
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        backgroundColor: p.accentColor.withValues(alpha: 0.12),
+                        shape: const StadiumBorder(),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                      ),
+                      onPressed:
+                          () => setState(() {
+                            selected = today;
+                            month = DateTime(today.year, today.month);
+                          }),
+                      child: Text(
+                        tr(context, '今天'),
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: p.accentColor,
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            _roundHeaderIcon(
+              key: const ValueKey('calendar-open-month-btn'),
+              icon: CupertinoIcons.calendar,
+              tooltip: tr(context, '月度日历'),
+              onPressed: _openMonthCalendar,
+              color: p.accentColor,
+            ),
+            const SizedBox(width: 8),
+            _roundHeaderIcon(
+              key: const ValueKey('calendar-export-btn'),
+              icon: CupertinoIcons.share,
+              tooltip: tr(context, '导出日历'),
+              onPressed: () => openCalendarExport(month),
+            ),
+            const SizedBox(width: 8),
+            _roundHeaderIcon(
+              icon: CupertinoIcons.arrow_right_arrow_left,
+              tooltip: tr(context, '数据对比'),
+              onPressed: openComparison,
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+
+        // 2. Lightweight 7-day week strip.
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+          decoration: poiseCardDecoration(context, radius: 18),
+          child: Row(
+            children: [
+              SizedBox(
+                width: 24,
+                child: IconButton(
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints.tightFor(
+                    width: 24,
+                    height: 36,
+                  ),
+                  onPressed:
+                      () => setState(() {
+                        selected = DateTime(
+                          selected.year,
+                          selected.month,
+                          selected.day - 7,
+                        );
+                        month = DateTime(selected.year, selected.month);
+                      }),
+                  icon: Icon(
+                    CupertinoIcons.chevron_left,
+                    size: 14,
+                    color: p.secondary,
+                  ),
+                ),
+              ),
+              for (var i = 0; i < 7; i++)
+                Expanded(
+                  child: () {
+                    final day = DateTime(
+                      weekStart.year,
+                      weekStart.month,
+                      weekStart.day + i,
+                    );
+                    final isSel = day == selected;
+                    final isToday = day == today;
+                    final hasWeight = d.onDay(day, Period.all).isNotEmpty;
+                    return InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap:
+                          () => setState(() {
+                            selected = day;
+                            month = DateTime(day.year, day.month);
+                          }),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(vertical: 4),
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Text(
+                              tr(context, weekdays[i]),
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w500,
+                                color: isSel ? p.accentColor : p.secondary,
+                              ),
+                            ),
+                            const SizedBox(height: 5),
+                            Container(
+                              width: 29,
+                              height: 29,
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color:
+                                    isSel
+                                        ? p.accentColor
+                                        : isToday
+                                        ? p.accentColor.withValues(alpha: 0.12)
+                                        : Colors.transparent,
+                              ),
+                              child: Text(
+                                '${day.day}',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight:
+                                      isSel || isToday
+                                          ? FontWeight.w700
+                                          : FontWeight.w500,
+                                  color: isSel ? Colors.white : p.text,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 3),
+                            Container(
+                              width: 4,
+                              height: 4,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color:
+                                    hasWeight
+                                        ? p.accentColor.withValues(
+                                          alpha: isSel ? 0.9 : 0.48,
+                                        )
+                                        : Colors.transparent,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }(),
+                ),
+              SizedBox(
+                width: 24,
+                child: IconButton(
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints.tightFor(
+                    width: 24,
+                    height: 36,
+                  ),
+                  onPressed:
+                      () => setState(() {
+                        selected = DateTime(
+                          selected.year,
+                          selected.month,
+                          selected.day + 7,
+                        );
+                        month = DateTime(selected.year, selected.month);
+                      }),
+                  icon: Icon(
+                    CupertinoIcons.chevron_right,
+                    size: 14,
+                    color: p.secondary,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        // 3. Hero Weight & Sparkline card.
+        Container(
+          decoration: poiseCardDecoration(context, radius: 24, tinted: true),
+          clipBehavior: Clip.antiAlias,
+          child: Material(
+            color: Colors.transparent,
+            child: InkWell(
+              onTap:
+                  saving
+                      ? null
+                      : () {
+                        if (heroRecord != null) {
+                          openRecordDetail(heroRecord);
+                        } else {
+                          edit();
+                        }
+                      },
+              child: Padding(
+                padding: const EdgeInsets.all(18),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        _softCircleIcon(CupertinoIcons.gauge, p.accentColor),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            tr(context, '体重'),
+                            style: TextStyle(
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                              color: p.text,
+                            ),
+                          ),
+                        ),
+                        if (weightDeltaDisplay != null)
+                          Flexible(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 8,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: p.accentColor.withValues(alpha: 0.11),
+                                borderRadius: BorderRadius.circular(999),
+                              ),
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  tr(
+                                    context,
+                                    '较上次 ${weightDeltaDisplay > 0 ? '+' : ''}${weightDeltaDisplay.toStringAsFixed(1)} ${d.unit}',
+                                  ),
+                                  maxLines: 1,
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
+                                    color: p.accentColor,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        const SizedBox(width: 4),
+                        Icon(
+                          CupertinoIcons.chevron_forward,
+                          size: 15,
+                          color: p.secondary,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Row(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.baseline,
+                                  textBaseline: TextBaseline.alphabetic,
+                                  children: [
+                                    Text(
+                                      heroRecord == null
+                                          ? '—'
+                                          : d
+                                              .displayWeight(heroRecord.kg)
+                                              .toStringAsFixed(2),
+                                      style: TextStyle(
+                                        fontSize: 36,
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: -1.1,
+                                        color: p.text,
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      d.unit,
+                                      style: TextStyle(
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w600,
+                                        color: p.secondary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                heroRecord == null
+                                    ? tr(context, '添加第一条体重记录')
+                                    : [
+                                      if (!heroIsSelectedDay)
+                                        tr(
+                                          context,
+                                          '最新 ${dateLabel(heroRecord.time).substring(5)}',
+                                        ),
+                                      'BMI ${heroBmi!.toStringAsFixed(1)}',
+                                    ].join(' · '),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: p.secondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        if (sparkValues.length >= 2) ...[
+                          const SizedBox(width: 10),
+                          HeroMiniSparkline(
+                            values: sparkValues,
+                            color: p.accentColor,
+                            width: 104,
+                            height: 46,
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(999),
+                      child: LinearProgressIndicator(
+                        value: goalProgress,
+                        minHeight: 6,
+                        backgroundColor: p.accentColor.withValues(alpha: 0.13),
+                        valueColor: AlwaysStoppedAnimation(p.accentColor),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            '${tr(context, '目标')} ${goalDisplay.toStringAsFixed(1)} ${d.unit}',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: p.secondary,
+                            ),
+                          ),
+                        ),
+                        if (gapToGoal != null)
+                          Text(
+                            gapToGoal.abs() < 0.05
+                                ? tr(context, '已达目标')
+                                : tr(
+                                  context,
+                                  '距目标 ${gapToGoal.abs().toStringAsFixed(1)} ${d.unit}',
+                                ),
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: p.text,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 12),
+
+        // 4. Two-column Bento metric cards.
+        IntrinsicHeight(
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(
+                child: _bentoCard(
+                  icon: CupertinoIcons.percent,
+                  iconColor: p.cyanAccent,
+                  label: '体脂率',
+                  value:
+                      latestFat == null
+                          ? '—'
+                          : '${latestFat.toStringAsFixed(1)}%',
+                  caption:
+                      fatDelta != null
+                          ? tr(
+                            context,
+                            '较上次 ${fatDelta > 0 ? '+' : ''}${fatDelta.toStringAsFixed(1)}%',
+                          )
+                          : latestFat != null
+                          ? tr(context, '点体重卡看 20 项')
+                          : tr(context, '暂无体脂数据'),
+                  onTap:
+                      heroRecord != null
+                          ? () => openRecordDetail(heroRecord)
+                          : () => setState(() => page = _trendPageIndex),
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child:
+                    showFoodControls
+                        ? _bentoCard(
+                          icon: CupertinoIcons.flame_fill,
+                          iconColor: p.warmAccent,
+                          label: '热量',
+                          value: hasFood ? '${foodKcal.round()}' : '—',
+                          trailing: AppleRing(
+                            size: 32,
+                            strokeWidth: 3.4,
+                            progress: foodProgress,
+                            color:
+                                hasFood
+                                    ? foodStatusColor(foodStatus, p)
+                                    : p.accentColor,
+                          ),
+                          caption:
+                              selectedFood?.protein != null
+                                  ? tr(
+                                    context,
+                                    '蛋白 ${selectedFood!.protein!.round()} g',
+                                  )
+                                  : calorieTarget != null
+                                  ? tr(
+                                    context,
+                                    '热量目标 ${calorieTarget.low.round()}–${calorieTarget.high.round()}',
+                                  )
+                                  : tr(context, '点击查看饮食明细'),
+                          onTap: () => openFoodOnDay(selected),
+                        )
+                        : _bentoCard(
+                          icon: CupertinoIcons.chart_bar_fill,
+                          iconColor: p.accentColor,
+                          label: '近 7 天变化',
+                          value:
+                              delta7 == null
+                                  ? '—'
+                                  : '${delta7 > 0 ? '+' : ''}${delta7.toStringAsFixed(1)}',
+                          caption:
+                              trend7.length > 1
+                                  ? '${d.unit} · ${tr(context, '记录 ${trend7.length} 天')}'
+                                  : tr(context, '记录 7 天查看趋势'),
+                          onTap: () => setState(() => page = _trendPageIndex),
+                        ),
+              ),
+            ],
+          ),
+        ),
+
+        // 5. Today's Macro Ratio Card (only when Food is enabled or has entries).
+        if (showFoodControls) ...[
+          const SizedBox(height: 12),
+          Container(
+            decoration: poiseCardDecoration(context, radius: 22),
+            clipBehavior: Clip.antiAlias,
+            child: Material(
+              color: Colors.transparent,
+              child: InkWell(
+                key: const ValueKey('calendar-day-food-bar'),
+                onTap: () => openFoodOnDay(selected),
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          _softCircleIcon(
+                            Icons.restaurant_outlined,
+                            p.accentColor,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              tr(context, '今日饮食'),
+                              style: TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                                color: p.text,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            hasFood ? '${foodKcal.round()} kcal' : '— kcal',
+                            style: TextStyle(
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              color: p.text,
+                              fontFeatures: const [
+                                FontFeature.tabularFigures(),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Icon(
+                            CupertinoIcons.chevron_forward,
+                            size: 14,
+                            color: p.secondary,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 14),
+                      MacroRatioBar(
+                        protein: selectedFood?.protein,
+                        carbs: selectedFood?.carbs,
+                        fat: selectedFood?.fat,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ],
+        const SizedBox(height: 16),
+
+        // 6. Selected day measurement records.
+        Padding(
+          key: const ValueKey('day-records'),
+          padding: const EdgeInsets.only(bottom: 8, left: 2),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  tr(context, '${dateLabel(selected)} 记录'),
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: p.text,
+                  ),
+                ),
+              ),
+              Text(
+                tr(context, '${selectedRecords.length} 次记录 · ${d.unit}'),
+                style: TextStyle(fontSize: 11.5, color: p.secondary),
+              ),
+            ],
+          ),
+        ),
+        if (selectedRecords.isEmpty)
+          Container(
+            padding: const EdgeInsets.fromLTRB(16, 18, 16, 16),
+            decoration: poiseCardDecoration(context, radius: 20),
+            child: Column(
+              children: [
+                Text(
+                  tr(context, '这一天还没有记录'),
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: p.text,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    FilledButton.tonalIcon(
+                      key: const ValueKey('day-records-add-weight'),
+                      onPressed: () => edit(),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: p.accentColor.withValues(alpha: .12),
+                        foregroundColor: p.accentColor,
+                        minimumSize: const Size(0, 36),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 8,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        textStyle: const TextStyle(
+                          fontFamily: 'NotoSansSC',
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      icon: const Icon(CupertinoIcons.add, size: 15),
+                      label: Text(tr(context, '记体重')),
+                    ),
+                    FilledButton.tonalIcon(
+                      key: const ValueKey('day-records-add-food'),
+                      onPressed: () => _openQuickAddFood(selected),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: p.warmAccent.withValues(alpha: .12),
+                        foregroundColor: p.warmAccent,
+                        minimumSize: const Size(0, 36),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 8,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        textStyle: const TextStyle(
+                          fontFamily: 'NotoSansSC',
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      icon: const Icon(Icons.restaurant_outlined, size: 15),
+                      label: Text(tr(context, '记饮食')),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          )
+        else ...[
+          for (final r in selectedRecords) recordCard(r, compact: true),
+          Padding(
+            padding: const EdgeInsets.only(top: 6, bottom: 2),
+            child: Wrap(
+              spacing: 10,
+              runSpacing: 8,
+              alignment: WrapAlignment.start,
+              children: [
+                FilledButton.tonalIcon(
+                  key: const ValueKey('day-records-add-weight'),
+                  onPressed: () => edit(),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: p.accentColor.withValues(alpha: .12),
+                    foregroundColor: p.accentColor,
+                    minimumSize: const Size(0, 34),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 7,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    textStyle: const TextStyle(
+                      fontFamily: 'NotoSansSC',
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  icon: const Icon(CupertinoIcons.add, size: 14),
+                  label: Text(tr(context, '记体重')),
+                ),
+                FilledButton.tonalIcon(
+                  key: const ValueKey('day-records-add-food'),
+                  onPressed: () => _openQuickAddFood(selected),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: p.warmAccent.withValues(alpha: .12),
+                    foregroundColor: p.warmAccent,
+                    minimumSize: const Size(0, 34),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 7,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    textStyle: const TextStyle(
+                      fontFamily: 'NotoSansSC',
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  icon: const Icon(Icons.restaurant_outlined, size: 14),
+                  label: Text(tr(context, '记饮食')),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _bentoCard({
+    required IconData icon,
+    required Color iconColor,
+    required String label,
+    required String value,
+    required String caption,
+    Widget? trailing,
+    required VoidCallback onTap,
+  }) {
+    final p = paletteOf(context);
+    return Container(
+      decoration: poiseCardDecoration(context, radius: 22),
+      clipBehavior: Clip.antiAlias,
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.all(15),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                Row(
+                  children: [
+                    _softCircleIcon(icon, iconColor, size: 26),
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: Text(
+                        tr(context, label),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w500,
+                          color: p.secondary,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Expanded(
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        alignment: Alignment.centerLeft,
+                        child: Text(
+                          value,
+                          maxLines: 1,
+                          style: TextStyle(
+                            fontSize: 24,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.6,
+                            color: p.text,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (trailing != null) ...[
+                      const SizedBox(width: 6),
+                      trailing,
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 6),
+                Text(
+                  caption,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(fontSize: 11.5, color: p.secondary),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _monthCalendarBody(
+    BuildContext context, {
+    required void Function(VoidCallback) syncSet,
+    VoidCallback? onAddWeight,
+    VoidCallback? onAddFood,
+  }) {
     final records = data.onDay(selected, period).reversed.toList();
     final calendarMonth = month;
     final first = DateTime(calendarMonth.year, calendarMonth.month, 1);
+    final last = DateTime(calendarMonth.year, calendarMonth.month + 1, 0);
     final offset = first.weekday % 7;
-    final length = DateTime(calendarMonth.year, calendarMonth.month + 1, 0).day;
+    final length = last.day;
     final cells = ((offset + length) / 7).ceil() * 7;
+    final showFoodControls = _foodEnabled || _foodData.totalEntries > 0;
+    final calorieMode = showFoodControls && _calendarCalorieMode;
+    final targets =
+        showFoodControls ? calculateNutritionTargets(data: viewData) : null;
+    final calorieTarget = targets?.calorie;
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final p = paletteOf(context);
+    final monthStats =
+        calorieMode
+            ? collectFoodSeries(
+              foodData: _foodData,
+              start: first,
+              end: last,
+              calorieTarget: calorieTarget,
+            )
+            : null;
+    final selectedFoodSummary =
+        showFoodControls ? _foodData.summaryForDate(dateLabel(selected)) : null;
+    final selectedFoodStatus =
+        (selectedFoodSummary?.totalKcal != null &&
+                selectedFoodSummary!.totalKcal! > 0 &&
+                calorieTarget != null)
+            ? evaluateNutrientStatus(
+              selectedFoodSummary.totalKcal!,
+              calorieTarget,
+            )
+            : null;
     return LayoutBuilder(
       builder: (context, box) {
         final compact = box.maxHeight < 650;
+        final weeks = cells / 7;
         return Column(
           children: [
             Expanded(
               child: LayoutBuilder(
                 builder: (context, upperBox) {
-                  final rowHeight = ((upperBox.maxHeight -
-                              (compact ? 240 : 262)) /
-                          (cells / 7))
-                      .clamp(34.0, 62.0);
+                  final reserved =
+                      compact
+                          ? (showFoodControls ? 202 : 162)
+                          : (showFoodControls ? 214 : 172);
+                  final rowHeight = ((upperBox.maxHeight - reserved) / weeks)
+                      .clamp(
+                        calorieMode ? 44.0 : 34.0,
+                        calorieMode ? 68.0 : 62.0,
+                      );
+                  final ringSize = (rowHeight - 22.0).clamp(24.0, 34.0);
+                  final targetMid =
+                      calorieTarget == null
+                          ? null
+                          : (calorieTarget.low + calorieTarget.high) / 2.0;
                   return SingleChildScrollView(
-                    key: ValueKey('calendar-scroll'),
-                    padding: EdgeInsets.fromLTRB(20, 8, 20, 0),
+                    padding: const EdgeInsets.fromLTRB(16, 6, 16, 8),
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Row(
                           children: [
                             Expanded(
-                              child:
-                                  compact
-                                      ? Padding(
-                                        padding: EdgeInsets.only(bottom: 10),
-                                        child: Text(
-                                          tr(context, '身体日历'),
-                                          style: TextStyle(
-                                            fontSize: 24,
-                                            fontWeight: FontWeight.w700,
-                                            letterSpacing: -.7,
-                                          ),
-                                        ),
-                                      )
-                                      : sectionHeading(
-                                        '身体日历',
-                                        '每一次记录，都是对自己的关照。',
-                                      ),
-                            ),
-                            IconButton(
-                              key: const ValueKey('calendar-export-btn'),
-                              tooltip: tr(context, '导出日历'),
-                              onPressed: () => openCalendarExport(calendarMonth),
-                              icon: Icon(
-                                CupertinoIcons.share,
-                                size: 20,
+                              child: FittedBox(
+                                fit: BoxFit.scaleDown,
+                                alignment: Alignment.centerLeft,
+                                child: Text(
+                                  tr(
+                                    context,
+                                    MaterialLocalizations.of(
+                                      context,
+                                    ).formatMonthYear(month),
+                                  ),
+                                  style: TextStyle(
+                                    fontSize: compact ? 20 : 23,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: -0.5,
+                                    color: p.text,
+                                  ),
+                                ),
                               ),
                             ),
                             IconButton(
-                              tooltip: tr(context, '数据对比'),
-                              onPressed: openComparison,
+                              tooltip: tr(context, '上个月'),
+                              visualDensity: VisualDensity.compact,
+                              constraints: const BoxConstraints.tightFor(
+                                width: 32,
+                                height: 32,
+                              ),
+                              padding: EdgeInsets.zero,
+                              onPressed:
+                                  () => syncSet(() => changeCalendarMonth(-1)),
                               icon: Icon(
-                                CupertinoIcons.arrow_right_arrow_left,
-                                size: 20,
+                                CupertinoIcons.chevron_left,
+                                size: 18,
+                                color: p.secondary,
+                              ),
+                            ),
+                            IconButton(
+                              tooltip: tr(context, '下个月'),
+                              visualDensity: VisualDensity.compact,
+                              constraints: const BoxConstraints.tightFor(
+                                width: 32,
+                                height: 32,
+                              ),
+                              padding: EdgeInsets.zero,
+                              onPressed:
+                                  () => syncSet(() => changeCalendarMonth(1)),
+                              icon: Icon(
+                                CupertinoIcons.chevron_right,
+                                size: 18,
+                                color: p.secondary,
+                              ),
+                            ),
+                            TextButton(
+                              style: TextButton.styleFrom(
+                                minimumSize: const Size(0, 30),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                ),
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              onPressed:
+                                  () => syncSet(() {
+                                    selected = dayOf(DateTime.now());
+                                    month = DateTime(
+                                      selected.year,
+                                      selected.month,
+                                    );
+                                  }),
+                              child: Text(
+                                tr(context, '今天'),
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
                               ),
                             ),
                           ],
                         ),
-                        GestureDetector(
-                          key: ValueKey('calendar-month-swipe'),
-                          behavior: HitTestBehavior.opaque,
-                          onHorizontalDragStart:
-                              (_) => calendarDragDistance = 0,
-                          onHorizontalDragUpdate:
-                              (details) =>
-                                  calendarDragDistance += details.delta.dx,
-                          onHorizontalDragCancel:
-                              () => calendarDragDistance = 0,
-                          onHorizontalDragEnd: (details) {
-                            final distance = calendarDragDistance;
-                            calendarDragDistance = 0;
-                            final velocity = details.primaryVelocity ?? 0;
-                            final threshold = (upperBox.maxWidth * .18).clamp(
-                              48.0,
-                              90.0,
-                            );
-                            if (distance.abs() >= threshold ||
-                                (distance.abs() >= 20 &&
-                                    velocity.abs() >= 450 &&
-                                    velocity.sign == distance.sign)) {
-                              changeCalendarMonth(distance < 0 ? 1 : -1);
-                            }
-                          },
-                          child: panel(
-                            Column(
-                              children: [
-                                Row(
-                                  children: [
-                                    IconButton(
-                                      tooltip: tr(context, '上个月'),
-                                      onPressed: () => changeCalendarMonth(-1),
-                                      icon: Icon(
-                                        CupertinoIcons.chevron_left,
-                                        size: 20,
+                        const SizedBox(height: 10),
+                        if (showFoodControls) ...[
+                          AppleSegments<bool>(
+                            key: const ValueKey('calendar-mode-toggle'),
+                            value: calorieMode,
+                            items: const {false: '体重', true: '热量'},
+                            onChanged:
+                                (v) => syncSet(() => _calendarCalorieMode = v),
+                          ),
+                          const SizedBox(height: 10),
+                        ],
+                        if (!calorieMode)
+                          AppleSegments<Period>(
+                            value: period,
+                            items: {for (final p in Period.values) p: p.label},
+                            onChanged: (p) => syncSet(() => period = p),
+                          )
+                        else
+                          Container(
+                            key: const ValueKey(
+                              'calendar-month-calorie-summary',
+                            ),
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 10,
+                            ),
+                            decoration: poiseCardDecoration(
+                              context,
+                              radius: 18,
+                            ),
+                            child:
+                                monthStats!.loggedDays == 0
+                                    ? Text(
+                                      tr(context, '本月还没有饮食记录'),
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        color: p.secondary,
                                       ),
-                                    ),
-                                    Expanded(
-                                      child: FittedBox(
-                                        fit: BoxFit.scaleDown,
-                                        child: Text(
-                                          tr(
+                                    )
+                                    : Row(
+                                      children: [
+                                        Expanded(
+                                          child: _calStatCell(
                                             context,
-                                            MaterialLocalizations.of(
-                                              context,
-                                            ).formatMonthYear(month),
-                                          ),
-                                          style: TextStyle(
-                                            fontSize: 20,
-                                            fontWeight: FontWeight.w600,
+                                            '${monthStats.avgKcal!.round()}',
+                                            '日均摄入',
+                                            p.text,
                                           ),
                                         ),
-                                      ),
+                                        Expanded(
+                                          child: _calStatCell(
+                                            context,
+                                            calorieTarget != null
+                                                ? '${monthStats.idealDays}/${monthStats.loggedDays}'
+                                                : '${monthStats.loggedDays}',
+                                            calorieTarget != null
+                                                ? '目标达标率'
+                                                : '记录天数',
+                                            p.accentColor,
+                                          ),
+                                        ),
+                                        Expanded(
+                                          child: _calStatCell(
+                                            context,
+                                            monthStats.avgProtein == null
+                                                ? '—'
+                                                : '${monthStats.avgProtein!.round()} g',
+                                            '日均蛋白',
+                                            p.text,
+                                          ),
+                                        ),
+                                      ],
                                     ),
-                                    IconButton(
-                                      tooltip: tr(context, '下个月'),
-                                      onPressed: () => changeCalendarMonth(1),
-                                      icon: Icon(
-                                        CupertinoIcons.chevron_right,
-                                        size: 20,
-                                      ),
-                                    ),
-                                    TextButton(
-                                      onPressed:
-                                          () => setState(() {
-                                            selected = dayOf(DateTime.now());
-                                            month = DateTime(
-                                              selected.year,
-                                              selected.month,
-                                            );
-                                          }),
-                                      child: Text(tr(context, '今天')),
-                                    ),
-                                  ],
-                                ),
-                                SizedBox(height: 10),
-                                AppleSegments<Period>(
-                                  value: period,
-                                  items: {
-                                    for (final p in Period.values) p: p.label,
-                                  },
-                                  onChanged: (p) => setState(() => period = p),
-                                ),
-                                SizedBox(height: 10),
+                          ),
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.fromLTRB(6, 12, 6, 8),
+                          decoration: poiseCardDecoration(context, radius: 22),
+                          child: GestureDetector(
+                            key: const ValueKey('calendar-month-swipe'),
+                            behavior: HitTestBehavior.opaque,
+                            onHorizontalDragStart:
+                                (_) => calendarDragDistance = 0,
+                            onHorizontalDragUpdate:
+                                (details) =>
+                                    calendarDragDistance += details.delta.dx,
+                            onHorizontalDragCancel:
+                                () => calendarDragDistance = 0,
+                            onHorizontalDragEnd: (details) {
+                              final distance = calendarDragDistance;
+                              calendarDragDistance = 0;
+                              final velocity = details.primaryVelocity ?? 0;
+                              final threshold = (upperBox.maxWidth * .18).clamp(
+                                48.0,
+                                90.0,
+                              );
+                              if (distance.abs() >= threshold ||
+                                  (distance.abs() >= 20 &&
+                                      velocity.abs() >= 450 &&
+                                      velocity.sign == distance.sign)) {
+                                syncSet(
+                                  () =>
+                                      changeCalendarMonth(distance < 0 ? 1 : -1),
+                                );
+                              }
+                            },
+                            child: Column(
+                              children: [
                                 Row(
                                   children:
                                       ['日', '一', '二', '三', '四', '五', '六']
@@ -1112,11 +2527,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                                 child: Text(
                                                   tr(context, s),
                                                   style: TextStyle(
-                                                    fontSize: 12,
-                                                    color:
-                                                        paletteOf(
-                                                          context,
-                                                        ).secondary,
+                                                    fontSize: 11.5,
+                                                    fontWeight: FontWeight.w500,
+                                                    color: p.secondary,
                                                   ),
                                                 ),
                                               ),
@@ -1124,12 +2537,13 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                           )
                                           .toList(),
                                 ),
-                                SizedBox(height: 6),
+                                const SizedBox(height: 6),
                                 CalendarMonthTransition(
                                   month: calendarMonth,
                                   child: GridView.builder(
                                     shrinkWrap: true,
-                                    physics: NeverScrollableScrollPhysics(),
+                                    physics:
+                                        const NeverScrollableScrollPhysics(),
                                     itemCount: cells,
                                     gridDelegate:
                                         SliverGridDelegateWithFixedCrossAxisCount(
@@ -1142,99 +2556,269 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                       );
                                       final inMonth =
                                           day.month == calendarMonth.month;
-                                      final list = data.onDay(day, period);
+                                      final list =
+                                          calorieMode
+                                              ? const <Measurement>[]
+                                              : data.onDay(day, period);
+                                      final foodKcal =
+                                          showFoodControls
+                                              ? _foodData
+                                                  .summaryForDate(
+                                                    dateLabel(day),
+                                                  )
+                                                  .totalKcal
+                                              : null;
+                                      final hasFood =
+                                          foodKcal != null && foodKcal > 0;
+                                      final dayFoodStatus =
+                                          (hasFood && calorieTarget != null)
+                                              ? evaluateNutrientStatus(
+                                                foodKcal,
+                                                calorieTarget,
+                                              )
+                                              : null;
                                       final active = day == selected;
-                                      return Padding(
-                                        padding: EdgeInsets.all(2),
-                                        child: Material(
-                                          color:
-                                              active
-                                                  ? paletteOf(
-                                                    context,
-                                                  ).accentColor
-                                                  : day == dayOf(DateTime.now())
-                                                  ? paletteOf(context)
-                                                      .accentColor
-                                                      .withValues(alpha: .07)
-                                                  : Colors.transparent,
-                                          borderRadius: BorderRadius.circular(
-                                            12,
-                                          ),
-                                          child: InkWell(
-                                            borderRadius: BorderRadius.circular(
-                                              12,
-                                            ),
-                                            onTap:
-                                                () => setState(() {
-                                                  selected = day;
-                                                  if (!inMonth) {
-                                                    month = DateTime(
-                                                      day.year,
-                                                      day.month,
-                                                    );
-                                                  }
-                                                }),
-                                            child: Center(
-                                              child: FittedBox(
-                                                fit: BoxFit.scaleDown,
-                                                child: Column(
-                                                  mainAxisSize:
-                                                      MainAxisSize.min,
-                                                  children: [
-                                                    Text(
-                                                      tr(context, '${day.day}'),
-                                                      style: TextStyle(
-                                                        fontSize: 13,
-                                                        fontWeight:
-                                                            FontWeight.w500,
-                                                        color:
-                                                            active
-                                                                ? paletteOf(
+                                      final isToday =
+                                          day == dayOf(DateTime.now());
+                                      final ringColor =
+                                          hasFood
+                                              ? foodStatusColor(
+                                                dayFoodStatus,
+                                                p,
+                                              )
+                                              : p.line;
+                                      final ringProgress =
+                                          !hasFood
+                                              ? 0.0
+                                              : (targetMid != null &&
+                                                  targetMid > 0)
+                                              ? (foodKcal / targetMid).clamp(
+                                                0.14,
+                                                1.0,
+                                              )
+                                              : 0.78;
+                                      return InkWell(
+                                        borderRadius: BorderRadius.circular(14),
+                                        onTap:
+                                            () => syncSet(() {
+                                              selected = day;
+                                              if (!inMonth) {
+                                                month = DateTime(
+                                                  day.year,
+                                                  day.month,
+                                                );
+                                              }
+                                            }),
+                                        child: Center(
+                                          child: FittedBox(
+                                            fit: BoxFit.scaleDown,
+                                            child:
+                                                calorieMode
+                                                    ? Column(
+                                                      mainAxisSize:
+                                                          MainAxisSize.min,
+                                                      children: [
+                                                        Opacity(
+                                                          opacity:
+                                                              inMonth
+                                                                  ? 1.0
+                                                                  : 0.35,
+                                                          child: AppleRing(
+                                                            size: ringSize,
+                                                            strokeWidth: 2.4,
+                                                            progress:
+                                                                ringProgress,
+                                                            color: ringColor,
+                                                            trackColor:
+                                                                hasFood
+                                                                    ? ringColor
+                                                                        .withValues(
+                                                                          alpha:
+                                                                              isDark
+                                                                                  ? .24
+                                                                                  : .18,
+                                                                        )
+                                                                    : (isDark
+                                                                        ? Colors
+                                                                            .white
+                                                                            .withValues(
+                                                                              alpha:
+                                                                                  .08,
+                                                                            )
+                                                                        : Colors
+                                                                            .black
+                                                                            .withValues(
+                                                                              alpha:
+                                                                                  .06,
+                                                                            )),
+                                                            child: Container(
+                                                              width:
+                                                                  ringSize -
+                                                                  9.0,
+                                                              height:
+                                                                  ringSize -
+                                                                  9.0,
+                                                              alignment:
+                                                                  Alignment
+                                                                      .center,
+                                                              decoration: BoxDecoration(
+                                                                shape:
+                                                                    BoxShape
+                                                                        .circle,
+                                                                color:
+                                                                    active
+                                                                        ? p.accentColor
+                                                                        : isToday
+                                                                        ? p.accentColor
+                                                                            .withValues(
+                                                                              alpha:
+                                                                                  .14,
+                                                                            )
+                                                                        : Colors
+                                                                            .transparent,
+                                                              ),
+                                                              child: Text(
+                                                                tr(
                                                                   context,
-                                                                ).onAccent
-                                                                : inMonth
-                                                                ? paletteOf(
-                                                                  context,
-                                                                ).text
-                                                                : Colors
-                                                                    .grey
-                                                                    .shade400,
-                                                      ),
-                                                    ),
-                                                    SizedBox(height: 2),
-                                                    Text(
-                                                      tr(
-                                                        context,
-                                                        list.isEmpty
-                                                            ? ''
-                                                            : viewData
-                                                                .displayWeight(
-                                                                  list.last.kg,
-                                                                )
-                                                                .toStringAsFixed(
-                                                                  1,
+                                                                  '${day.day}',
                                                                 ),
-                                                      ),
-                                                      style: TextStyle(
-                                                        fontSize: 10,
-                                                        color:
-                                                            active
-                                                                ? paletteOf(
-                                                                  context,
-                                                                ).onAccent
-                                                                : inMonth
-                                                                ? paletteOf(
-                                                                  context,
-                                                                ).accentColor
-                                                                : Colors
-                                                                    .grey
-                                                                    .shade400,
-                                                      ),
+                                                                style: TextStyle(
+                                                                  fontSize:
+                                                                      11.5,
+                                                                  fontWeight:
+                                                                      active ||
+                                                                              isToday
+                                                                          ? FontWeight
+                                                                              .w700
+                                                                          : FontWeight
+                                                                              .w500,
+                                                                  color:
+                                                                      active
+                                                                          ? Colors
+                                                                              .white
+                                                                          : p.text,
+                                                                ),
+                                                              ),
+                                                            ),
+                                                          ),
+                                                        ),
+                                                        const SizedBox(
+                                                          height: 2,
+                                                        ),
+                                                        Text(
+                                                          hasFood
+                                                              ? '${foodKcal.round()}'
+                                                              : '',
+                                                          style: TextStyle(
+                                                            fontSize: 9.0,
+                                                            fontWeight:
+                                                                FontWeight.w500,
+                                                            color:
+                                                                active
+                                                                    ? p.accentColor
+                                                                    : inMonth
+                                                                    ? p.secondary
+                                                                    : p.secondary
+                                                                        .withValues(
+                                                                          alpha:
+                                                                              .35,
+                                                                        ),
+                                                            fontFeatures: const [
+                                                              FontFeature.tabularFigures(),
+                                                            ],
+                                                          ),
+                                                        ),
+                                                      ],
+                                                    )
+                                                    : Column(
+                                                      mainAxisSize:
+                                                          MainAxisSize.min,
+                                                      children: [
+                                                        Container(
+                                                          width: 28,
+                                                          height: 28,
+                                                          alignment:
+                                                              Alignment.center,
+                                                          decoration: BoxDecoration(
+                                                            shape:
+                                                                BoxShape.circle,
+                                                            color:
+                                                                active
+                                                                    ? p.accentColor
+                                                                    : isToday
+                                                                    ? p.accentColor
+                                                                        .withValues(
+                                                                          alpha:
+                                                                              .14,
+                                                                        )
+                                                                    : Colors
+                                                                        .transparent,
+                                                          ),
+                                                          child: Text(
+                                                            tr(
+                                                              context,
+                                                              '${day.day}',
+                                                            ),
+                                                            style: TextStyle(
+                                                              fontSize: 13.5,
+                                                              fontWeight:
+                                                                  active ||
+                                                                          isToday
+                                                                      ? FontWeight
+                                                                          .w700
+                                                                      : FontWeight
+                                                                          .w500,
+                                                              color:
+                                                                  active
+                                                                      ? Colors
+                                                                          .white
+                                                                      : inMonth
+                                                                      ? p.text
+                                                                      : p.secondary
+                                                                          .withValues(
+                                                                            alpha:
+                                                                                .4,
+                                                                          ),
+                                                            ),
+                                                          ),
+                                                        ),
+                                                        const SizedBox(
+                                                          height: 1,
+                                                        ),
+                                                        Text(
+                                                          tr(
+                                                            context,
+                                                            list.isEmpty
+                                                                ? ''
+                                                                : viewData
+                                                                    .displayWeight(
+                                                                      list
+                                                                          .last
+                                                                          .kg,
+                                                                    )
+                                                                    .toStringAsFixed(
+                                                                      1,
+                                                                    ),
+                                                          ),
+                                                          style: TextStyle(
+                                                            fontSize: 9.5,
+                                                            fontWeight:
+                                                                FontWeight.w500,
+                                                            color:
+                                                                inMonth
+                                                                    ? p.accentColor
+                                                                    : p.secondary
+                                                                        .withValues(
+                                                                          alpha:
+                                                                              .35,
+                                                                        ),
+                                                            fontFeatures: const [
+                                                              FontFeature.tabularFigures(),
+                                                            ],
+                                                          ),
+                                                        ),
+                                                      ],
                                                     ),
-                                                  ],
-                                                ),
-                                              ),
-                                            ),
                                           ),
                                         ),
                                       );
@@ -1251,19 +2835,245 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 },
               ),
             ),
-            DailyRecordsPane(
-              key: ValueKey('daily-$selected-$period-${records.length}'),
-              day: selected,
-              period: period,
-              records: records,
-              unit: viewData.unit,
-              maxHeight: box.maxHeight * .65,
-              recordBuilder: (r) => recordCard(r, compact: true),
-              measureRecord: (width) => compactRecordHeight(context, width),
-            ),
+            if (calorieMode)
+              _calendarCalorieDayCard(
+                context,
+                day: selected,
+                summary: selectedFoodSummary!,
+                status: selectedFoodStatus,
+                targetBand: calorieTarget,
+                popBeforeOpenFood: true,
+              )
+            else
+              DailyRecordsPane(
+                key: ValueKey('daily-$selected-$period-${records.length}'),
+                day: selected,
+                period: period,
+                records: records,
+                unit: viewData.unit,
+                maxHeight: box.maxHeight * .65,
+                recordBuilder: (r) => recordCard(r, compact: true),
+                measureRecord: (width) => compactRecordHeight(context, width),
+                onAddWeight: onAddWeight,
+                onAddFood: onAddFood,
+              ),
           ],
         );
       },
+    );
+  }
+
+  Widget _calStatCell(
+    BuildContext context,
+    String value,
+    String label,
+    Color color,
+  ) => Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(
+          value,
+          maxLines: 1,
+          style: TextStyle(
+            fontSize: 15,
+            fontWeight: FontWeight.w700,
+            color: color,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      ),
+      const SizedBox(height: 1),
+      Text(
+        tr(context, label),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(fontSize: 10.5, color: paletteOf(context).secondary),
+      ),
+    ],
+  );
+
+  Widget _calendarCalorieDayCard(
+    BuildContext context, {
+    required DateTime day,
+    required FoodDaySummary summary,
+    required NutrientStatus? status,
+    required NutrientBand? targetBand,
+    bool popBeforeOpenFood = false,
+  }) {
+    final p = paletteOf(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final kcal = summary.totalKcal;
+    final hasFood = kcal != null && kcal > 0;
+    final ringColor = hasFood ? foodStatusColor(status, p) : p.accentColor;
+    final targetMid =
+        targetBand == null ? null : (targetBand.low + targetBand.high) / 2.0;
+    final ringProgress =
+        !hasFood
+            ? 0.0
+            : (targetMid != null && targetMid > 0)
+            ? (kcal / targetMid).clamp(0.12, 1.0)
+            : 0.78;
+    return Padding(
+      key: const ValueKey('calendar-calorie-day-card'),
+      padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
+      child: Container(
+        decoration: poiseCardDecoration(context, radius: 20),
+        clipBehavior: Clip.antiAlias,
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            key: const ValueKey('calendar-calorie-open-food'),
+            onTap: () {
+              if (popBeforeOpenFood) {
+                Navigator.of(context).pop();
+              }
+              openFoodOnDay(day);
+            },
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Row(
+                children: [
+                  AppleRing(
+                    size: 48,
+                    strokeWidth: 5.2,
+                    progress: ringProgress,
+                    color: ringColor,
+                    trackColor: ringColor.withValues(alpha: isDark ? .22 : .16),
+                    child: Icon(
+                      CupertinoIcons.flame_fill,
+                      size: 16,
+                      color: hasFood ? ringColor : p.secondary,
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                dateLabel(day),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w500,
+                                  color: p.secondary,
+                                ),
+                              ),
+                            ),
+                            if (status != null) ...[
+                              const SizedBox(width: 6),
+                              Text(
+                                tr(context, status.label),
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: ringColor,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 1),
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.baseline,
+                            textBaseline: TextBaseline.alphabetic,
+                            children: [
+                              Text(
+                                hasFood ? '${kcal.round()}' : '—',
+                                style: TextStyle(
+                                  fontSize: 24,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: -0.6,
+                                  color: p.text,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              Text(
+                                'kcal',
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: p.secondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        if (hasFood)
+                          Wrap(
+                            spacing: 10,
+                            runSpacing: 2,
+                            children: [
+                              if (summary.protein != null)
+                                Text(
+                                  tr(
+                                    context,
+                                    '蛋白 ${summary.protein!.round()} g',
+                                  ),
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: p.secondary,
+                                  ),
+                                ),
+                              if (summary.carbs != null)
+                                Text(
+                                  tr(
+                                    context,
+                                    '碳水 ${summary.carbs!.round()} g',
+                                  ),
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: p.secondary,
+                                  ),
+                                ),
+                              if (summary.fat != null)
+                                Text(
+                                  tr(context, '脂肪 ${summary.fat!.round()} g'),
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: p.secondary,
+                                  ),
+                                ),
+                            ],
+                          )
+                        else
+                          Text(
+                            targetBand != null
+                                ? '${tr(context, '目标')} ${targetBand.low.round()}–${targetBand.high.round()} kcal'
+                                : tr(context, '当日未记饮食 · 去记一餐'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(fontSize: 12, color: p.secondary),
+                          ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Icon(
+                    CupertinoIcons.chevron_forward,
+                    size: 16,
+                    color: p.secondary,
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 
@@ -1383,22 +3193,54 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               ),
             ],
           ),
-          if (r.note.isNotEmpty)
+          if (r.note.isNotEmpty ||
+              (r.extras[kWeighStateExtraKey]?.trim().isNotEmpty == true))
             Padding(
               padding: EdgeInsets.only(top: compact ? 6 : 12),
-              child: Text(
-                (r.note == 'Fitdays 文件导入' ||
-                        r.note.startsWith('演示数据 ·') ||
-                        r.keepKey != null ||
-                        r.healthKey != null)
-                    ? tr(context, r.note)
-                    : r.note,
-                maxLines: compact ? 1 : null,
-                overflow: compact ? TextOverflow.ellipsis : null,
-                style: TextStyle(
-                  color: paletteOf(context).secondary,
-                  fontSize: 12,
-                ),
+              child: Row(
+                children: [
+                  if (r.extras[kWeighStateExtraKey]?.trim().isNotEmpty ==
+                      true) ...[
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 1.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: paletteOf(
+                          context,
+                        ).accentColor.withValues(alpha: .12),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: Text(
+                        tr(context, r.extras[kWeighStateExtraKey]!.trim()),
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: paletteOf(context).accentColor,
+                        ),
+                      ),
+                    ),
+                    if (r.note.isNotEmpty) const SizedBox(width: 6),
+                  ],
+                  if (r.note.isNotEmpty)
+                    Expanded(
+                      child: Text(
+                        (r.note == 'Fitdays 文件导入' ||
+                                r.note.startsWith('演示数据 ·') ||
+                                r.keepKey != null ||
+                                r.healthKey != null)
+                            ? tr(context, r.note)
+                            : r.note,
+                        maxLines: compact ? 1 : null,
+                        overflow: compact ? TextOverflow.ellipsis : null,
+                        style: TextStyle(
+                          color: paletteOf(context).secondary,
+                          fontSize: 12,
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
         ],
@@ -1490,11 +3332,41 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         extraMetric != null && extras.contains(extraMetric)
             ? extraMetric
             : null;
-    final activeMetric = metric == 3 && chosen == null ? 0 : metric;
+    final showFoodMetric = _foodEnabled || _foodData.totalEntries > 0;
+    final activeMetric =
+        (metric == 3 && chosen == null) || (metric == 4 && !showFoodMetric)
+            ? 0
+            : metric;
+    final isCalorieMetric = activeMetric == 4;
     final daily =
-        activeMetric == 3 && chosen != null
+        isCalorieMetric
+            ? const <TrendEntry>[]
+            : activeMetric == 3 && chosen != null
             ? d.extraTrend(chosen, start, now)
             : d.trend(activeMetric, start, now);
+    final calorieTargets =
+        isCalorieMetric ? calculateNutritionTargets(data: d, now: now) : null;
+    final calorieBand = calorieTargets?.calorie;
+    final calorieStats =
+        isCalorieMetric
+            ? collectFoodSeries(
+              foodData: _foodData,
+              start: start,
+              end: now,
+              calorieTarget: calorieBand,
+            )
+            : null;
+    final calorieBuckets =
+        isCalorieMetric
+            ? aggregateFoodBuckets(
+              daily: calorieStats!.daily,
+              start: start,
+              end: now,
+              rangeDays: range,
+              english: english,
+              calorieTarget: calorieBand,
+            )
+            : const <FoodBucketPoint>[];
     final unit =
         activeMetric == 3 && chosen != null
             ? localizedUnit(d.extraUnit(chosen), english: english)
@@ -1532,7 +3404,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           '变化趋势',
           '关注长期变化，也接纳日常波动。',
           trailing:
-              daily.isNotEmpty
+              !isCalorieMetric && daily.isNotEmpty
                   ? Material(
                     color: p.surface,
                     shape: StadiumBorder(
@@ -1626,7 +3498,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             Expanded(
               child: _trendQuickAction(
                 icon: CupertinoIcons.sparkles,
-                label: '轻衡 AI',
+                label: 'Poise AI',
                 accent: true,
                 isDark: isDark,
                 onTap: openAiAnalysis,
@@ -1737,11 +3609,16 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         ),
         const SizedBox(height: 12),
         AppleSegments<int>(
-          value: activeMetric < 3 ? activeMetric : null,
-          items: {0: '体重', 1: '体脂率', 2: 'BMI'},
+          value: (activeMetric < 3 || activeMetric == 4) ? activeMetric : null,
+          items: {
+            0: '体重',
+            1: '体脂率',
+            2: 'BMI',
+            if (showFoodMetric) 4: '热量',
+          },
           onChanged: (i) => setState(() => metric = i),
         ),
-        if (extras.isNotEmpty)
+        if (!isCalorieMetric && extras.isNotEmpty)
           Padding(
             padding: EdgeInsets.only(top: 12),
             child: DropdownButtonFormField<String>(
@@ -1776,139 +3653,293 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           onChanged: (r) => setState(() => range = r),
         ),
         SizedBox(height: 12),
-        panel(
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        if (isCalorieMetric) ...[
+          panel(
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: valueCell(
+                        calorieStats!.avgKcal == null
+                            ? '—'
+                            : '${calorieStats.avgKcal!.round()} kcal',
+                        '日均摄入',
+                      ),
+                    ),
+                    Expanded(
+                      child: valueCell(
+                        calorieStats.targetHitPercent != null
+                            ? '${calorieStats.targetHitPercent}%'
+                            : calorieStats.avgProtein != null
+                            ? '${calorieStats.avgProtein!.round()} g'
+                            : '—',
+                        calorieStats.targetHitPercent != null
+                            ? '目标达标率'
+                            : '日均蛋白',
+                      ),
+                    ),
+                    Expanded(
+                      child: valueCell('${calorieStats.loggedDays}', '记录天数'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                if (calorieStats.loggedDays == 0)
+                  empty('这个区间还没有饮食记录', '在「饮食」页记餐后，这里会展示你的热量趋势。')
+                else
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(8, 10, 10, 8),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(16),
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [cp.bgTop, cp.bgBottom],
+                      ),
+                      border: Border.all(color: cp.border, width: .8),
+                    ),
+                    child: SizedBox(
+                      height: 230,
+                      child: FoodCalorieBarChart(
+                        buckets: calorieBuckets,
+                        targetBand: calorieBand,
+                        palette: cp,
+                        english: english,
+                        isDaily: range <= 30,
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 10),
+                Text(
+                  [
+                    tr(
+                      context,
+                      range <= 7
+                          ? '近 7 天按日汇总，缺记不补零。'
+                          : range <= 30
+                          ? '近 30 天按日汇总，缺记不补零。'
+                          : range <= 90
+                          ? '近 90 天按周均值汇总，缺记不补零。'
+                          : '近一年按月均值汇总，缺记不补零。',
+                    ),
+                    if (calorieBand != null)
+                      tr(
+                        context,
+                        '阴影带：目标 ${calorieBand.low.round()}–${calorieBand.high.round()} kcal',
+                      ),
+                  ].join(' '),
+                  style: TextStyle(fontSize: 12, color: p.secondary),
+                ),
+              ],
+            ),
+          ),
+          if (range >= 90)
+            panel(
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Expanded(
-                    child: valueCell(
-                      values.isEmpty
-                          ? '—'
-                          : '${values.last.toStringAsFixed(1)} $unit',
-                      '最近记录',
+                  Text(
+                    tr(
+                      context,
+                      range >= 365 ? '年度饮食热力图' : '90 天饮食热力图',
+                    ),
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
                     ),
                   ),
-                  Expanded(
-                    child: valueCell(
-                      delta == null
-                          ? '—'
-                          : '${delta > 0 ? '+' : ''}${delta.toStringAsFixed(1)} $unit',
-                      '较区间首次',
-                    ),
+                  const SizedBox(height: 10),
+                  FoodYearHeatmap(
+                    foodData: _foodData,
+                    start: start,
+                    end: now,
+                    targetBand: calorieBand,
+                    english: english,
                   ),
-                  Expanded(child: valueCell('${daily.length}', '记录天数')),
                 ],
               ),
-              SizedBox(height: 18),
-              if (daily.isEmpty)
-                empty(
-                  '这个区间还没有数据',
-                  activeMetric == 1 ? '填写体脂率后，就能在这里看见趋势。' : '添加记录后，变化会在这里呈现。',
-                )
-              else
-                Container(
-                  padding: const EdgeInsets.fromLTRB(10, 12, 10, 8),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(16),
-                    gradient: LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: [cp.bgTop, cp.bgBottom],
-                    ),
-                    border: Border.all(color: cp.border, width: .8),
-                  ),
-                  child: SizedBox(
-                    height: 230,
-                    child: PoiseTrendCanvas(
-                      points: daily,
-                      unit: unit,
-                      goalValue: activeMetric == 0 ? goal : null,
-                      english: isEnglish(context),
-                      palette: cp,
-                    ),
-                  ),
-                ),
-              SizedBox(height: 10),
-              Text(
-                tr(
-                  context,
-                  activeMetric == 3
-                      ? '按所选指标每天最后一次有效记录显示，缺测不补零。'
-                      : activeMetric == 0
-                      ? '橙色虚线：目标 ${goal.toStringAsFixed(1)} ${d.unit}'
-                      : activeMetric == 2
-                      ? 'BMI 按当前身高 ${data.height.toStringAsFixed(0)} cm 计算'
-                      : '体脂率仅使用已填写的数据',
-                ),
-                style: TextStyle(
-                  fontSize: 12,
-                  color: paletteOf(context).secondary,
-                ),
-              ),
-            ],
-          ),
-        ),
-        Text(
-          tr(context, '测量记录'),
-          style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
-        ),
-        SizedBox(height: 6),
-        Text(
-          tr(
-            context,
-            data.keepSamples.isNotEmpty
-                ? 'Keep 日期记录不含测量时间；同日有精确时间的记录优先，缺测不补零。'
-                : '趋势取每天最后一次测量，缺测不补零。',
-          ),
-          style: TextStyle(fontSize: 12, color: paletteOf(context).secondary),
-        ),
-        SizedBox(height: 12),
-        ...daily.reversed
-            .take(15)
-            .map(
-              (r) => panel(
-                InkWell(
-                  onTap:
-                      saving || r.record == null
-                          ? null
-                          : () => openRecordDetail(r.record!),
-                  child: Row(
-                    children: [
-                      Expanded(child: Text(tr(context, dateLabel(r.time)))),
-                      Text(
-                        tr(context, '${r.value.toStringAsFixed(1)} $unit'),
-                        style: TextStyle(fontWeight: FontWeight.w600),
-                      ),
-                      IconButton(
-                        tooltip: tr(
-                          context,
-                          r.record?.keepKey != null
-                              ? 'Keep 记录'
-                              : r.record?.healthKey != null
-                              ? '系统记录'
-                              : '查看详情',
-                        ),
-                        onPressed:
-                            saving || r.record == null
-                                ? null
-                                : () => openRecordDetail(r.record!),
-                        icon: Icon(
-                          r.record?.keepKey != null
-                              ? Icons.link
-                              : r.record?.healthKey != null
-                              ? Icons.cloud_done_outlined
-                              : CupertinoIcons.chevron_forward,
-                          size: 18,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
             ),
+          _trendCalibrationCard(context),
+          Text(
+            tr(context, '近期饮食记录'),
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 8),
+          ...calorieStats.daily.reversed
+              .take(15)
+              .map(
+                (pt) => panel(
+                  InkWell(
+                    onTap: () => openFoodOnDay(pt.date),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 7,
+                          height: 7,
+                          margin: const EdgeInsets.only(right: 8),
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: foodStatusColor(pt.status, p),
+                          ),
+                        ),
+                        Expanded(child: Text(dateLabel(pt.date))),
+                        Text(
+                          '${pt.kcal.round()} kcal',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Icon(
+                          CupertinoIcons.chevron_forward,
+                          size: 16,
+                          color: p.secondary,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+        ] else ...[
+          panel(
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: valueCell(
+                        values.isEmpty
+                            ? '—'
+                            : '${values.last.toStringAsFixed(1)} $unit',
+                        '最近记录',
+                      ),
+                    ),
+                    Expanded(
+                      child: valueCell(
+                        delta == null
+                            ? '—'
+                            : '${delta > 0 ? '+' : ''}${delta.toStringAsFixed(1)} $unit',
+                        '较区间首次',
+                      ),
+                    ),
+                    Expanded(child: valueCell('${daily.length}', '记录天数')),
+                  ],
+                ),
+                SizedBox(height: 18),
+                if (daily.isEmpty)
+                  empty(
+                    '这个区间还没有数据',
+                    activeMetric == 1 ? '填写体脂率后，就能在这里看见趋势。' : '添加记录后，变化会在这里呈现。',
+                  )
+                else
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(10, 12, 10, 8),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(16),
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [cp.bgTop, cp.bgBottom],
+                      ),
+                      border: Border.all(color: cp.border, width: .8),
+                    ),
+                    child: SizedBox(
+                      height: 230,
+                      child: PoiseTrendCanvas(
+                        points: daily,
+                        unit: unit,
+                        goalValue: activeMetric == 0 ? goal : null,
+                        english: isEnglish(context),
+                        palette: cp,
+                      ),
+                    ),
+                  ),
+                SizedBox(height: 10),
+                Text(
+                  tr(
+                    context,
+                    activeMetric == 3
+                        ? '按所选指标每天最后一次有效记录显示，缺测不补零。'
+                        : activeMetric == 0
+                        ? '橙色虚线：目标 ${goal.toStringAsFixed(1)} ${d.unit}'
+                        : activeMetric == 2
+                        ? 'BMI 按当前身高 ${data.height.toStringAsFixed(0)} cm 计算'
+                        : '体脂率仅使用已填写的数据',
+                  ),
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: paletteOf(context).secondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (showFoodMetric) _trendCalibrationCard(context),
+          Text(
+            tr(context, '测量记录'),
+            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          ),
+          SizedBox(height: 6),
+          Text(
+            tr(
+              context,
+              data.keepSamples.isNotEmpty
+                  ? 'Keep 日期记录不含测量时间；同日有精确时间的记录优先，缺测不补零。'
+                  : '趋势取每天最后一次测量，缺测不补零。',
+            ),
+            style: TextStyle(fontSize: 12, color: paletteOf(context).secondary),
+          ),
+          SizedBox(height: 12),
+          ...daily.reversed
+              .take(15)
+              .map(
+                (r) => panel(
+                  InkWell(
+                    onTap:
+                        saving || r.record == null
+                            ? null
+                            : () => openRecordDetail(r.record!),
+                    child: Row(
+                      children: [
+                        Expanded(child: Text(tr(context, dateLabel(r.time)))),
+                        Text(
+                          tr(context, '${r.value.toStringAsFixed(1)} $unit'),
+                          style: TextStyle(fontWeight: FontWeight.w600),
+                        ),
+                        IconButton(
+                          tooltip: tr(
+                            context,
+                            r.record?.keepKey != null
+                                ? 'Keep 记录'
+                                : r.record?.healthKey != null
+                                ? '系统记录'
+                                : '查看详情',
+                          ),
+                          onPressed:
+                              saving || r.record == null
+                                  ? null
+                                  : () => openRecordDetail(r.record!),
+                          icon: Icon(
+                            r.record?.keepKey != null
+                                ? Icons.link
+                                : r.record?.healthKey != null
+                                ? Icons.cloud_done_outlined
+                                : CupertinoIcons.chevron_forward,
+                            size: 18,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+        ],
       ],
     );
   }
@@ -1923,12 +3954,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           style: TextStyle(fontSize: 12, color: paletteOf(context).secondary),
         ),
       ),
-      Card(
-        margin: EdgeInsets.only(bottom: 14),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(18),
-          side: BorderSide(color: paletteOf(context).line, width: .6),
-        ),
+      Container(
+        margin: const EdgeInsets.only(bottom: 14),
+        decoration: poiseCardDecoration(context, radius: 20),
         child: ListTileTheme(
           data: ListTileThemeData(
             dense: true,
@@ -1946,7 +3974,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 if (i < rows.length - 1)
                   Padding(
                     padding: EdgeInsets.only(left: 62),
-                    child: Divider(height: 1, thickness: .6),
+                    child: Divider(
+                      height: 1,
+                      thickness: .6,
+                      color: paletteOf(context).line.withValues(alpha: .6),
+                    ),
                   ),
               ],
             ],
@@ -2098,18 +4130,42 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         Builder(
           builder: (context) {
             final age = viewData.ageAt(DateTime.now());
+            final targets = calculateNutritionTargets(data: viewData);
             final profileParts = [
               '${viewData.height.toStringAsFixed(0)} cm',
               '${viewData.displayWeight(viewData.goal).toStringAsFixed(1)} ${viewData.unit}',
               if (viewData.isMale != null)
                 tr(context, viewData.isMale! ? '男' : '女'),
               if (age != null) tr(context, '$age 岁'),
+              if (viewData.bodyMode != null)
+                tr(context, viewData.bodyMode!.label),
             ];
+            final targetLine =
+                targets == null
+                    ? null
+                    : '${targets.calorie.low.round()}–${targets.calorie.high.round()} kcal · ${tr(context, '蛋白')} ${targets.protein.low.round()}–${targets.protein.high.round()} g';
             return ListTile(
               contentPadding: EdgeInsets.zero,
               leading: settingIcon(CupertinoIcons.person, Color(0xFF8B78BA)),
               title: Text(tr(context, '身高与目标体重')),
-              subtitle: Text(profileParts.join(' · ')),
+              subtitle:
+                  targetLine == null
+                      ? Text(profileParts.join(' · '))
+                      : Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Text(profileParts.join(' · ')),
+                          const SizedBox(height: 2),
+                          Text(
+                            targetLine,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: paletteOf(context).accentColor,
+                            ),
+                          ),
+                        ],
+                      ),
               trailing: Icon(
                 CupertinoIcons.chevron_forward,
                 size: 15,
@@ -2119,6 +4175,18 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             );
           },
         ),
+        SwitchListTile(
+          key: const ValueKey('settings-food-enable-switch'),
+          contentPadding: EdgeInsets.zero,
+          secondary: settingIcon(
+            Icons.restaurant_outlined,
+            paletteOf(context).accentColor,
+          ),
+          title: Text(tr(context, '启用饮食记录')),
+          subtitle: Text(tr(context, '在底部导航显示「饮食」，支持 AI 记餐与热量校准')),
+          value: _foodEnabled,
+          onChanged: _setFoodEnabled,
+        ),
         if (!isEnglish(context))
           SwitchListTile(
             contentPadding: EdgeInsets.zero,
@@ -2127,7 +4195,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             onChanged: saving ? null : (v) => save(data.copyWith(jin: v)),
           ),
       ]),
-      settingGroup('轻衡 AI', [
+      settingGroup('Poise AI', [
         ListTile(
           key: const ValueKey('settings-ai-config'),
           contentPadding: EdgeInsets.zero,
@@ -2155,8 +4223,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             CupertinoIcons.chat_bubble_2,
             paletteOf(context).accentColor,
           ),
-          title: Text(tr(context, '常驻 AI 聊天窗口')),
-          subtitle: Text(tr(context, '在底部导航「趋势」右侧显示 AI 图标，隐藏悬浮球')),
+          title: Text(tr(context, '底栏显示 AI 入口')),
+          subtitle: Text(tr(context, '在底部导航固定 AI 标签，并隐藏悬浮球')),
           value: _aiPinned,
           onChanged: _setAiPinned,
         ),
@@ -2232,7 +4300,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             Text(
               tr(
                 context,
-                '轻衡 AI 为可选功能，仅在你发送提问时向你配置的 AI 接口发送汇总后的身体数据；API Key 按服务商加密保存在本机，对话记录与 Key 均不进入 JSON 备份。',
+                'Poise AI 为可选功能，仅在你发送提问时向你配置的 AI 接口发送汇总后的身体数据；API Key 按服务商加密保存在本机，对话记录与 Key 均不进入 JSON 备份。',
               ),
               style: TextStyle(
                 fontSize: 12,
@@ -2298,7 +4366,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       Padding(
         padding: EdgeInsets.all(20),
         child: Text(
-          tr(context, '轻衡 $_appVersion · 身体记录'),
+          tr(context, 'Poise $_appVersion · 身体记录'),
           textAlign: TextAlign.center,
           style: TextStyle(color: paletteOf(context).secondary, fontSize: 11),
         ),
@@ -2365,6 +4433,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           DateTime.now().hour,
           DateTime.now().minute,
         );
+    WeighState? selectedWeighState = WeighStateInfo.fromLabel(
+      existing?.extras[kWeighStateExtraKey],
+    );
     String? timeError;
     final result = await showModalBottomSheet<Object>(
       isScrollControlled: true,
@@ -2438,7 +4509,16 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                   (view.jin ? 2 : 1),
                               fat: double.tryParse(fat.text),
                               note: note.text.trim(),
-                              extras: existing?.extras ?? {},
+                              extras: {
+                                ...(existing?.extras ?? {}),
+                                if (selectedWeighState != null)
+                                  kWeighStateExtraKey:
+                                      selectedWeighState!.label,
+                              }..removeWhere(
+                                (k, _) =>
+                                    k == kWeighStateExtraKey &&
+                                    selectedWeighState == null,
+                              ),
                             ),
                           );
                         }
@@ -2678,6 +4758,42 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                 ),
                               ),
                             ),
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: Text(
+                                tr(context, '称重状态（选填）'),
+                                style: const TextStyle(
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: 6),
+                            Align(
+                              alignment: Alignment.centerLeft,
+                              child: Wrap(
+                                spacing: 6,
+                                runSpacing: 6,
+                                children: [
+                                  for (final state in WeighState.values)
+                                    ChoiceChip(
+                                      key: ValueKey(
+                                        'editor-weigh-state-${state.name}',
+                                      ),
+                                      label: Text(tr(context, state.label)),
+                                      selected: selectedWeighState == state,
+                                      visualDensity: VisualDensity.compact,
+                                      onSelected:
+                                          (on) => refresh(
+                                            () =>
+                                                selectedWeighState =
+                                                    on ? state : null,
+                                          ),
+                                    ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(height: 12),
                             TextFormField(
                               controller: note,
                               maxLength: 500,
@@ -2741,6 +4857,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     );
     final b = TextEditingController(text: view.birthYear?.toString() ?? '');
     bool? selectedMale = view.isMale;
+    BodyGoalMode? selectedBodyMode = view.bodyMode;
+    ActivityLevel? selectedActivity = view.activityLevel;
+    SpecialCondition selectedCondition = view.specialCondition;
     String? birthError;
     final next = await showModalBottomSheet<BodyData>(
       isScrollControlled: true,
@@ -2795,6 +4914,11 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                               clearIsMale: selectedMale == null,
                               birthYear: parsedBirth,
                               clearBirthYear: parsedBirth == null,
+                              bodyMode: selectedBodyMode,
+                              clearBodyMode: selectedBodyMode == null,
+                              activityLevel: selectedActivity,
+                              clearActivityLevel: selectedActivity == null,
+                              specialCondition: selectedCondition,
                             ),
                           );
                         }
@@ -2949,6 +5073,108 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                               }
                             },
                           ),
+                          const SizedBox(height: 16),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              tr(context, '目标模式'),
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: [
+                                for (final m in BodyGoalMode.values)
+                                  ChoiceChip(
+                                    key: ValueKey('profile-mode-${m.name}'),
+                                    label: Text(tr(context, m.label)),
+                                    selected: selectedBodyMode == m,
+                                    visualDensity: VisualDensity.compact,
+                                    onSelected:
+                                        (on) => setSheetState(
+                                          () =>
+                                              selectedBodyMode = on ? m : null,
+                                        ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              tr(context, '活动等级'),
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: [
+                                for (final lv in ActivityLevel.values)
+                                  ChoiceChip(
+                                    key: ValueKey(
+                                      'profile-activity-${lv.name}',
+                                    ),
+                                    label: Text(tr(context, lv.shortLabel)),
+                                    selected: selectedActivity == lv,
+                                    visualDensity: VisualDensity.compact,
+                                    onSelected:
+                                        (on) => setSheetState(
+                                          () =>
+                                              selectedActivity = on ? lv : null,
+                                        ),
+                                  ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 16),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              tr(context, '特殊情况'),
+                              style: const TextStyle(
+                                fontSize: 14,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Wrap(
+                              spacing: 6,
+                              runSpacing: 6,
+                              children: [
+                                for (final cond in SpecialCondition.values)
+                                  ChoiceChip(
+                                    key: ValueKey(
+                                      'profile-condition-${cond.name}',
+                                    ),
+                                    label: Text(tr(context, cond.shortLabel)),
+                                    selected: selectedCondition == cond,
+                                    visualDensity: VisualDensity.compact,
+                                    onSelected:
+                                        (_) => setSheetState(
+                                          () => selectedCondition = cond,
+                                        ),
+                                  ),
+                              ],
+                            ),
+                          ),
                         ],
                       ),
                     ),
@@ -3052,7 +5278,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                         minLines: 4,
                         maxLines: 6,
                         decoration: InputDecoration(
-                          hintText: tr(context, '粘贴轻衡 JSON 备份'),
+                          hintText: tr(context, '粘贴 Poise JSON 备份'),
                           errorMaxLines: 3,
                           errorText: error == null ? null : tr(context, error!),
                         ),
@@ -3072,8 +5298,90 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     }
   }
 
+  Widget _trendCalibrationCard(BuildContext context) {
+    final p = paletteOf(context);
+    final cal = calculateTrendCalibration(
+      data: viewData,
+      foodData: _foodData,
+    );
+    return panel(
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(CupertinoIcons.gauge, size: 17, color: p.accentColor),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  tr(context, '热量趋势校准'),
+                  style: const TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              if (cal.ready && cal.adjustment != null)
+                Text(
+                  '${cal.adjustment! >= 0 ? '+' : ''}${cal.adjustment} kcal',
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: p.accentColor,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          if (!cal.ready)
+            Text(
+              tr(context, cal.message),
+              style: TextStyle(fontSize: 12.5, color: p.secondary),
+            )
+          else ...[
+            Row(
+              children: [
+                Expanded(
+                  child: valueCell(
+                    '${cal.weeklyKg! >= 0 ? '+' : ''}${viewData.displayWeight(cal.weeklyKg!).toStringAsFixed(2)} ${viewData.unit}',
+                    '周均变化',
+                  ),
+                ),
+                Expanded(
+                  child: valueCell(
+                    cal.averageIntake == null
+                        ? '—'
+                        : '${cal.averageIntake} kcal',
+                    '平均摄入',
+                  ),
+                ),
+                Expanded(
+                  child: valueCell(
+                    cal.inferredExpenditure == null
+                        ? '—'
+                        : '${cal.inferredExpenditure} kcal',
+                    '推算消耗',
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              tr(context, cal.message),
+              style: TextStyle(fontSize: 11.5, color: p.secondary),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Future<void> demo() async {
     if (!await confirm('载入演示数据？', '将生成近 45 天的虚构记录，仅用于体验界面，不代表你的身体数据。')) return;
     await save(buildDemoBodyData(data));
+    if (_foodData.totalEntries == 0) {
+      await _saveFoodData(buildDemoFoodData());
+    }
   }
 }

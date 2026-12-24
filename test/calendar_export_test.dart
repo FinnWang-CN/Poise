@@ -6,6 +6,7 @@ import 'package:bodylog/design.dart';
 import 'package:bodylog/language.dart';
 import 'package:bodylog/main.dart';
 import 'package:bodylog/model.dart';
+import 'package:bodylog/nutrition_core.dart';
 import 'package:bodylog/store.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -102,11 +103,13 @@ void main() {
             id: 'r1',
             time: DateTime(2026, 12, 1, 7, 30),
             kg: 70.0, // 140.0 jin
+            fat: 22.0,
           ),
           Measurement(
             id: 'r2',
             time: DateTime(2026, 12, 2, 7, 30),
             kg: 69.0, // 138.0 jin
+            fat: 21.0,
           ),
           Measurement(
             id: 'r3',
@@ -117,6 +120,7 @@ void main() {
             id: 'r4',
             time: DateTime(2026, 12, 10, 7, 30),
             kg: 67.5, // 135.0 jin
+            fat: 20.0,
           ),
           Measurement(
             id: 'other-month',
@@ -138,6 +142,7 @@ void main() {
       expect(stats.lowestWeight, closeTo(133.0, 0.01));
       expect(stats.monthDelta, closeTo(-5.0, 0.01)); // 135.0 - 140.0
       expect(stats.avgWeight, closeTo(136.5, 0.01));
+      expect(stats.avgFat, closeTo(21.0, 0.01));
     },
   );
 
@@ -276,6 +281,10 @@ void main() {
         await tester.pumpAndSettle();
 
         expect(find.byType(PoiseCalendarPoster), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('calendar-poster-website-qr')),
+          findsOneWidget,
+        );
         expect(find.text('poise.onepeak.cn'), findsOneWidget);
         if (locale.languageCode == 'en') {
           expect(find.textContaining('kg'), findsWidgets);
@@ -365,5 +374,144 @@ void main() {
         );
       },
     );
+  }
+
+  for (final locale in const [Locale('zh'), Locale('en')]) {
+    for (final dark in const [false, true]) {
+      for (final calorieMode in const [false, true]) {
+        testWidgets(
+          'PoiseCalendarPoster renders cleanly (${locale.languageCode}, dark=$dark, calorie=$calorieMode) at 320px',
+          (tester) async {
+            await tester.binding.setSurfaceSize(const Size(320, 844));
+            addTearDown(() => tester.binding.setSurfaceSize(null));
+
+            final data = BodyData(
+              jin: true,
+              height: 168,
+              goal: 65.0,
+              records: [
+                Measurement(
+                  id: 'p1',
+                  time: DateTime(2026, 12, 2, 7, 30),
+                  kg: 69.5,
+                  fat: 22.4,
+                ),
+                Measurement(
+                  id: 'p2',
+                  time: DateTime(2026, 12, 9, 7, 30),
+                  kg: 68.1,
+                  fat: 21.8,
+                ),
+                Measurement(
+                  id: 'p3',
+                  time: DateTime(2026, 12, 18, 7, 30),
+                  kg: 67.2,
+                  fat: 21.1,
+                ),
+                Measurement(
+                  id: 'p4',
+                  time: DateTime(2026, 12, 24, 7, 30),
+                  kg: 67.6,
+                  fat: 21.3,
+                ),
+              ],
+            );
+            final foodStats = FoodPeriodStats(
+              daily: [
+                FoodDailyPoint(
+                  date: DateTime(2026, 12, 2),
+                  kcal: 1750,
+                  protein: 112,
+                  carbs: 170,
+                  fat: 58,
+                  status: NutrientStatus.ideal,
+                ),
+                FoodDailyPoint(
+                  date: DateTime(2026, 12, 9),
+                  kcal: 2150,
+                  protein: 96,
+                  carbs: 230,
+                  fat: 74,
+                  status: NutrientStatus.high,
+                ),
+                FoodDailyPoint(
+                  date: DateTime(2026, 12, 18),
+                  kcal: 2680,
+                  protein: 88,
+                  carbs: 290,
+                  fat: 98,
+                  status: NutrientStatus.severeHigh,
+                ),
+              ],
+              loggedDays: 3,
+              totalDays: 31,
+              avgKcal: 2193,
+              avgProtein: 99,
+              idealDays: 1,
+              targetHitPercent: 33,
+            );
+            const target = NutrientBand(1650, 1950);
+            final stats = computeMonthlyCalendarStats(
+              data: data,
+              month: DateTime(2026, 12),
+              english: locale.languageCode == 'en',
+            );
+
+            await tester.pumpWidget(
+              MaterialApp(
+                locale: locale,
+                supportedLocales: const [Locale('zh'), Locale('en')],
+                localizationsDelegates: GlobalMaterialLocalizations.delegates,
+                theme: appleTheme(
+                  brightness: dark ? Brightness.dark : Brightness.light,
+                ),
+                home: Scaffold(
+                  body: Center(
+                    child: FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: PoiseCalendarPoster(
+                        data: data,
+                        stats: stats,
+                        dark: dark,
+                        foodStats: foodStats,
+                        calorieTarget: target,
+                        calorieMode: calorieMode,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+            await tester.pumpAndSettle();
+
+            expect(
+              find.byKey(const ValueKey('calendar-poster-website-qr')),
+              findsOneWidget,
+            );
+            expect(find.text('poise.onepeak.cn'), findsOneWidget);
+
+            if (locale.languageCode == 'en') {
+              final zhRe = RegExp(r'[\u4e00-\u9fff]');
+              final textWidgets = tester.widgetList<Text>(find.byType(Text));
+              for (final tw in textWidgets) {
+                final str = tw.data ?? tw.textSpan?.toPlainText() ?? '';
+                expect(
+                  zhRe.hasMatch(str),
+                  isFalse,
+                  reason: 'Unexpected Chinese text in en poster: "$str"',
+                );
+              }
+            }
+
+            final err = tester.takeException();
+            expect(
+              err,
+              isNull,
+              reason: err is FlutterError ? err.toStringDeep() : err?.toString(),
+            );
+          },
+        );
+      }
+    }
   }
 }

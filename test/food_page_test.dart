@@ -1,0 +1,517 @@
+import 'dart:convert';
+import 'dart:ui' as ui;
+
+import 'package:bodylog/ai_service.dart';
+import 'package:bodylog/design.dart';
+import 'package:bodylog/food_page.dart';
+import 'package:bodylog/language.dart';
+import 'package:bodylog/main.dart';
+import 'package:bodylog/model.dart';
+import 'package:bodylog/nutrition_core.dart';
+import 'package:bodylog/photo_compress.dart';
+import 'package:bodylog/store.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class _MemVault implements AiKeyVault {
+  String? value;
+  _MemVault(this.value);
+  @override
+  Future<void> delete() async => value = null;
+  @override
+  Future<String?> read() async => value;
+  @override
+  Future<void> write(String v) async => value = v;
+}
+
+Widget _wrap(Widget child, {required bool english}) => MaterialApp(
+  locale: Locale(english ? 'en' : 'zh'),
+  supportedLocales: const [Locale('zh'), Locale('en')],
+  localizationsDelegates: GlobalMaterialLocalizations.delegates,
+  theme: appleTheme(),
+  home: Scaffold(body: child),
+);
+
+void main() {
+  for (final english in [false, true]) {
+    testWidgets(
+      'FoodPage (${english ? 'en' : 'zh'}) fits 320px @ 1.3x and adds manual food',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(320, 900);
+        tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+        SharedPreferences.setMockInitialValues({});
+        var food = FoodData();
+        final ai = GeminiBodyService(vault: _MemVault('test-key'));
+        addTearDown(ai.dispose);
+        final body = BodyData(
+          height: 175,
+          goal: 70,
+          isMale: true,
+          birthYear: 1995,
+          bodyMode: BodyGoalMode.fatLoss,
+          activityLevel: ActivityLevel.light,
+          records: [Measurement(id: 'r1', time: DateTime.now(), kg: 74)],
+        );
+
+        await tester.pumpWidget(
+          StatefulBuilder(
+            builder:
+                (_, setState) => _wrap(
+                  FoodPage(
+                    bodyData: body,
+                    foodData: food,
+                    aiService: ai,
+                    onSave: (next) async => setState(() => food = next),
+                  ),
+                  english: english,
+                ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        final err = tester.takeException();
+        expect(
+          err,
+          isNull,
+          reason: err is FlutterError ? err.toStringDeep() : err?.toString(),
+        );
+        expect(find.byKey(const ValueKey('food-total-kcal')), findsOneWidget);
+
+        if (english) {
+          final texts = tester
+              .widgetList<Text>(find.byType(Text))
+              .map((w) => w.data ?? '')
+              .join('\n');
+          expect(
+            RegExp(r'[\u4e00-\u9fff]').hasMatch(texts),
+            isFalse,
+            reason: 'Found unexpected Chinese text in en FoodPage:\n$texts',
+          );
+        }
+
+        await tester.tap(find.byKey(const ValueKey('food-quick-add')));
+        await tester.pumpAndSettle();
+        await tester.enterText(
+          find.byKey(const ValueKey('food-entry-name')),
+          english ? 'Boiled egg' : '水煮蛋',
+        );
+        await tester.enterText(
+          find.byKey(const ValueKey('food-entry-kcal')),
+          '156',
+        );
+        await tester.tap(find.byKey(const ValueKey('food-entry-save')));
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(seconds: 1));
+        expect(food.totalEntries, 1);
+        expect(find.text('156 kcal'), findsWidgets);
+        final err2 = tester.takeException();
+        expect(
+          err2,
+          isNull,
+          reason: err2 is FlutterError ? err2.toStringDeep() : err2?.toString(),
+        );
+      },
+    );
+  }
+
+  testWidgets('AI food sheet reviews draft before saving', (tester) async {
+    SharedPreferences.setMockInitialValues({});
+    final mockClient = MockClient((req) async {
+      return http.Response(
+        jsonEncode({
+          'candidates': [
+            {
+              'content': {
+                'parts': [
+                  {
+                    'text': jsonEncode({
+                      'items': [
+                        {
+                          'name': '鸡胸肉沙拉',
+                          'amount': 1,
+                          'unit': '份',
+                          'kcal': 380,
+                          'protein': 36,
+                          'carbs': 20,
+                          'fat': 14,
+                          'fiber': null,
+                          'confidence': 'medium',
+                          'note': '酱汁按半份估算',
+                        },
+                      ],
+                      'notes': '请核对沙拉酱份量。',
+                    }),
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        200,
+        headers: {'content-type': 'application/json; charset=utf-8'},
+      );
+    });
+    final ai = GeminiBodyService(
+      client: mockClient,
+      vault: _MemVault('test-key'),
+    );
+    addTearDown(ai.dispose);
+    var saved = FoodData();
+
+    await tester.pumpWidget(
+      StatefulBuilder(
+        builder:
+            (_, setState) => _wrap(
+              FoodPage(
+                bodyData: BodyData(),
+                foodData: saved,
+                aiService: ai,
+                onSave: (next) async => setState(() => saved = next),
+              ),
+              english: false,
+            ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('food-quick-ai')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('ai-food-description')),
+      '一份鸡胸肉沙拉',
+    );
+    await tester.tap(find.byKey(const ValueKey('ai-food-estimate-submit')));
+    await tester.pumpAndSettle();
+
+    // Still in review step — nothing saved yet.
+    expect(saved.totalEntries, 0);
+    expect(find.text('核对并保存'), findsOneWidget);
+    expect(find.text('请核对沙拉酱份量。'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('ai-food-draft-kcal-0')),
+      '420',
+    );
+    await tester.tap(find.byKey(const ValueKey('ai-food-confirm-save')));
+    await tester.pumpAndSettle();
+    expect(saved.totalEntries, 1);
+    final entry = saved.day(dateLabel(DateTime.now())).entries.single;
+    expect(entry.kcal, 420);
+    expect(entry.fiber, isNull);
+    expect(entry.fromAi, isTrue);
+  });
+
+  testWidgets('Settings toggles Food tab and manual editor saves weigh state', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      LanguageStore.key: 'zh',
+      BodyStore.key: BodyData(
+        height: 175,
+        goal: 70,
+        isMale: true,
+        birthYear: 1995,
+      ).encode(),
+    });
+    final ai = GeminiBodyService(vault: _MemVault(null));
+    addTearDown(ai.dispose);
+    await tester.pumpWidget(BodyApp(aiService: ai));
+    await tester.pumpAndSettle();
+
+    // Food tab is OFF by default.
+    expect(find.byKey(const ValueKey('nav-tab-饮食')), findsNothing);
+
+    // Record a weight with weigh state tag.
+    final addWeightBtn = find.byKey(const ValueKey('day-records-add-weight'));
+    await tester.scrollUntilVisible(
+      addWeightBtn,
+      160,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.drag(find.byType(Scrollable).last, const Offset(0, -160));
+    await tester.pumpAndSettle();
+    await tester.tap(addWeightBtn);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey('manual-weight')), '72.5');
+    final fastingChip = find.byKey(const ValueKey('editor-weigh-state-fasting'));
+    await tester.ensureVisible(fastingChip);
+    await tester.tap(fastingChip);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('form-submit')));
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(seconds: 1));
+    final loaded = await BodyStore().load();
+    expect(loaded.records.single.extras[kWeighStateExtraKey], '空腹');
+
+    // Enable Food tab in Settings.
+    await tester.tap(find.byKey(const ValueKey('nav-tab-设置')));
+    await tester.pumpAndSettle();
+    final toggle = find.byKey(const ValueKey('settings-food-enable-switch'));
+    await tester.scrollUntilVisible(
+      toggle,
+      180,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('nav-tab-饮食')), findsOneWidget);
+    expect(await FoodStore().loadEnabled(), isTrue);
+
+    // Tap Food tab when AI tab is NOT pinned — must render FoodPage, not blank.
+    await tester.tap(find.byKey(const ValueKey('nav-tab-饮食')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('food-total-kcal')), findsOneWidget);
+
+    // Also enable pinned AI tab and verify both Food and AI tabs render properly.
+    await tester.tap(find.byKey(const ValueKey('nav-tab-设置')));
+    await tester.pumpAndSettle();
+    final pinAi = find.byKey(const ValueKey('settings-ai-pin-switch'));
+    await tester.scrollUntilVisible(
+      pinAi,
+      180,
+      scrollable: find.byType(Scrollable).last,
+    );
+    await tester.ensureVisible(pinAi);
+    await tester.pumpAndSettle();
+    await tester.tap(pinAi);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('nav-tab-饮食')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('food-total-kcal')), findsOneWidget);
+
+    // Navigate to Trends and check calibration card shows up.
+    await tester.tap(find.byKey(const ValueKey('nav-tab-趋势')));
+    await tester.pumpAndSettle();
+    final calTitle = find.text('热量趋势校准');
+    await tester.scrollUntilVisible(
+      calTitle,
+      180,
+      scrollable: find.byType(Scrollable).last,
+    );
+    expect(calTitle, findsOneWidget);
+  });
+
+  for (final locale in ['zh', 'en']) {
+    testWidgets(
+      '$locale Calendar calorie mode and Trends calorie charts fit 320px @ 1.3x',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = const Size(320, 740);
+        tester.platformDispatcher.textScaleFactorTestValue = 1.3;
+        addTearDown(tester.view.resetDevicePixelRatio);
+        addTearDown(tester.view.resetPhysicalSize);
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+        final now = dayOf(DateTime.now());
+        final yesterday = DateTime(now.year, now.month, now.day - 1);
+        final body = BodyData(
+          height: 175,
+          goal: 70,
+          isMale: true,
+          birthYear: 1995,
+          bodyMode: BodyGoalMode.fatLoss,
+          activityLevel: ActivityLevel.light,
+          records: [
+            Measurement(id: 'w1', time: now, kg: 73.2),
+            Measurement(id: 'w2', time: yesterday, kg: 73.5),
+          ],
+        );
+        final food = buildDemoFoodData(now: now);
+        SharedPreferences.setMockInitialValues({
+          LanguageStore.key: locale,
+          BodyStore.key: body.encode(),
+          FoodStore.dataKey: food.encode(),
+          FoodStore.enabledKey: true,
+        });
+        final ai = GeminiBodyService(vault: _MemVault(null));
+        addTearDown(ai.dispose);
+
+        await tester.pumpWidget(BodyApp(aiService: ai));
+        await tester.pumpAndSettle();
+
+        // Today Dashboard shows meal macro ratio card, then open Month Calendar.
+        final foodBar = find.byKey(const ValueKey('calendar-day-food-bar'));
+        await tester.scrollUntilVisible(
+          foodBar,
+          180,
+          scrollable: find.byType(Scrollable).last,
+        );
+        expect(foodBar, findsOneWidget);
+        expect(tester.takeException(), isNull);
+        final monthBtn = find.byKey(const ValueKey('calendar-open-month-btn'));
+        await tester.scrollUntilVisible(
+          monthBtn,
+          -180,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.tap(monthBtn);
+        await tester.pumpAndSettle();
+
+        // Toggle Month Calendar into Calorie mode.
+        expect(find.byKey(const ValueKey('calendar-mode-toggle')), findsOneWidget);
+        await tester.tap(find.text(locale == 'zh' ? '热量' : 'Calories'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('calendar-month-calorie-summary')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('calendar-calorie-day-card')),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+
+        if (locale == 'en') {
+          final calTexts = tester
+              .widgetList<Text>(find.byType(Text))
+              .map((w) => w.data ?? '')
+              .join('\n');
+          expect(
+            RegExp(r'[\u4e00-\u9fff]').hasMatch(calTexts),
+            isFalse,
+            reason: 'Unexpected Han text in EN Calendar calorie mode:\n$calTexts',
+          );
+        }
+
+        // Open Food page from Calendar day card.
+        await tester.tap(find.byKey(const ValueKey('calendar-calorie-open-food')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey('food-total-kcal')), findsOneWidget);
+
+        // Open Trends and switch to Calories metric across 7 / 30 / 90 / 365 days.
+        await tester.tap(
+          find.byKey(ValueKey('nav-tab-趋势')),
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text(locale == 'zh' ? '热量' : 'Calories'));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+
+        for (final rangeLabel in [
+          locale == 'zh' ? '近 7 天' : '7d',
+          locale == 'zh' ? '近 90 天' : '90d',
+          locale == 'zh' ? '近一年' : '1y',
+        ]) {
+          final finder = find.text(rangeLabel);
+          if (finder.evaluate().isNotEmpty) {
+            await tester.tap(finder.first);
+            await tester.pumpAndSettle();
+          }
+          expect(tester.takeException(), isNull);
+        }
+
+        if (locale == 'en') {
+          final trendTexts = tester
+              .widgetList<Text>(find.byType(Text))
+              .map((w) => w.data ?? '')
+              .join('\n');
+          expect(
+            RegExp(r'[\u4e00-\u9fff]').hasMatch(trendTexts),
+            isFalse,
+            reason: 'Unexpected Han text in EN Trends calorie view:\n$trendTexts',
+          );
+        }
+      },
+    );
+  }
+
+  test('preparePhotoForAi auto-compresses images exceeding threshold', () async {
+    final recorder = ui.PictureRecorder();
+    final canvas = Canvas(recorder, const Rect.fromLTWH(0, 0, 200, 200));
+    canvas.drawRect(
+      const Rect.fromLTWH(0, 0, 200, 200),
+      Paint()..color = const Color(0xFF00B578),
+    );
+    final img = await recorder.endRecording().toImage(200, 200);
+    final pngData = (await img.toByteData(format: ui.ImageByteFormat.png))!
+        .buffer
+        .asUint8List();
+    img.dispose();
+
+    final prepared = await preparePhotoForAi(
+      bytes: pngData,
+      extension: 'png',
+      compressThresholdBytes: 10,
+      maxOutputBytes: 1024 * 1024,
+    );
+    expect(prepared.compressed, isTrue);
+    expect(prepared.mimeType, 'image/png');
+    expect(prepared.bytes.isNotEmpty, isTrue);
+    expect(base64Encode(prepared.bytes).isNotEmpty, isTrue);
+  });
+
+  testWidgets(
+    'Home day-records card exposes direct Log weight and Log meal buttons on 320px',
+    (tester) async {
+      await tester.binding.setSurfaceSize(const Size(320, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      SharedPreferences.setMockInitialValues({
+        LanguageStore.key: 'zh',
+        BodyStore.key: BodyData(height: 170, goal: 65).encode(),
+      });
+      final ai = GeminiBodyService(vault: _MemVault(null));
+      addTearDown(ai.dispose);
+
+      await tester.pumpWidget(BodyApp(aiService: ai));
+      await tester.pumpAndSettle();
+
+      final addMealBtn = find.byKey(const ValueKey('day-records-add-food'));
+      await tester.scrollUntilVisible(
+        addMealBtn,
+        160,
+        scrollable: find.byType(Scrollable).last,
+      );
+      expect(
+        find.byKey(const ValueKey('day-records-add-weight')),
+        findsOneWidget,
+      );
+      expect(addMealBtn, findsOneWidget);
+      expect(find.text('这一天还没有记录'), findsOneWidget);
+
+      await tester.tap(addMealBtn);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('home-food-quick-ai')), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('home-food-quick-manual')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('home-food-quick-open-day')),
+        findsOneWidget,
+      );
+
+      // Save a meal via direct manual entry and verify Home reflects it.
+      await tester.tap(find.byKey(const ValueKey('home-food-quick-manual')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('food-entry-name')), findsOneWidget);
+      await tester.enterText(
+        find.byKey(const ValueKey('food-entry-name')),
+        '瑞幸加浓美式',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('food-entry-kcal')),
+        '40',
+      );
+      await tester.tap(find.byKey(const ValueKey('food-entry-save')));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.textContaining('40'), findsWidgets);
+
+      final addWeightBtn = find.byKey(const ValueKey('day-records-add-weight'));
+      await tester.drag(find.byType(Scrollable).last, const Offset(0, -240));
+      await tester.pumpAndSettle();
+      await tester.tap(addWeightBtn);
+      await tester.pumpAndSettle();
+      expect(find.text('记录身体变化'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+}

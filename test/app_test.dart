@@ -15,15 +15,18 @@ void main() {
       await tester.pumpWidget(const BodyApp());
       await tester.pumpAndSettle();
       expect(find.text('这一天还没有记录'), findsOneWidget);
-      await tester.tap(find.text('记一笔'));
+      final addBtn = find.byKey(const ValueKey('day-records-add-weight'));
+      await tester.ensureVisible(addBtn);
+      await tester.pumpAndSettle();
+      await tester.tap(addBtn);
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextFormField).at(0), '68.5');
       await tester.enterText(find.byType(TextFormField).at(1), '22.3');
       await tester.tap(find.text('保存'));
       await tester.pumpAndSettle();
       expect((await BodyStore().load()).records.single.kg, 68.5);
-      expect(find.text('68.50'), findsOneWidget);
-      await tester.tap(find.text('68.50'));
+      expect(find.text('68.50'), findsWidgets);
+      await tester.tap(find.text('68.50').last);
       await tester.pumpAndSettle();
       expect(find.text('测量详情'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('record-detail-edit')));
@@ -68,9 +71,9 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('BMI').first);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('日历'));
+      await tester.tap(find.text('今日'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('68.00'));
+      await tester.tap(find.text('68.00').last);
       await tester.pumpAndSettle();
       expect(find.text('测量详情'), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey('record-detail-delete')));
@@ -93,7 +96,7 @@ void main() {
     await tester.pumpWidget(const BodyApp());
     await tester.pumpAndSettle();
     expect(find.text('重新读取'), findsOneWidget);
-    expect(find.text('记一笔'), findsNothing);
+    expect(find.byKey(const ValueKey('day-records-add-weight')), findsNothing);
     expect(
       (await SharedPreferences.getInstance()).getString(BodyStore.key),
       'broken json',

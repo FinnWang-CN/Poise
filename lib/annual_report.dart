@@ -1495,7 +1495,7 @@ class PoiseAnnualDeckCard extends StatelessWidget {
       const SizedBox(width: 7),
       Expanded(
         child: Text(
-          tr(context, '轻衡 · Poise'),
+          tr(context, 'Poise'),
           style: TextStyle(
             fontSize: 11,
             fontWeight: FontWeight.w700,
@@ -1531,7 +1531,7 @@ class PoiseAnnualDeckCard extends StatelessWidget {
     children: [
       Expanded(
         child: Text(
-          tr(context, '轻衡 · 记录每一次轻盈的变化'),
+          tr(context, 'Poise · 记录每一次轻盈的变化'),
           style: TextStyle(
             fontSize: 9.2,
             color: p.muted.withValues(alpha: .78),
@@ -1599,7 +1599,7 @@ class PoiseAnnualDeckCard extends StatelessWidget {
                   const SizedBox(width: 8),
                   Flexible(
                     child: Text(
-                      tr(context, '轻衡 · Poise'),
+                      tr(context, 'Poise'),
                       style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w700,
@@ -2675,7 +2675,7 @@ class PoiseAnnualDeckCard extends StatelessWidget {
                   ),
                   const SizedBox(height: 1),
                   Text(
-                    tr(context, '轻衡 · Poise · 记录每一次轻盈的变化'),
+                    tr(context, 'Poise · 记录每一次轻盈的变化'),
                     style: TextStyle(
                       fontSize: 9.2,
                       color: p.muted.withValues(alpha: .85),
@@ -2814,7 +2814,7 @@ class PoiseAnnualLongPoster extends StatelessWidget {
                               const SizedBox(width: 9),
                               Flexible(
                                 child: Text(
-                                  tr(context, '轻衡 · Poise'),
+                                  tr(context, 'Poise'),
                                   style: TextStyle(
                                     fontSize: 12.5,
                                     fontWeight: FontWeight.w700,
@@ -3436,7 +3436,7 @@ class PoiseAnnualLongPoster extends StatelessWidget {
                           ),
                           const SizedBox(height: 1),
                           Text(
-                            tr(context, '轻衡 · Poise · 记录每一次轻盈的变化'),
+                            tr(context, 'Poise · 记录每一次轻盈的变化'),
                             style: TextStyle(
                               fontSize: 9.5,
                               color: p.muted.withValues(alpha: .85),

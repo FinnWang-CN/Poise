@@ -14,6 +14,8 @@ class DailyRecordsPane extends StatefulWidget {
   final double maxHeight;
   final Widget Function(Measurement) recordBuilder;
   final double Function(double) measureRecord;
+  final VoidCallback? onAddWeight;
+  final VoidCallback? onAddFood;
   const DailyRecordsPane({
     super.key,
     required this.day,
@@ -23,6 +25,8 @@ class DailyRecordsPane extends StatefulWidget {
     required this.maxHeight,
     required this.recordBuilder,
     required this.measureRecord,
+    this.onAddWeight,
+    this.onAddFood,
   });
   @override
   State<DailyRecordsPane> createState() => _DailyRecordsPaneState();
@@ -97,6 +101,32 @@ class _DailyRecordsPaneState extends State<DailyRecordsPane> {
                       ),
                     ),
                     SizedBox(width: 8),
+                    if (count > 0 &&
+                        (widget.onAddWeight != null ||
+                            widget.onAddFood != null)) ...[
+                      if (widget.onAddWeight != null)
+                        _compactHeaderIcon(
+                          context,
+                          key: const ValueKey('month-day-add-weight'),
+                          icon: CupertinoIcons.add,
+                          tooltip: tr(context, '记体重'),
+                          color: paletteOf(context).accentColor,
+                          onTap: widget.onAddWeight!,
+                        ),
+                      if (widget.onAddWeight != null &&
+                          widget.onAddFood != null)
+                        const SizedBox(width: 6),
+                      if (widget.onAddFood != null)
+                        _compactHeaderIcon(
+                          context,
+                          key: const ValueKey('month-day-add-food'),
+                          icon: Icons.restaurant_outlined,
+                          tooltip: tr(context, '记饮食'),
+                          color: paletteOf(context).warmAccent,
+                          onTap: widget.onAddFood!,
+                        ),
+                      const SizedBox(width: 8),
+                    ],
                     Semantics(
                       excludeSemantics: true,
                       label:
@@ -157,27 +187,103 @@ class _DailyRecordsPaneState extends State<DailyRecordsPane> {
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Icon(
-                                  CupertinoIcons.heart,
-                                  color: paletteOf(context).accentColor,
-                                  size: 23,
-                                ),
-                                SizedBox(height: 7),
                                 Text(
                                   tr(context, '这一天还没有记录'),
-                                  style: TextStyle(
-                                    fontSize: 14,
+                                  style: const TextStyle(
+                                    fontSize: 13.5,
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),
-                                SizedBox(height: 4),
-                                Text(
-                                  tr(context, '点击顶部“记一笔”添加记录'),
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: paletteOf(context).secondary,
+                                const SizedBox(height: 10),
+                                if (widget.onAddWeight != null ||
+                                    widget.onAddFood != null)
+                                  Wrap(
+                                    spacing: 10,
+                                    runSpacing: 8,
+                                    alignment: WrapAlignment.center,
+                                    children: [
+                                      if (widget.onAddWeight != null)
+                                        FilledButton.tonalIcon(
+                                          key: const ValueKey(
+                                            'month-day-add-weight',
+                                          ),
+                                          onPressed: widget.onAddWeight,
+                                          style: FilledButton.styleFrom(
+                                            backgroundColor: paletteOf(context)
+                                                .accentColor
+                                                .withValues(alpha: .12),
+                                            foregroundColor:
+                                                paletteOf(context).accentColor,
+                                            minimumSize: const Size(0, 34),
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 13,
+                                              vertical: 6,
+                                            ),
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(999),
+                                            ),
+                                            tapTargetSize:
+                                                MaterialTapTargetSize
+                                                    .shrinkWrap,
+                                            textStyle: const TextStyle(
+                                              fontFamily: 'NotoSansSC',
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                          icon: const Icon(
+                                            CupertinoIcons.add,
+                                            size: 14,
+                                          ),
+                                          label: Text(tr(context, '记体重')),
+                                        ),
+                                      if (widget.onAddFood != null)
+                                        FilledButton.tonalIcon(
+                                          key: const ValueKey(
+                                            'month-day-add-food',
+                                          ),
+                                          onPressed: widget.onAddFood,
+                                          style: FilledButton.styleFrom(
+                                            backgroundColor: paletteOf(context)
+                                                .warmAccent
+                                                .withValues(alpha: .12),
+                                            foregroundColor:
+                                                paletteOf(context).warmAccent,
+                                            minimumSize: const Size(0, 34),
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 13,
+                                              vertical: 6,
+                                            ),
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(999),
+                                            ),
+                                            tapTargetSize:
+                                                MaterialTapTargetSize
+                                                    .shrinkWrap,
+                                            textStyle: const TextStyle(
+                                              fontFamily: 'NotoSansSC',
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                          icon: const Icon(
+                                            Icons.restaurant_outlined,
+                                            size: 14,
+                                          ),
+                                          label: Text(tr(context, '记饮食')),
+                                        ),
+                                    ],
+                                  )
+                                else
+                                  Text(
+                                    tr(context, '点击顶部“记一笔”添加记录'),
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: paletteOf(context).secondary,
+                                    ),
                                   ),
-                                ),
                               ],
                             ),
                           )
@@ -209,5 +315,30 @@ class _DailyRecordsPaneState extends State<DailyRecordsPane> {
         ),
       );
     },
+  );
+
+  Widget _compactHeaderIcon(
+    BuildContext context, {
+    required Key key,
+    required IconData icon,
+    required String tooltip,
+    required Color color,
+    required VoidCallback onTap,
+  }) => Tooltip(
+    message: tooltip,
+    child: Material(
+      color: color.withValues(alpha: .14),
+      shape: const CircleBorder(),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        key: key,
+        onTap: onTap,
+        child: SizedBox(
+          width: 22,
+          height: 22,
+          child: Icon(icon, size: 13, color: color),
+        ),
+      ),
+    ),
   );
 }

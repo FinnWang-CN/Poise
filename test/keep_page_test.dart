@@ -383,13 +383,15 @@ void main() {
       });
       await tester.pumpWidget(const BodyApp());
       await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('calendar-open-month-btn')));
+      await tester.pumpAndSettle();
       expect(find.text('仅日期'), findsOneWidget);
       expect(find.text('00:00'), findsNothing);
       final pane = find.byKey(const ValueKey('day-records'));
       final rect = tester.getRect(pane);
       expect(
         tester.getRect(find.text('70.00')).bottom,
-        lessThan(tester.getTopLeft(find.byType(FrostedTabs)).dy),
+        lessThanOrEqualTo(640),
       );
       await tester.tap(find.text('早上'));
       await tester.pumpAndSettle();

@@ -1,6 +1,6 @@
-# Poise 轻衡
+# Poise
 
-> Poise 轻衡 is a local-first journal for weight and body fat on Android and iOS. It supports direct Bluetooth smart scales (Fitdays, Xiaomi, QNScale/Renpho, Yunmai, Huawei/Honor, and standard BLE scales), Health Connect / HealthKit sync, Keep and Fitdays import, trend & record comparisons, optional AI analysis, and JSON backup. Poise is intended for personal tracking.
+> Poise is a local-first journal for weight, body fat, and optional meal tracking on Android, iOS, and Web. It features a Today dashboard with a dedicated monthly calendar (Weight / Calorie views), 20-metric body composition details, direct Bluetooth smart scales (Fitdays, Xiaomi, QNScale/Renpho, Yunmai, Huawei/Honor, and standard BLE scales), Health Connect / HealthKit sync, Keep and Fitdays import, optional AI analysis and AI photo meal logging (with on-device auto compression and user confirmation), monthly calendar posters with QR code, annual reviews, and JSON backup. Poise is intended for personal tracking.
 
 - [中文官网](https://poise.onepeak.cn/)
 - [Official English site](https://poise.onepeak.cn/en/)

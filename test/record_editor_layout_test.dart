@@ -109,7 +109,15 @@ void main() {
         });
         await tester.pumpWidget(const BodyApp());
         await tester.pumpAndSettle();
-        await tester.tap(find.text(locale == 'zh' ? '记一笔' : 'Add entry'));
+        final addBtn = find.byKey(const ValueKey('day-records-add-weight'));
+        await tester.scrollUntilVisible(
+          addBtn,
+          160,
+          scrollable: find.byType(Scrollable).last,
+        );
+        await tester.drag(find.byType(Scrollable).last, const Offset(0, -160));
+        await tester.pumpAndSettle();
+        await tester.tap(addBtn);
         await tester.pumpAndSettle();
         tester.view.viewInsets = const FakeViewPadding(bottom: 280);
         await tester.pumpAndSettle();

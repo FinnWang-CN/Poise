@@ -59,7 +59,12 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
+    expect(find.text('68.50'), findsWidgets);
+    await tester.tap(find.byKey(const ValueKey('calendar-open-month-btn')));
+    await tester.pumpAndSettle();
     expect(find.text('68.5'), findsOneWidget);
+    await tester.tap(find.byTooltip('返回'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('趋势'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('近一年'));

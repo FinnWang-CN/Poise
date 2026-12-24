@@ -6,6 +6,7 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:http/http.dart' as http;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'model.dart';
+import 'nutrition_core.dart';
 
 const defaultGeminiModel = 'gemini-4-hydrogen';
 const defaultGeminiBaseUrl = 'https://generativelanguage.googleapis.com';
@@ -295,6 +296,7 @@ class AiChatMessage {
   final String model;
   final String providerName;
   final bool isError;
+  final bool hasImage;
   final Map<String, String> actionStatuses;
 
   const AiChatMessage({
@@ -306,6 +308,7 @@ class AiChatMessage {
     required this.model,
     this.providerName = '',
     this.isError = false,
+    this.hasImage = false,
     this.actionStatuses = const {},
   });
 
@@ -314,6 +317,7 @@ class AiChatMessage {
     String? model,
     String? providerName,
     bool? isError,
+    bool? hasImage,
     Map<String, String>? actionStatuses,
   }) => AiChatMessage(
     id: id,
@@ -324,6 +328,7 @@ class AiChatMessage {
     model: model ?? this.model,
     providerName: providerName ?? this.providerName,
     isError: isError ?? this.isError,
+    hasImage: hasImage ?? this.hasImage,
     actionStatuses: actionStatuses ?? this.actionStatuses,
   );
 
@@ -336,6 +341,7 @@ class AiChatMessage {
     'model': model,
     if (providerName.isNotEmpty) 'providerName': providerName,
     if (isError) 'isError': true,
+    if (hasImage) 'hasImage': true,
     if (actionStatuses.isNotEmpty) 'actionStatuses': actionStatuses,
   };
 
@@ -360,6 +366,7 @@ class AiChatMessage {
       model: j['model'] as String? ?? defaultGeminiModel,
       providerName: j['providerName'] as String? ?? '',
       isError: j['isError'] as bool? ?? false,
+      hasImage: j['hasImage'] == true,
       actionStatuses: statuses,
     );
   }
@@ -465,7 +472,7 @@ class AiBodyReport {
     b.writeln(
       english
           ? 'Poise AI Body Analysis ($model · Last $rangeDays days)'
-          : '轻衡 AI 身体分析（$model · 近 $rangeDays 天）',
+          : 'Poise AI 身体分析（$model · 近 $rangeDays 天）',
     );
     b.writeln(dateLabel(generatedAt));
     void section(String title, List<String> items) {
@@ -640,6 +647,7 @@ class AiPromptPayload {
   required int rangeDays,
   required String profileNote,
   required DateTime anchor,
+  FoodData? foodData,
   bool english = false,
 }) {
   final viewData = data.forLanguage(english: english);
@@ -682,6 +690,8 @@ class AiPromptPayload {
       '${dateLabel(r.time)}: weight $w ${viewData.jin ? 'jin' : 'kg'} (${r.kg.toStringAsFixed(2)} kg)',
       if (r.fat != null) 'body_fat ${r.fat!.toStringAsFixed(1)}%',
       'BMI $bmi',
+      if (r.extras[kWeighStateExtraKey]?.trim().isNotEmpty == true)
+        'state: ${r.extras[kWeighStateExtraKey]!.trim()}',
     ];
     final cleanNote = r.note.trim();
     if (cleanNote.isNotEmpty && !cleanNote.contains('演示数据')) {
@@ -701,6 +711,36 @@ class AiPromptPayload {
   stats.writeln(
     'Goal weight: ${viewData.displayWeight(viewData.goal).toStringAsFixed(1)} ${viewData.jin ? 'jin' : 'kg'} (${viewData.goal.toStringAsFixed(1)} kg)',
   );
+  if (viewData.bodyMode != null) {
+    stats.writeln('Goal mode: ${viewData.bodyMode!.name} (${viewData.bodyMode!.label})');
+  }
+  if (viewData.activityLevel != null) {
+    stats.writeln(
+      'Activity level: ${viewData.activityLevel!.name} (factor ${viewData.activityLevel!.factor})',
+    );
+  }
+  if (viewData.specialCondition != SpecialCondition.none) {
+    stats.writeln(
+      'Special condition: ${viewData.specialCondition.name} (${viewData.specialCondition.label})',
+    );
+  }
+  final targets = calculateNutritionTargets(data: viewData, now: anchor);
+  if (targets != null) {
+    stats.writeln(
+      'Estimated BMR: ${targets.bmrKcal} kcal/day, TDEE: ${targets.tdeeKcal} kcal/day',
+    );
+    stats.writeln(
+      'Daily nutrition targets: ${targets.calorie.low.round()}-${targets.calorie.high.round()} kcal, '
+      'protein ${targets.protein.low.round()}-${targets.protein.high.round()} g, '
+      'carbs ${targets.carbs.low.round()}-${targets.carbs.high.round()} g, '
+      'fat ${targets.fat.low.round()}-${targets.fat.high.round()} g',
+    );
+    if (targets.restrictions.isNotEmpty) {
+      stats.writeln(
+        'Safety restriction: ${targets.restrictions.join(' ')}',
+      );
+    }
+  }
 
   final trimmedProfile = profileNote.trim();
   if (trimmedProfile.isNotEmpty) {
@@ -771,6 +811,53 @@ class AiPromptPayload {
     }
   }
 
+  if (foodData != null) {
+    final foodStart = DateTime(anchor.year, anchor.month, anchor.day - 13);
+    final intakeValues = <double>[];
+    final proteinValues = <double>[];
+    for (
+      var d = foodStart;
+      !d.isAfter(anchor);
+      d = d.add(const Duration(days: 1))
+    ) {
+      final s = foodData.summaryForDate(dateLabel(d));
+      if (s.totalKcal != null && s.totalKcal! > 0) {
+        intakeValues.add(s.totalKcal!);
+      }
+      if (s.protein != null && s.protein! > 0) {
+        proteinValues.add(s.protein!);
+      }
+    }
+    if (intakeValues.isNotEmpty) {
+      final avgKcal =
+          (intakeValues.reduce((a, b) => a + b) / intakeValues.length).round();
+      final avgPro =
+          proteinValues.isEmpty
+              ? null
+              : (proteinValues.reduce((a, b) => a + b) / proteinValues.length)
+                  .round();
+      stats.writeln();
+      stats.writeln(
+        'Recent 14-day food log (${intakeValues.length} logged days): '
+        'avg intake $avgKcal kcal/day'
+        '${avgPro == null ? '' : ', avg protein $avgPro g/day'}.',
+      );
+    }
+    final cal = calculateTrendCalibration(
+      data: viewData,
+      foodData: foodData,
+      referenceDate: anchor,
+    );
+    if (cal.ready && cal.inferredExpenditure != null) {
+      stats.writeln(
+        'Adaptive TDEE calibration (${cal.spanDays}-day span, ${cal.days} weigh-ins, ${cal.intakeDays} food days): '
+        'weekly change ${cal.weeklyKg! > 0 ? '+' : ''}${cal.weeklyKg} kg/wk, '
+        'inferred TDEE ${cal.inferredExpenditure} kcal/day'
+        '${cal.adjustment == null ? '' : ' (adjustment ${cal.adjustment! > 0 ? '+' : ''}${cal.adjustment} kcal vs formula)'}.',
+      );
+    }
+  }
+
   if (recordLines.isNotEmpty) {
     stats.writeln();
     stats.writeln(
@@ -793,6 +880,7 @@ AiPromptPayload buildBodyAnalysisPrompt({
   required BodyData data,
   required int rangeDays,
   required bool english,
+  FoodData? foodData,
   String profileNote = '',
   DateTime? now,
 }) {
@@ -803,6 +891,7 @@ AiPromptPayload buildBodyAnalysisPrompt({
     rangeDays: rangeDays,
     profileNote: profileNote,
     anchor: anchor,
+    foodData: foodData,
     english: english,
   );
 
@@ -835,6 +924,7 @@ AiPromptPayload buildBodyChatContext({
   required BodyData data,
   required int rangeDays,
   required bool english,
+  FoodData? foodData,
   String profileNote = '',
   DateTime? now,
 }) {
@@ -845,6 +935,7 @@ AiPromptPayload buildBodyChatContext({
     rangeDays: rangeDays,
     profileNote: profileNote,
     anchor: anchor,
+    foodData: foodData,
     english: english,
   );
   final langName = english ? 'English' : 'Simplified Chinese';
@@ -858,7 +949,7 @@ AiPromptPayload buildBodyChatContext({
           ? 'none'
           : extraKeys.join(', ');
   final systemInstruction = '''
-You are the personal body-composition and wellness assistant inside the Poise (轻衡) body journal app.
+You are the personal body-composition and wellness assistant inside the Poise body journal app.
 Current local date: $todayIso ($todayWeekday, ISO weekday ${anchor.weekday} where 1=Mon..7=Sun).
 Available imported extra metrics in this account: $extraKeysNote.
 Engage in helpful, calm, objective multi-turn conversation grounded strictly in the user's provided body measurements, trends, and optional context.
@@ -891,7 +982,17 @@ System Calendar & Alarm Actions:
 - Never claim you have already added the events or alarms; briefly let the user know they can review and confirm the schedule/alarm cards below.
 - Inside ```poise-actions, output strict JSON matching:
   {"actions":[{"type":"calendar_event","title":"...","date":"YYYY-MM-DD","time":"HH:mm","durationMinutes":40,"repeatDays":[1,3,5],"repeatWeeks":1,"reminderMinutes":15,"note":"..."},{"type":"alarm","title":"...","time":"07:00","repeatDays":[1,2,3,4,5,6,7]}]}
-  Rules: max 10 items; "type" is "calendar_event" or "alarm"; "time" is 24-hour "HH:mm"; "date" is YYYY-MM-DD on or after $todayIso (required for one-time calendar events, optional for recurring); "repeatDays" uses ISO integers 1=Mon..7=Sun (empty or omitted for one-time); omit "repeatWeeks" for ongoing weekly schedules or set to 1 for next-week-only plans.''';
+  Rules: max 10 items; "type" is "calendar_event" or "alarm"; "time" is 24-hour "HH:mm"; "date" is YYYY-MM-DD on or after $todayIso (required for one-time calendar events, optional for recurring); "repeatDays" uses ISO integers 1=Mon..7=Sun (empty or omitted for one-time); omit "repeatWeeks" for ongoing weekly schedules or set to 1 for next-week-only plans.
+
+Meal Logging Actions (poise-food):
+- Whenever the user shares a food/drink/nutrition-label photo OR asks to log/record a meal, read any visible calorie/nutrition labels directly (e.g. cup stickers or packaging; set "confidence":"high" when directly labeled) and include ONE fenced code block tagged ```poise-food at the end of your response:
+  {"date":"$todayIso","meal":"breakfast","items":[{"name":"...","amount":1,"unit":"杯","kcal":40,"protein":null,"carbs":null,"fat":null,"fiber":null,"sodium":null,"potassium":null,"calcium":null,"vitC":null,"confidence":"high","note":"..."}],"notes":"..."}
+  Rules:
+  - "meal" is one of "breakfast", "lunch", "dinner", or "snack" (default to the user's request or appropriate meal).
+  - Maximum 8 items. Do NOT include cups, wrappers, or table objects.
+  - All numeric nutrition values are TOTALS for the specified amount (not per 100g).
+  - Unknown nutrients MUST be null (NEVER guess micronutrients as 0).
+  - Never claim the meal is already saved; briefly let the user know they can review and confirm the meal card below.''';
 
   return AiPromptPayload(
     systemInstruction: systemInstruction.trim(),
@@ -1152,14 +1253,28 @@ class GeminiBodyService {
     required bool english,
     required List<AiChatMessage> history,
     required String userMessage,
+    FoodData? foodData,
+    String? imageBase64,
+    String? imageMimeType,
     String? apiKeyOverride,
     AiConfig? configOverride,
     DateTime? now,
   }) async* {
     final trimmedMessage = userMessage.trim();
-    if (trimmedMessage.isEmpty) {
+    final hasImage = imageBase64 != null && imageBase64.isNotEmpty;
+    if (trimmedMessage.isEmpty && !hasImage) {
       throw const AiException('请输入想问的问题。');
     }
+    final effectiveMessage =
+        trimmedMessage.isEmpty
+            ? (english
+                ? 'Please identify the food in this photo and estimate calories and nutrition for meal logging.'
+                : '请识别照片里的食物或饮品（如有标签请直接读取热量），估算营养成分以便记餐。')
+            : trimmedMessage;
+    final mime =
+        (imageMimeType == null || imageMimeType.trim().isEmpty)
+            ? 'image/jpeg'
+            : imageMimeType.trim();
     final config = configOverride ?? await loadConfig();
     final key =
         (apiKeyOverride ?? await loadApiKey(provider: config.provider))
@@ -1177,6 +1292,7 @@ class GeminiBodyService {
       data: data,
       rangeDays: rangeDays,
       english: english,
+      foodData: foodData,
       profileNote: config.profileNote,
       now: now,
     );
@@ -1223,7 +1339,11 @@ class GeminiBodyService {
           {
             'role': 'user',
             'parts': [
-              {'text': trimmedMessage},
+              {'text': effectiveMessage},
+              if (hasImage)
+                {
+                  'inlineData': {'mimeType': mime, 'data': imageBase64},
+                },
             ],
           },
         ],
@@ -1247,7 +1367,19 @@ class GeminiBodyService {
               'role': m.role == 'user' ? 'user' : 'assistant',
               'content': m.text,
             },
-          {'role': 'user', 'content': trimmedMessage},
+          {
+            'role': 'user',
+            'content':
+                hasImage
+                    ? <Map<String, dynamic>>[
+                      {'type': 'text', 'text': effectiveMessage},
+                      {
+                        'type': 'image_url',
+                        'image_url': {'url': 'data:$mime;base64,$imageBase64'},
+                      },
+                    ]
+                    : effectiveMessage,
+          },
         ],
       });
     }
@@ -1330,10 +1462,158 @@ class GeminiBodyService {
     }
   }
 
+  Future<AiFoodDraft> estimateFoodDraft({
+    required MealType meal,
+    required String description,
+    required bool english,
+    String? imageBase64,
+    String? imageMimeType,
+    String? apiKeyOverride,
+    AiConfig? configOverride,
+  }) async {
+    final trimmed = description.trim();
+    final hasImage = imageBase64 != null && imageBase64.isNotEmpty;
+    if (trimmed.isEmpty && !hasImage) {
+      throw const AiException('请输入餐食描述或选择一张食物照片。');
+    }
+    final config = configOverride ?? await loadConfig();
+    final key =
+        (apiKeyOverride ?? await loadApiKey(provider: config.provider))
+            ?.trim() ??
+        '';
+    if (key.isEmpty) {
+      throw const AiException('请先配置 AI 模型与 API Key。');
+    }
+    final baseUrl = normalizeAiBaseUrl(
+      config.baseUrl,
+      provider: config.provider,
+    );
+    final model = normalizeAiModel(config.model);
+    final langName = english ? 'English' : 'Simplified Chinese';
+    final systemInstruction = '''
+You are a conservative nutrition logging assistant inside the Poise body journal app.
+Estimate the user's meal (${meal.name}) from the text description and/or photo.
+Rules:
+1. Return STRICTLY valid JSON (no markdown commentary) with exactly two keys:
+   {"items":[{"name":"...","amount":1,"unit":"碗","kcal":450,"protein":22,"carbs":55,"fat":14,"fiber":null,"sodium":null,"potassium":null,"calcium":null,"vitC":null,"confidence":"medium","note":""}],"notes":"..."}
+2. Maximum 8 food items. Do NOT include plates, wrappers, or table objects.
+3. All numeric nutrition values are TOTALS for the specified amount (not per 100g).
+4. If a nutrient cannot be reliably inferred from common food data or a visible label, output null. NEVER guess micronutrients as 0.
+5. Photos cannot be weighed. Use conservative single-serving estimates when no scale reference is given, set confidence to "low" or "medium", and note that portions should be checked before saving.
+6. Respond with food names, units, and notes in $langName.
+7. Output is for everyday food tracking only, not medical diagnosis.''';
+    final userPrompt =
+        trimmed.isEmpty
+            ? 'Please identify and estimate the food items in this photo.'
+            : trimmed;
+    final mime =
+        (imageMimeType == null || imageMimeType.trim().isEmpty)
+            ? 'image/jpeg'
+            : imageMimeType.trim();
+
+    late final http.Response res;
+    try {
+      if (config.meta.protocol == AiProtocol.gemini) {
+        final uri = Uri.parse('$baseUrl/v1beta/models/$model:generateContent');
+        final parts = <Map<String, dynamic>>[
+          {'text': userPrompt},
+          if (hasImage)
+            {
+              'inlineData': {'mimeType': mime, 'data': imageBase64},
+            },
+        ];
+        res = await _client
+            .post(
+              uri,
+              headers: {
+                'Content-Type': 'application/json',
+                'x-goog-api-key': key,
+              },
+              body: jsonEncode({
+                'systemInstruction': {
+                  'parts': [
+                    {'text': systemInstruction.trim()},
+                  ],
+                },
+                'contents': [
+                  {'role': 'user', 'parts': parts},
+                ],
+                'generationConfig': {
+                  'temperature': 0.2,
+                  'responseMimeType': 'application/json',
+                },
+              }),
+            )
+            .timeout(const Duration(seconds: 45));
+      } else {
+        final uri = Uri.parse('$baseUrl/chat/completions');
+        final content =
+            hasImage
+                ? <Map<String, dynamic>>[
+                  {'type': 'text', 'text': userPrompt},
+                  {
+                    'type': 'image_url',
+                    'image_url': {'url': 'data:$mime;base64,$imageBase64'},
+                  },
+                ]
+                : userPrompt;
+        res = await _client
+            .post(
+              uri,
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer $key',
+              },
+              body: jsonEncode({
+                'model': model,
+                'temperature': 0.2,
+                'stream': false,
+                'messages': [
+                  {'role': 'system', 'content': systemInstruction.trim()},
+                  {'role': 'user', 'content': content},
+                ],
+              }),
+            )
+            .timeout(const Duration(seconds: 45));
+      }
+    } on AiException {
+      rethrow;
+    } on SocketException {
+      throw const AiException('连接 AI 服务失败，请检查网络或配置自定义接口地址。');
+    } on TimeoutException {
+      throw const AiException('请求 AI 服务超时，请稍后重试。');
+    } on http.ClientException {
+      throw const AiException('连接 AI 服务失败，请检查网络或配置自定义接口地址。');
+    }
+
+    if (res.statusCode < 200 || res.statusCode >= 300) {
+      throw _mapHttpError(
+        res.statusCode,
+        res.body,
+        providerLabel: config.meta.label,
+      );
+    }
+
+    final text =
+        (config.meta.protocol == AiProtocol.gemini
+                ? _extractGeminiText(res.body)
+                : _extractOpenAiFullText(res.body))
+            .trim();
+    if (text.isEmpty) {
+      throw const AiException('AI 未返回有效内容，请稍后重试。');
+    }
+    try {
+      return AiFoodDraft.fromModelText(text, meal: meal);
+    } catch (_) {
+      throw const AiException('未能解析 AI 返回的餐食草稿，请换更清晰的描述重试。');
+    }
+  }
+
   Future<AiBodyReport> analyze({
     required BodyData data,
     required int rangeDays,
     required bool english,
+    FoodData? foodData,
     String? apiKeyOverride,
     AiConfig? configOverride,
     DateTime? now,
@@ -1358,6 +1638,7 @@ class GeminiBodyService {
       data: data,
       rangeDays: rangeDays,
       english: english,
+      foodData: foodData,
       profileNote: config.profileNote,
       now: now,
     );

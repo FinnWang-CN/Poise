@@ -44,9 +44,13 @@ void main() {
   await tester.binding.setSurfaceSize(const Size(390,1100));addTearDown(()=>tester.binding.setSurfaceSize(null));
   SharedPreferences.setMockInitialValues({});
   await tester.pumpWidget(const BodyApp());await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('calendar-open-month-btn')));await tester.pumpAndSettle();
   await tester.tap(find.byTooltip('下个月'));await tester.pumpAndSettle();
   await tester.tap(find.text('1').first);await tester.pumpAndSettle();
-  await tester.tap(find.text('记一笔'));await tester.pumpAndSettle();
+  await tester.tap(find.byTooltip('返回'));await tester.pumpAndSettle();
+  await tester.ensureVisible(find.byKey(const ValueKey('day-records-add-weight')));
+  await tester.pumpAndSettle();
+  await tester.tap(find.byKey(const ValueKey('day-records-add-weight')));await tester.pumpAndSettle();
   await tester.enterText(find.byType(TextFormField).first,'70');
   await tester.tap(find.text('保存'));await tester.pumpAndSettle();
   expect(find.text('测量时间不能晚于现在，请调整日期或时间'),findsOneWidget);

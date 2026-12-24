@@ -94,8 +94,13 @@ void main() {
       SharedPreferences.setMockInitialValues({BodyStore.key: d.encode()});
       await tester.pumpWidget(const BodyApp());
       await tester.pumpAndSettle();
+      expect(find.text('68.05'), findsWidgets);
+      await tester.tap(find.byKey(const ValueKey('calendar-open-month-btn')));
+      await tester.pumpAndSettle();
       expect(find.text('68.0'), findsOneWidget);
-      await tester.tap(find.text('68.05'));
+      await tester.tap(find.byTooltip('返回'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('68.05').last);
       await tester.pumpAndSettle();
       expect(find.text('测量详情'), findsOneWidget);
       await tester.dragUntilVisible(

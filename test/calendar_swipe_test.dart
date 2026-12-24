@@ -32,6 +32,8 @@ void main() {
         });
         await tester.pumpWidget(const BodyApp());
         await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('calendar-open-month-btn')));
+        await tester.pumpAndSettle();
         final calendar = find.byKey(const ValueKey('calendar-month-swipe'));
         final grid = find.byType(GridView).first;
         final localizations = MaterialLocalizations.of(tester.element(grid));

@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="1024" height="1024">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#22D99B"/>
+      <stop offset="52%" stop-color="#00B578"/>
+      <stop offset="100%" stop-color="#009664"/>
+    </linearGradient>
+    <radialGradient id="glow" cx="22%" cy="18%" r="62%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.14"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="stem" x1="70%" y1="6%" x2="43%" y2="42%">
+      <stop offset="0%" stop-color="#B5EED8"/>
+      <stop offset="55%" stop-color="#EFFAF5"/>
+      <stop offset="100%" stop-color="#FFFFFF"/>
+    </linearGradient>
+    <filter id="softShadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="1.8" stdDeviation="1.8" flood-color="#00593B" flood-opacity="0.14"/>
+    </filter>
+  </defs>
+  <rect width="100" height="100" fill="url(#bg)"/>
+  <rect width="100" height="100" fill="url(#glow)"/>
+  <g filter="url(#softShadow)">
+    <path d="M28,32.8 A5.8,5.8 0 0 1 33.8,27 L37.6,27 A2,2 0 0 1 39.6,29 L39.6,76.2 A5.8,5.8 0 0 1 33.8,82 A5.8,5.8 0 0 1 28,76.2 Z" fill="url(#stem)"/>
+    <path d="M28,41 L28,34 A15,15 0 0 1 43,19 L53.5,19 A20.8,20.8 0 0 1 53.5,60.6 L49.2,60.6 A5.8,5.8 0 0 1 49.2,49 L53.5,49 A9.2,9.2 0 0 0 53.5,30.6 L39.6,30.6 Q28,30.6 28,41 Z" fill="#FFFFFF"/>
+  </g>
+</svg>
