@@ -5,6 +5,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
+import 'activity_core.dart';
 import 'ai_service.dart';
 import 'design.dart';
 import 'food_ai_sheet.dart';
@@ -73,8 +74,8 @@ Future<Object?> _showFoodEntrySheetInternal({
   var meal = existing?.meal ?? initialMeal;
   var addFav = false;
   var saving = false;
-  String? currentPhotoId = existing?.photoId;
-  Uint8List? pendingPhotoBytes;
+  List<String> currentPhotoIds = List<String>.from(existing?.photoIds ?? const []);
+  final pendingPhotos = <Uint8List>[];
   String? photoError;
   final formKey = GlobalKey<FormState>();
 
@@ -122,10 +123,19 @@ Future<Object?> _showFoodEntrySheetInternal({
                             : () async {
                               if (!formKey.currentState!.validate()) return;
                               setSheet(() => saving = true);
-                              String? resolvedPhotoId = currentPhotoId;
-                              if (pendingPhotoBytes != null) {
-                                resolvedPhotoId = await MealPhotoStore.instance
-                                    .savePhoto(pendingPhotoBytes!);
+                              final resolvedPhotoIds = List<String>.from(
+                                currentPhotoIds,
+                              );
+                              if (pendingPhotos.isNotEmpty) {
+                                final savedNew = await MealPhotoStore.instance
+                                    .savePhotos(pendingPhotos);
+                                for (final id in savedNew) {
+                                  if (!resolvedPhotoIds.contains(id) &&
+                                      resolvedPhotoIds.length <
+                                          kMaxMealPhotos) {
+                                    resolvedPhotoIds.add(id);
+                                  }
+                                }
                               }
                               if (!c.mounted) return;
                               final amount = parseOpt(amountCtrl.text) ?? 1.0;
@@ -152,7 +162,7 @@ Future<Object?> _showFoodEntrySheetInternal({
                                 confidence: existing?.confidence ?? '',
                                 note: existing?.note ?? '',
                                 fromAi: existing?.fromAi ?? false,
-                                photoId: resolvedPhotoId,
+                                photoIds: resolvedPhotoIds,
                               );
                               Navigator.pop(c, (entry, addFav));
                             },
@@ -190,45 +200,67 @@ Future<Object?> _showFoodEntrySheetInternal({
                         Builder(
                           builder: (ctx) {
                             final p = paletteOf(ctx);
-                            final hasPhoto =
-                                pendingPhotoBytes != null ||
-                                (currentPhotoId != null &&
-                                    currentPhotoId!.isNotEmpty);
+                            final totalPhotos =
+                                currentPhotoIds.length + pendingPhotos.length;
+                            final hasPhoto = totalPhotos > 0;
                             Future<void> pickPhoto() async {
+                              final remaining = kMaxMealPhotos - totalPhotos;
+                              if (remaining <= 0) {
+                                setSheet(
+                                  () => photoError = '单次最多添加 $kMaxMealPhotos 张照片。',
+                                );
+                                return;
+                              }
                               try {
-                                Uint8List? bytes;
-                                String? ext;
+                                final added = <Uint8List>[];
+                                var skipped = 0;
                                 if (pickPhotoOverride != null) {
                                   final picked = await pickPhotoOverride();
                                   if (picked == null) return;
-                                  bytes = picked.bytes;
-                                  ext = picked.extension;
+                                  final prepared = await preparePhotoForAi(
+                                    bytes: picked.bytes,
+                                    extension: picked.extension,
+                                  );
+                                  added.add(prepared.bytes);
                                 } else {
                                   final picked = await FilePicker.platform
                                       .pickFiles(
                                         type: FileType.image,
+                                        allowMultiple: true,
                                         withData: true,
                                       );
                                   if (picked == null || picked.files.isEmpty) {
                                     return;
                                   }
-                                  bytes = picked.files.first.bytes;
-                                  ext = picked.files.first.extension;
+                                  for (final file in picked.files) {
+                                    if (added.length >= remaining) {
+                                      skipped++;
+                                      continue;
+                                    }
+                                    final bytes = file.bytes;
+                                    if (bytes == null || bytes.isEmpty) {
+                                      continue;
+                                    }
+                                    final prepared = await preparePhotoForAi(
+                                      bytes: bytes,
+                                      extension: file.extension,
+                                    );
+                                    added.add(prepared.bytes);
+                                  }
                                 }
-                                if (bytes == null || bytes.isEmpty) {
+                                if (added.isEmpty) {
                                   setSheet(
                                     () => photoError = '未能读取所选图片，请换一张重试。',
                                   );
                                   return;
                                 }
-                                final prepared = await preparePhotoForAi(
-                                  bytes: bytes,
-                                  extension: ext,
-                                );
                                 if (!c.mounted) return;
                                 setSheet(() {
-                                  pendingPhotoBytes = prepared.bytes;
-                                  photoError = null;
+                                  pendingPhotos.addAll(added);
+                                  photoError =
+                                      skipped > 0
+                                          ? '单次最多支持 $kMaxMealPhotos 张照片，已保留前 $kMaxMealPhotos 张。'
+                                          : null;
                                 });
                               } on FormatException catch (e) {
                                 if (!c.mounted) return;
@@ -245,38 +277,132 @@ Future<Object?> _showFoodEntrySheetInternal({
                               crossAxisAlignment: CrossAxisAlignment.start,
                               mainAxisSize: MainAxisSize.min,
                               children: [
+                                if (hasPhoto) ...[
+                                  SizedBox(
+                                    height: 60,
+                                    child: ListView.separated(
+                                      scrollDirection: Axis.horizontal,
+                                      itemCount: totalPhotos,
+                                      separatorBuilder:
+                                          (_, __) => const SizedBox(width: 8),
+                                      itemBuilder: (_, idx) {
+                                        final isSaved =
+                                            idx < currentPhotoIds.length;
+                                        final pendingIdx =
+                                            idx - currentPhotoIds.length;
+                                        return SizedBox(
+                                          width: 56,
+                                          height: 60,
+                                          child: Stack(
+                                            children: [
+                                              Positioned(
+                                                left: 0,
+                                                bottom: 0,
+                                                child:
+                                                    isSaved
+                                                        ? MealPhotoThumb(
+                                                          photoId:
+                                                              currentPhotoIds[idx],
+                                                          size: 48,
+                                                          onTap:
+                                                              () => showMealPhotoViewer(
+                                                                ctx,
+                                                                photoIds:
+                                                                    currentPhotoIds,
+                                                                initialIndex:
+                                                                    idx,
+                                                                title:
+                                                                    nameCtrl
+                                                                        .text
+                                                                        .trim(),
+                                                              ),
+                                                        )
+                                                        : GestureDetector(
+                                                          onTap:
+                                                              () => showMemoryPhotoViewer(
+                                                                ctx,
+                                                                images:
+                                                                    pendingPhotos,
+                                                                initialIndex:
+                                                                    pendingIdx,
+                                                                title:
+                                                                    nameCtrl
+                                                                        .text
+                                                                        .trim(),
+                                                              ),
+                                                          child: ClipRRect(
+                                                            borderRadius:
+                                                                BorderRadius.circular(
+                                                                  10,
+                                                                ),
+                                                            child: Image.memory(
+                                                              pendingPhotos[pendingIdx],
+                                                              width: 48,
+                                                              height: 48,
+                                                              fit: BoxFit.cover,
+                                                            ),
+                                                          ),
+                                                        ),
+                                              ),
+                                              if (!saving)
+                                                Positioned(
+                                                  right: 2,
+                                                  top: 0,
+                                                  child: InkWell(
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          999,
+                                                        ),
+                                                    onTap:
+                                                        () => setSheet(() {
+                                                          if (isSaved) {
+                                                            currentPhotoIds
+                                                                .removeAt(idx);
+                                                          } else {
+                                                            pendingPhotos
+                                                                .removeAt(
+                                                                  pendingIdx,
+                                                                );
+                                                          }
+                                                          photoError = null;
+                                                        }),
+                                                    child: Container(
+                                                      width: 18,
+                                                      height: 18,
+                                                      decoration: BoxDecoration(
+                                                        color: Colors.black
+                                                            .withValues(
+                                                              alpha: .68,
+                                                            ),
+                                                        shape: BoxShape.circle,
+                                                      ),
+                                                      child: const Icon(
+                                                        CupertinoIcons.xmark,
+                                                        size: 10,
+                                                        color: Colors.white,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ),
+                                            ],
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  ),
+                                  const SizedBox(height: 8),
+                                ],
                                 Row(
                                   children: [
-                                    if (pendingPhotoBytes != null) ...[
-                                      ClipRRect(
-                                        borderRadius: BorderRadius.circular(10),
-                                        child: Image.memory(
-                                          pendingPhotoBytes!,
-                                          width: 48,
-                                          height: 48,
-                                          fit: BoxFit.cover,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 10),
-                                    ] else if (currentPhotoId != null &&
-                                        currentPhotoId!.isNotEmpty) ...[
-                                      MealPhotoThumb(
-                                        photoId: currentPhotoId!,
-                                        size: 48,
-                                        onTap:
-                                            () => showMealPhotoViewer(
-                                              ctx,
-                                              photoId: currentPhotoId!,
-                                              title: nameCtrl.text.trim(),
-                                            ),
-                                      ),
-                                      const SizedBox(width: 10),
-                                    ],
                                     OutlinedButton.icon(
                                       key: const ValueKey(
                                         'food-entry-pick-photo',
                                       ),
-                                      onPressed: saving ? null : pickPhoto,
+                                      onPressed:
+                                          (saving ||
+                                                  totalPhotos >= kMaxMealPhotos)
+                                              ? null
+                                              : pickPhoto,
                                       style: OutlinedButton.styleFrom(
                                         visualDensity: VisualDensity.compact,
                                         minimumSize: const Size(0, 34),
@@ -292,7 +418,9 @@ Future<Object?> _showFoodEntrySheetInternal({
                                       label: Text(
                                         tr(
                                           ctx,
-                                          hasPhoto ? '更换照片' : '添加照片',
+                                          hasPhoto
+                                              ? '继续添加（$totalPhotos/$kMaxMealPhotos）'
+                                              : '添加照片',
                                         ),
                                         style: const TextStyle(fontSize: 12.5),
                                       ),
@@ -303,14 +431,14 @@ Future<Object?> _showFoodEntrySheetInternal({
                                         key: const ValueKey(
                                           'food-entry-remove-photo',
                                         ),
-                                        tooltip: tr(ctx, '移除照片'),
+                                        tooltip: tr(ctx, '清空照片'),
                                         visualDensity: VisualDensity.compact,
                                         onPressed:
                                             saving
                                                 ? null
                                                 : () => setSheet(() {
-                                                  pendingPhotoBytes = null;
-                                                  currentPhotoId = null;
+                                                  pendingPhotos.clear();
+                                                  currentPhotoIds.clear();
                                                   photoError = null;
                                                 }),
                                         icon: Icon(
@@ -524,6 +652,8 @@ class FoodPage extends StatefulWidget {
   final int focusVersion;
   final Future<({Uint8List bytes, String name, String? extension})?> Function()?
   pickPhotoOverride;
+  final ActivityData? activityData;
+  final bool autoFillActivityBurn;
 
   const FoodPage({
     super.key,
@@ -536,6 +666,8 @@ class FoodPage extends StatefulWidget {
     this.focusedDay,
     this.focusVersion = 0,
     this.pickPhotoOverride,
+    this.activityData,
+    this.autoFillActivityBurn = true,
   });
 
   @override
@@ -966,7 +1098,22 @@ class _FoodPageState extends State<FoodPage> {
     NutritionTargets? targets,
   ) {
     final cal = summary.totalKcal;
-    final activity = _log.activityKcal;
+    final manualActivity = _log.activityKcal;
+    final activityDay =
+        widget.activityData == null ? null : widget.activityData!.days[_dateKey];
+    final latestWeightKg = () {
+      final all = widget.bodyData.allRecords.toList()..sort(compareMeasurements);
+      return all.isEmpty ? widget.bodyData.goal : all.last.kg;
+    }();
+    final syncedBurn =
+        (manualActivity == null && widget.autoFillActivityBurn)
+            ? activityDay?.effectiveBurnKcal(weightKg: latestWeightKg)
+            : null;
+    final activity = manualActivity ?? syncedBurn;
+    final isSyncedBurn = manualActivity == null && syncedBurn != null;
+    final isEstimatedBurn =
+        isSyncedBurn && (activityDay?.isBurnEstimated ?? false);
+    final activitySteps = activityDay?.steps;
     final net = cal == null ? null : cal - (activity ?? 0);
     final status =
         (cal != null && cal > 0 && targets != null)
@@ -1102,7 +1249,7 @@ class _FoodPageState extends State<FoodPage> {
                           fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
-                    if (activity != null || net != null)
+                    if (activity != null || net != null || (activitySteps != null && activitySteps > 0))
                       Padding(
                         padding: const EdgeInsets.only(top: 4),
                         child: Wrap(
@@ -1111,11 +1258,24 @@ class _FoodPageState extends State<FoodPage> {
                           children: [
                             if (activity != null)
                               Text(
-                                '${tr(context, '运动消耗')} ${activity.round()}',
+                                '${tr(context, '运动消耗')} ${activity.round()}${isSyncedBurn ? ' · ${tr(context, isEstimatedBurn ? '步数' : '同步')}' : ''}',
+                                key: const ValueKey('food-activity-burn'),
                                 style: TextStyle(
                                   fontSize: 11.5,
                                   color: p.warmAccent,
                                   fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            if (activitySteps != null && activitySteps > 0)
+                              Text(
+                                '${formatSteps(activitySteps)} ${tr(context, '步')}',
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: p.accentColor,
+                                  fontWeight: FontWeight.w500,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
                                 ),
                               ),
                             if (activity != null && net != null)
@@ -1377,15 +1537,15 @@ class _FoodPageState extends State<FoodPage> {
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     child: Row(
                       children: [
-                        if (items[i].photoId != null &&
-                            items[i].photoId!.isNotEmpty) ...[
+                        if (items[i].photoIds.isNotEmpty) ...[
                           MealPhotoThumb(
-                            photoId: items[i].photoId!,
+                            photoId: items[i].photoIds.first,
+                            badgeCount: items[i].photoIds.length,
                             size: 46,
                             onTap:
                                 () => showMealPhotoViewer(
                                   context,
-                                  photoId: items[i].photoId!,
+                                  photoIds: items[i].photoIds,
                                   title: items[i].name,
                                 ),
                           ),

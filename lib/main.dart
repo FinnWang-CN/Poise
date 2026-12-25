@@ -1,3 +1,7 @@
+import 'activity_charts.dart';
+import 'activity_core.dart';
+import 'activity_page.dart';
+import 'activity_service.dart';
 import 'ai_chart.dart';
 import 'ai_chat_page.dart';
 import 'ai_config_sheet.dart';
@@ -5,6 +9,7 @@ import 'ai_floating_button.dart';
 import 'ai_scheduler.dart';
 import 'ai_service.dart';
 import 'annual_report.dart';
+import 'app_updater.dart';
 import 'app_version.dart';
 import 'calendar_export.dart';
 import 'calendar_month_transition.dart';
@@ -25,7 +30,7 @@ import 'language.dart';
 import 'dart:async';
 import 'dart:math';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show kIsWeb, kReleaseMode;
 import 'design.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -93,16 +98,20 @@ BodyData buildDemoBodyData(BodyData base, {DateTime? now}) {
 
 class BodyApp extends StatefulWidget {
   final HealthService? healthService;
+  final ActivityService? activityService;
   final GeminiBodyService? aiService;
   final AiScheduler? aiScheduler;
   final BleScaleTransport? bleScaleTransport;
+  final AppUpdater? appUpdater;
   final Uri? initialUri;
   const BodyApp({
     super.key,
     this.healthService,
+    this.activityService,
     this.aiService,
     this.aiScheduler,
     this.bleScaleTransport,
+    this.appUpdater,
     this.initialUri,
   });
   @override
@@ -191,9 +200,11 @@ class _BodyAppState extends State<BodyApp> {
         ready
             ? Home(
               healthService: widget.healthService,
+              activityService: widget.activityService,
               aiService: widget.aiService,
               aiScheduler: widget.aiScheduler,
               bleScaleTransport: widget.bleScaleTransport,
+              appUpdater: widget.appUpdater,
               appearanceMode: mode,
               onAppearanceChanged: changeAppearance,
               language: language,
@@ -206,9 +217,11 @@ class _BodyAppState extends State<BodyApp> {
 
 class Home extends StatefulWidget {
   final HealthService? healthService;
+  final ActivityService? activityService;
   final GeminiBodyService? aiService;
   final AiScheduler? aiScheduler;
   final BleScaleTransport? bleScaleTransport;
+  final AppUpdater? appUpdater;
   final AppLanguage language;
   final Future<bool> Function(AppLanguage)? onLanguageChanged;
   final ThemeMode appearanceMode;
@@ -217,9 +230,11 @@ class Home extends StatefulWidget {
   const Home({
     super.key,
     this.healthService,
+    this.activityService,
     this.aiService,
     this.aiScheduler,
     this.bleScaleTransport,
+    this.appUpdater,
     this.language = AppLanguage.zh,
     this.onLanguageChanged,
     this.appearanceMode = ThemeMode.system,
@@ -232,12 +247,18 @@ class Home extends StatefulWidget {
 
 class _HomeState extends State<Home> with WidgetsBindingObserver {
   late final healthService = widget.healthService ?? HealthService();
+  late final activityService = widget.activityService ?? ActivityService();
+  late final AppUpdater _appUpdater = widget.appUpdater ?? AppUpdater();
+  late final bool _ownsAppUpdater = widget.appUpdater == null;
   late final GeminiBodyService aiService =
       widget.aiService ?? GeminiBodyService();
   late final bool _ownsAiService = widget.aiService == null;
   late final BleScaleAutoController _bleAuto;
   bool _bleSheetShowing = false;
   String _appVersion = kAppVersion;
+  AppReleaseInfo? _availableUpdate;
+  bool _checkingUpdate = false;
+  Timer? _updateCheckTimer;
   AiConfig _aiConfig = const AiConfig();
   bool _aiHasKey = false;
   bool _aiPinned = false;
@@ -247,6 +268,15 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   int _foodFocusVersion = 0;
   final FoodStore _foodStore = FoodStore();
   FoodData _foodData = FoodData();
+  final ActivityStore _activityStore = ActivityStore();
+  ActivityData _activityData = ActivityData();
+  ActivitySettings _activitySettings = const ActivitySettings();
+  bool _activitySyncing = false;
+  DateTime? _lastActivityAttempt;
+  bool get _showActivityUi =>
+      _activityData.hasAnyData ||
+      _activitySettings.pedometerEnabled ||
+      _activitySettings.healthConnected;
   int _aiConfigVersion = 0;
   int _aiDockedRange = 30;
   int get _foodPageIndex => _foodEnabled ? 1 : -1;
@@ -292,15 +322,56 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
 
   Future<void> _loadAppVersion() async {
     final version = await loadRuntimeAppVersion();
-    if (!mounted || version == _appVersion) return;
-    setState(() => _appVersion = version);
+    if (!mounted) return;
+    if (version != _appVersion) {
+      setState(() => _appVersion = version);
+    }
+    if (!kIsWeb && (widget.appUpdater != null || kReleaseMode)) {
+      _updateCheckTimer?.cancel();
+      _updateCheckTimer = Timer(const Duration(seconds: 3), () {
+        if (mounted) unawaited(_checkForAppUpdate(manual: false));
+      });
+    }
+  }
+
+  Future<void> _checkForAppUpdate({required bool manual}) async {
+    if (_checkingUpdate || !mounted || kIsWeb) return;
+    setState(() => _checkingUpdate = true);
+    try {
+      final res = await _appUpdater.checkForUpdate(
+        currentVersion: _appVersion,
+        manual: manual,
+      );
+      if (!mounted) return;
+      if (res.hasUpdate && res.latest != null) {
+        setState(() => _availableUpdate = res.latest);
+        if (manual || !res.skipped) {
+          await showAppUpdateDialog(
+            context,
+            currentVersion: _appVersion,
+            info: res.latest!,
+            updater: _appUpdater,
+          );
+        }
+      } else if (manual) {
+        if (res.error != null) {
+          message(res.error!);
+        } else {
+          message('当前已是最新版本 v$_appVersion');
+        }
+      }
+    } finally {
+      if (mounted) setState(() => _checkingUpdate = false);
+    }
   }
 
   @override
   void dispose() {
+    _updateCheckTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _bleAuto.dispose();
     if (_ownsAiService) aiService.dispose();
+    if (_ownsAppUpdater) _appUpdater.dispose();
     super.dispose();
   }
 
@@ -425,6 +496,81 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       }
       page = 1;
     });
+  }
+
+  Future<bool> _saveActivityData(ActivityData next) async {
+    setState(() => _activityData = next);
+    try {
+      await _activityStore.save(next);
+      return true;
+    } catch (_) {
+      message('运动数据保存失败，请检查设备存储后重试');
+      return false;
+    }
+  }
+
+  Future<void> _refreshActivitySettings() async {
+    try {
+      final loaded = await ActivitySettings.load();
+      if (mounted) setState(() => _activitySettings = loaded);
+    } catch (_) {}
+  }
+
+  Future<void> _openActivityPage() async {
+    final all = data.allRecords.toList()..sort(compareMeasurements);
+    final weightKg = all.isEmpty ? data.goal : all.last.kg;
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder:
+            (_) => ActivityPage(
+              initial: _activityData,
+              referenceWeightKg: weightKg,
+              service: activityService,
+              onSave: _saveActivityData,
+              onSettingsChanged: _refreshActivitySettings,
+            ),
+      ),
+    );
+    await _refreshActivitySettings();
+  }
+
+  Future<void> autoSyncActivity() async {
+    if (!mounted ||
+        loading ||
+        loadError != null ||
+        _activitySyncing ||
+        !activityService.supported ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return;
+    }
+    final now = DateTime.now();
+    if (_lastActivityAttempt != null &&
+        now.difference(_lastActivityAttempt!) < const Duration(minutes: 1)) {
+      return;
+    }
+    _activitySyncing = true;
+    try {
+      final settings = await ActivitySettings.load();
+      if (!mounted) return;
+      _activitySettings = settings;
+      if (!settings.pedometerEnabled &&
+          !(settings.healthAutoSync && settings.healthConnected)) {
+        return;
+      }
+      _lastActivityAttempt = now;
+      final result = await activityService.syncEnabledSources(
+        settings: settings,
+        now: now,
+      );
+      if (!mounted || result.days.isEmpty) return;
+      final merged = _activityData.mergeDays(result.days);
+      if (merged.encode() != _activityData.encode()) {
+        await _saveActivityData(merged);
+      }
+    } catch (_) {
+    } finally {
+      _activitySyncing = false;
+    }
   }
 
   Future<void> _saveFoodData(FoodData next) async {
@@ -662,6 +808,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) {
       autoSyncHealth();
+      autoSyncActivity();
       _bleAuto.resume();
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive ||
@@ -766,14 +913,27 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         loadedFood = buildDemoFoodData();
         unawaited(_foodStore.save(loadedFood).catchError((_) {}));
       }
+      ActivityData loadedActivity = ActivityData();
+      ActivitySettings loadedActivitySettings = const ActivitySettings();
+      try {
+        loadedActivity = await _activityStore.load();
+        loadedActivitySettings = await ActivitySettings.load();
+      } catch (_) {}
+      if (widget.autoLoadDemo && !loadedActivity.hasAnyData) {
+        loadedActivity = buildDemoActivityData();
+        unawaited(_activityStore.save(loadedActivity).catchError((_) {}));
+      }
       if (mounted) {
         setState(() {
           data = d;
           _foodData = loadedFood;
+          _activityData = loadedActivity;
+          _activitySettings = loadedActivitySettings;
           loading = false;
           loadError = null;
         });
         autoSyncHealth();
+        autoSyncActivity();
         _bleAuto.resume();
       }
     } catch (_) {
@@ -910,6 +1070,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                           key: const ValueKey('docked-food-page'),
                           bodyData: viewData,
                           foodData: _foodData,
+                          activityData: _activityData,
+                          autoFillActivityBurn:
+                              _activitySettings.autoFillFoodBurn,
                           aiService: aiService,
                           onSave: _saveFoodData,
                           onOpenAiConfig: openAiConfig,
@@ -2021,6 +2184,139 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               ),
             ),
           ),
+        ],
+        if (_showActivityUi) ...[
+          () {
+            final actDay = _activityData.day(dateLabel(selected));
+            final actSteps = actDay.steps;
+            final actGoal = _activityData.stepGoal;
+            final actProgress =
+                actSteps == null || actGoal <= 0
+                    ? 0.0
+                    : (actSteps / actGoal).clamp(0.0, 1.0);
+            final allRecs = d.allRecords.toList()..sort(compareMeasurements);
+            final refKg = allRecs.isEmpty ? d.goal : allRecs.last.kg;
+            final actBurn = actDay.effectiveBurnKcal(weightKg: refKg);
+            final isSelToday = dayOf(selected) == today;
+            final actTitle =
+                isSelToday
+                    ? tr(context, '今日步数')
+                    : tr(
+                      context,
+                      '${selected.month.toString().padLeft(2, '0')}-${selected.day.toString().padLeft(2, '0')} 步数',
+                    );
+            return Padding(
+              padding: const EdgeInsets.only(top: 12),
+              child: Container(
+                decoration: poiseCardDecoration(context, radius: 22),
+                clipBehavior: Clip.antiAlias,
+                child: Material(
+                  color: Colors.transparent,
+                  child: InkWell(
+                    key: const ValueKey('today-activity-card'),
+                    onTap: _openActivityPage,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 14,
+                      ),
+                      child: Row(
+                        children: [
+                          AppleRing(
+                            size: 40,
+                            strokeWidth: 4.2,
+                            progress: actProgress,
+                            color: p.accentColor,
+                            child: Icon(
+                              Icons.directions_walk_rounded,
+                              size: 18,
+                              color: p.accentColor,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  actTitle,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: p.text,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  [
+                                    if (actBurn != null)
+                                      '${actBurn.round()} kcal${actDay.isBurnEstimated ? ' (${tr(context, '估')})' : ''}',
+                                    if (actDay.workouts.isNotEmpty)
+                                      tr(
+                                        context,
+                                        '${actDay.workouts.length} 次锻炼',
+                                      ),
+                                    if (actBurn == null &&
+                                        actDay.workouts.isEmpty)
+                                      '${tr(context, '目标')} ${formatSteps(actGoal)}',
+                                  ].join(' · '),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: p.secondary,
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                actSteps == null
+                                    ? '—'
+                                    : formatSteps(actSteps),
+                                style: TextStyle(
+                                  fontSize: 16.5,
+                                  fontWeight: FontWeight.w700,
+                                  height: 1.1,
+                                  color: p.text,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                              Text(
+                                tr(context, '步'),
+                                style: TextStyle(
+                                  fontSize: 10.5,
+                                  color: p.secondary,
+                                ),
+                              ),
+                            ],
+                          ),
+                          const SizedBox(width: 4),
+                          Icon(
+                            CupertinoIcons.chevron_forward,
+                            size: 14,
+                            color: p.secondary,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            );
+          }(),
         ],
         const SizedBox(height: 16),
 
@@ -3381,17 +3677,39 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             ? extraMetric
             : null;
     final showFoodMetric = _foodEnabled || _foodData.totalEntries > 0;
+    final showStepsMetric = _showActivityUi;
     final activeMetric =
-        (metric == 3 && chosen == null) || (metric == 4 && !showFoodMetric)
+        (metric == 3 && chosen == null) ||
+                (metric == 4 && !showFoodMetric) ||
+                (metric == 5 && !showStepsMetric)
             ? 0
             : metric;
     final isCalorieMetric = activeMetric == 4;
+    final isStepsMetric = activeMetric == 5;
     final daily =
-        isCalorieMetric
+        (isCalorieMetric || isStepsMetric)
             ? const <TrendEntry>[]
             : activeMetric == 3 && chosen != null
             ? d.extraTrend(chosen, start, now)
             : d.trend(activeMetric, start, now);
+    final activityStats =
+        isStepsMetric
+            ? summarizeActivityPeriod(
+              data: _activityData,
+              start: start,
+              end: now,
+            )
+            : null;
+    final activityBuckets =
+        isStepsMetric
+            ? buildActivityTrendBuckets(
+              data: _activityData,
+              start: start,
+              end: now,
+              rangeDays: range,
+              english: english,
+            )
+            : const <ActivityTrendBucket>[];
     final calorieTargets =
         isCalorieMetric ? calculateNutritionTargets(data: d, now: now) : null;
     final calorieBand = calorieTargets?.calorie;
@@ -3452,7 +3770,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           '变化趋势',
           '关注长期变化，也接纳日常波动。',
           trailing:
-              !isCalorieMetric && daily.isNotEmpty
+              !isCalorieMetric && !isStepsMetric && daily.isNotEmpty
                   ? Material(
                     color: p.surface,
                     shape: StadiumBorder(
@@ -3657,16 +3975,20 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
         ),
         const SizedBox(height: 12),
         AppleSegments<int>(
-          value: (activeMetric < 3 || activeMetric == 4) ? activeMetric : null,
+          value:
+              (activeMetric < 3 || activeMetric == 4 || activeMetric == 5)
+                  ? activeMetric
+                  : null,
           items: {
             0: '体重',
             1: '体脂率',
             2: 'BMI',
             if (showFoodMetric) 4: '热量',
+            if (showStepsMetric) 5: '步数',
           },
           onChanged: (i) => setState(() => metric = i),
         ),
-        if (!isCalorieMetric && extras.isNotEmpty)
+        if (!isCalorieMetric && !isStepsMetric && extras.isNotEmpty)
           Padding(
             padding: EdgeInsets.only(top: 12),
             child: DropdownButtonFormField<String>(
@@ -3701,7 +4023,151 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           onChanged: (r) => setState(() => range = r),
         ),
         SizedBox(height: 12),
-        if (isCalorieMetric) ...[
+        if (isStepsMetric) ...[
+          panel(
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Expanded(
+                      child: valueCell(
+                        activityStats!.avgSteps == null
+                            ? '—'
+                            : formatSteps(activityStats.avgSteps!.round()),
+                        '日均步数',
+                      ),
+                    ),
+                    Expanded(
+                      child: valueCell(
+                        activityStats.goalHitPercent == null
+                            ? '—'
+                            : '${activityStats.goalHitPercent}%',
+                        '目标达标率',
+                      ),
+                    ),
+                    Expanded(
+                      child: valueCell('${activityStats.loggedDays}', '记录天数'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 18),
+                if (activityStats.loggedDays == 0)
+                  empty('这个区间还没有步数记录', '在「设置 → 运动与步数」开启同步或本机计步。')
+                else
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(8, 12, 10, 8),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(16),
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [cp.bgTop, cp.bgBottom],
+                      ),
+                      border: Border.all(color: cp.border, width: .8),
+                    ),
+                    child: SizedBox(
+                      height: 230,
+                      child: ActivityStepsBarChart(
+                        buckets: activityBuckets,
+                        stepGoal: _activityData.stepGoal,
+                        palette: cp,
+                        english: english,
+                        isDaily: range <= 30,
+                      ),
+                    ),
+                  ),
+                const SizedBox(height: 10),
+                Text(
+                  [
+                    tr(
+                      context,
+                      range <= 7
+                          ? '近 7 天按日汇总，缺记不补零。'
+                          : range <= 30
+                          ? '近 30 天按日汇总，缺记不补零。'
+                          : range <= 90
+                          ? '近 90 天按周均值汇总，缺记不补零。'
+                          : '近一年按月均值汇总，缺记不补零。',
+                    ),
+                    tr(
+                      context,
+                      '虚线：目标 ${formatSteps(_activityData.stepGoal)} 步',
+                    ),
+                  ].join(' '),
+                  style: TextStyle(fontSize: 12, color: p.secondary),
+                ),
+              ],
+            ),
+          ),
+          Text(
+            tr(context, '近期运动记录'),
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 8),
+          ...activityStats.daily.reversed
+              .take(15)
+              .map(
+                (day) => panel(
+                  InkWell(
+                    onTap: _openActivityPage,
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 7,
+                          height: 7,
+                          margin: const EdgeInsets.only(right: 8),
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color:
+                                (day.steps ?? 0) >= _activityData.stepGoal
+                                    ? p.greenAccent
+                                    : p.secondary.withValues(alpha: 0.45),
+                          ),
+                        ),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                day.date,
+                                style: const TextStyle(
+                                  fontFeatures: [FontFeature.tabularFigures()],
+                                ),
+                              ),
+                              if (day.workouts.isNotEmpty)
+                                Text(
+                                  tr(context, '${day.workouts.length} 次锻炼'),
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: p.secondary,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                        Text(
+                          day.steps == null
+                              ? '—'
+                              : '${formatSteps(day.steps!)} ${tr(context, '步')}',
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w600,
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Icon(
+                          CupertinoIcons.chevron_forward,
+                          size: 16,
+                          color: p.secondary,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+        ] else if (isCalorieMetric) ...[
           panel(
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -4155,6 +4621,31 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                   ),
         ),
         ListTile(
+          key: const ValueKey('settings-activity-tile'),
+          contentPadding: EdgeInsets.zero,
+          leading: settingIcon(
+            Icons.directions_walk_rounded,
+            const Color(0xFF00A870),
+          ),
+          title: Text(tr(context, '运动与步数')),
+          subtitle: Text(
+            () {
+              final todaySteps =
+                  _activityData.day(dateLabel(dayOf(DateTime.now()))).steps;
+              if (todaySteps != null && todaySteps > 0) {
+                return '${tr(context, '今日')} ${formatSteps(todaySteps)} ${tr(context, '步')} · ${tr(context, 'Health Connect · HealthKit · 本机计步')}';
+              }
+              return tr(context, 'Health Connect · HealthKit · 本机计步');
+            }(),
+          ),
+          trailing: Icon(
+            CupertinoIcons.chevron_forward,
+            size: 15,
+            color: paletteOf(context).secondary,
+          ),
+          onTap: saving ? null : _openActivityPage,
+        ),
+        ListTile(
           contentPadding: EdgeInsets.zero,
           leading: const KeepIcon(),
           title: Text(tr(context, 'Keep 身体记录')),
@@ -4410,13 +4901,70 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           ),
           onTap: () => showAuthorSupport(context),
         ),
+        if (!kIsWeb)
+          ListTile(
+            key: const ValueKey('settings-check-update-tile'),
+            leading: settingIcon(
+              CupertinoIcons.arrow_down_circle_fill,
+              const Color(0xFF00B578),
+            ),
+            title: Row(
+              children: [
+                Flexible(child: Text(tr(context, '检查更新'))),
+                if (_availableUpdate != null) ...[
+                  const SizedBox(width: 6),
+                  Container(
+                    width: 7,
+                    height: 7,
+                    decoration: const BoxDecoration(
+                      color: Color(0xFFEF4444),
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            subtitle: Text(
+              _checkingUpdate
+                  ? tr(context, '正在检查更新…')
+                  : _availableUpdate != null
+                  ? tr(context, '发现新版本 v${_availableUpdate!.version}')
+                  : tr(context, '当前版本 v$_appVersion'),
+            ),
+            trailing:
+                _checkingUpdate
+                    ? const SizedBox(
+                      width: 16,
+                      height: 16,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                    : Icon(
+                      CupertinoIcons.chevron_forward,
+                      size: 15,
+                      color: paletteOf(context).secondary,
+                    ),
+            onTap:
+                _checkingUpdate
+                    ? null
+                    : () => _checkForAppUpdate(manual: true),
+          ),
       ]),
       Padding(
         padding: EdgeInsets.all(20),
-        child: Text(
-          tr(context, 'Poise $_appVersion · 身体记录'),
-          textAlign: TextAlign.center,
-          style: TextStyle(color: paletteOf(context).secondary, fontSize: 11),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: kIsWeb ? null : () => _checkForAppUpdate(manual: true),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4, horizontal: 8),
+            child: Text(
+              tr(context, 'Poise $_appVersion · 身体记录'),
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                color: paletteOf(context).secondary,
+                fontSize: 11,
+              ),
+            ),
+          ),
         ),
       ),
     ],

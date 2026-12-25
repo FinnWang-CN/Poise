@@ -79,13 +79,11 @@ class _AiChatPageState extends State<AiChatPage> {
   final Map<String, Set<String>> _deselectedActions = {};
   final Set<String> _busyActionKeys = {};
   final Set<String> _calendarFallbackMessages = {};
-  final Map<String, Uint8List> _sentImageThumbs = {};
+  final Map<String, List<Uint8List>> _sentImageThumbs = {};
   final Map<String, MealType> _foodMealOverrides = {};
   final Map<String, Set<int>> _deselectedFoodIndices = {};
-  Uint8List? _attachedImageBytes;
-  String? _attachedImageMime;
-  String? _attachedImageName;
-  bool _attachedImageCompressed = false;
+  List<({Uint8List bytes, String mimeType, String name, bool compressed})>
+  _attachedPhotos = [];
   bool _pickingPhoto = false;
 
   @override
@@ -307,42 +305,70 @@ class _AiChatPageState extends State<AiChatPage> {
   Future<void> _pickChatPhoto() async {
     if (_pickingPhoto || _streaming) return;
     setState(() => _pickingPhoto = true);
+    final remaining = kMaxMealPhotos - _attachedPhotos.length;
+    if (remaining <= 0) {
+      _showMessage('单次最多添加 $kMaxMealPhotos 张照片。');
+      return;
+    }
+    final fallbackName = tr(context, '已选择照片');
     try {
-      Uint8List? bytes;
-      String name = '';
-      String? extension;
+      final added =
+          <({Uint8List bytes, String mimeType, String name, bool compressed})>[];
+      var skipped = 0;
       if (widget.pickPhotoOverride != null) {
         final picked = await widget.pickPhotoOverride!();
         if (picked == null) return;
-        bytes = picked.bytes;
-        name = picked.name;
-        extension = picked.extension;
+        if (picked.bytes.isEmpty) {
+          _showMessage('未能读取所选图片，请换一张重试。');
+          return;
+        }
+        final prepared = await preparePhotoForAi(
+          bytes: picked.bytes,
+          extension: picked.extension,
+        );
+        added.add((
+          bytes: prepared.bytes,
+          mimeType: prepared.mimeType,
+          name: picked.name.isEmpty ? fallbackName : picked.name,
+          compressed: prepared.compressed,
+        ));
       } else {
         final result = await FilePicker.platform.pickFiles(
           type: FileType.image,
+          allowMultiple: true,
           withData: true,
         );
         if (result == null || result.files.isEmpty) return;
-        final file = result.files.first;
-        bytes = file.bytes;
-        name = file.name;
-        extension = file.extension;
+        for (final file in result.files) {
+          if (added.length >= remaining) {
+            skipped++;
+            continue;
+          }
+          final bytes = file.bytes;
+          if (bytes == null || bytes.isEmpty) continue;
+          final prepared = await preparePhotoForAi(
+            bytes: bytes,
+            extension: file.extension,
+          );
+          added.add((
+            bytes: prepared.bytes,
+            mimeType: prepared.mimeType,
+            name: file.name.isEmpty ? fallbackName : file.name,
+            compressed: prepared.compressed,
+          ));
+        }
       }
-      if (bytes == null || bytes.isEmpty) {
+      if (added.isEmpty) {
         _showMessage('未能读取所选图片，请换一张重试。');
         return;
       }
-      final prepared = await preparePhotoForAi(
-        bytes: bytes,
-        extension: extension,
-      );
       if (!mounted) return;
       setState(() {
-        _attachedImageBytes = prepared.bytes;
-        _attachedImageMime = prepared.mimeType;
-        _attachedImageName = name.isEmpty ? tr(context, '已选择照片') : name;
-        _attachedImageCompressed = prepared.compressed;
+        _attachedPhotos = [..._attachedPhotos, ...added];
       });
+      if (skipped > 0) {
+        _showMessage('单次最多支持 $kMaxMealPhotos 张照片，已保留前 $kMaxMealPhotos 张。');
+      }
     } on FormatException catch (e) {
       _showMessage(e.message);
     } catch (_) {
@@ -352,21 +378,30 @@ class _AiChatPageState extends State<AiChatPage> {
     }
   }
 
+  void _removeAttachedPhotoAt(int index) {
+    if (index < 0 || index >= _attachedPhotos.length) return;
+    setState(() {
+      final next = List.of(_attachedPhotos)..removeAt(index);
+      _attachedPhotos = next;
+    });
+  }
+
   void _clearAttachedPhoto() {
     setState(() {
-      _attachedImageBytes = null;
-      _attachedImageMime = null;
-      _attachedImageName = null;
-      _attachedImageCompressed = false;
+      _attachedPhotos = [];
     });
   }
 
   Future<void> _sendText([String? overrideText]) async {
     if (_streaming) return;
     final raw = (overrideText ?? _inputController.text).trim();
-    final photoBytes = overrideText == null ? _attachedImageBytes : null;
-    final photoMime = overrideText == null ? _attachedImageMime : null;
-    final hasImage = photoBytes != null && photoBytes.isNotEmpty;
+    final photos =
+        overrideText == null
+            ? List.of(_attachedPhotos)
+            : const <
+              ({Uint8List bytes, String mimeType, String name, bool compressed})
+            >[];
+    final hasImage = photos.isNotEmpty;
     if (raw.isEmpty && !hasImage) return;
 
     final hasKey = _apiKey != null && _apiKey!.trim().isNotEmpty;
@@ -378,10 +413,7 @@ class _AiChatPageState extends State<AiChatPage> {
     if (overrideText == null) {
       _inputController.clear();
       if (hasImage) {
-        _attachedImageBytes = null;
-        _attachedImageMime = null;
-        _attachedImageName = null;
-        _attachedImageCompressed = false;
+        _attachedPhotos = [];
       }
     }
 
@@ -396,9 +428,10 @@ class _AiChatPageState extends State<AiChatPage> {
       model: _config.model,
       providerName: _config.meta.label,
       hasImage: hasImage,
+      imageCount: photos.length,
     );
     if (hasImage) {
-      _sentImageThumbs[userMsg.id] = photoBytes;
+      _sentImageThumbs[userMsg.id] = photos.map((p) => p.bytes).toList();
     }
     final assistantId =
         'a-${now.microsecondsSinceEpoch}-${Random().nextInt(1 << 20)}';
@@ -427,8 +460,10 @@ class _AiChatPageState extends State<AiChatPage> {
       english: isEnglish(context),
       history: historyBefore,
       userMessage: raw,
-      imageBase64: hasImage ? base64Encode(photoBytes) : null,
-      imageMimeType: photoMime,
+      images: [
+        for (final ph in photos)
+          (base64: base64Encode(ph.bytes), mimeType: ph.mimeType),
+      ],
       apiKeyOverride: _apiKey,
       configOverride: _config,
     );
@@ -1099,7 +1134,7 @@ class _AiChatPageState extends State<AiChatPage> {
   }) {
     final isUser = msg.role == 'user';
     if (isUser) {
-      final thumb = _sentImageThumbs[msg.id];
+      final thumbs = _sentImageThumbs[msg.id];
       return Align(
         alignment: Alignment.centerRight,
         child: Container(
@@ -1113,17 +1148,77 @@ class _AiChatPageState extends State<AiChatPage> {
             crossAxisAlignment: CrossAxisAlignment.end,
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (thumb != null) ...[
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      maxWidth: 180,
-                      maxHeight: 160,
+              if (thumbs != null && thumbs.isNotEmpty) ...[
+                if (thumbs.length == 1)
+                  GestureDetector(
+                    onTap: () => showMemoryPhotoViewer(context, images: thumbs),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(12),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          maxWidth: 180,
+                          maxHeight: 160,
+                        ),
+                        child: Image.memory(thumbs.first, fit: BoxFit.cover),
+                      ),
                     ),
-                    child: Image.memory(thumb, fit: BoxFit.cover),
+                  )
+                else
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    alignment: WrapAlignment.end,
+                    children: [
+                      for (var i = 0; i < thumbs.length; i++)
+                        GestureDetector(
+                          onTap:
+                              () => showMemoryPhotoViewer(
+                                context,
+                                images: thumbs,
+                                initialIndex: i,
+                              ),
+                          child: SizedBox(
+                            width: 72,
+                            height: 72,
+                            child: Stack(
+                              children: [
+                                Positioned.fill(
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(10),
+                                    child: Image.memory(
+                                      thumbs[i],
+                                      fit: BoxFit.cover,
+                                    ),
+                                  ),
+                                ),
+                                Positioned(
+                                  left: 4,
+                                  bottom: 4,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 4.5,
+                                      vertical: 1,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.black.withValues(alpha: .65),
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      '${i + 1}',
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 9.5,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
-                ),
                 if (msg.text.isNotEmpty) const SizedBox(height: 8),
               ] else if (msg.hasImage) ...[
                 Container(
@@ -1141,7 +1236,9 @@ class _AiChatPageState extends State<AiChatPage> {
                       Icon(CupertinoIcons.photo, size: 12, color: p.onAccent),
                       const SizedBox(width: 4),
                       Text(
-                        tr(context, '已附照片'),
+                        msg.imageCount > 1
+                            ? tr(context, '已附 ${msg.imageCount} 张照片')
+                            : tr(context, '已附照片'),
                         style: TextStyle(
                           fontSize: 11,
                           fontWeight: FontWeight.w600,
@@ -1880,16 +1977,16 @@ class _AiChatPageState extends State<AiChatPage> {
       setState(() => _busyActionKeys.add(batchKey));
       var ok = false;
       try {
-        String? savedPhotoId;
+        var savedPhotoIds = const <String>[];
         final msgIdx = _messages.indexWhere((m) => m.id == msg.id);
         if (msgIdx > 0) {
           for (var k = msgIdx - 1; k >= 0; k--) {
             final prev = _messages[k];
             if (prev.role == 'user') {
-              final photoBytes = _sentImageThumbs[prev.id];
-              if (photoBytes != null && photoBytes.isNotEmpty) {
-                savedPhotoId = await MealPhotoStore.instance.savePhoto(
-                  photoBytes,
+              final photoList = _sentImageThumbs[prev.id];
+              if (photoList != null && photoList.isNotEmpty) {
+                savedPhotoIds = await MealPhotoStore.instance.savePhotos(
+                  photoList,
                 );
               }
               break;
@@ -1897,10 +1994,10 @@ class _AiChatPageState extends State<AiChatPage> {
           }
         }
         final entriesToSave =
-            savedPhotoId == null
+            savedPhotoIds.isEmpty
                 ? selectedItems
                 : selectedItems
-                    .map((e) => e.copyWith(photoId: savedPhotoId))
+                    .map((e) => e.copyWith(photoIds: savedPhotoIds))
                     .toList();
         ok = await widget.onSaveFoodEntries!(targetDate, entriesToSave);
       } catch (_) {
@@ -2189,7 +2286,7 @@ class _AiChatPageState extends State<AiChatPage> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            if (_attachedImageBytes != null) ...[
+            if (_attachedPhotos.isNotEmpty) ...[
               Container(
                 width: double.infinity,
                 margin: const EdgeInsets.only(bottom: 8),
@@ -2198,64 +2295,216 @@ class _AiChatPageState extends State<AiChatPage> {
                   color: p.raised,
                   borderRadius: BorderRadius.circular(14),
                 ),
-                child: Row(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(10),
-                      child: Image.memory(
-                        _attachedImageBytes!,
-                        width: 44,
-                        height: 44,
-                        fit: BoxFit.cover,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisSize: MainAxisSize.min,
+                    if (_attachedPhotos.length == 1)
+                      Row(
                         children: [
-                          Text(
-                            _attachedImageName ?? tr(context, '已选择照片'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(fontSize: 12, color: p.text),
-                          ),
-                          if (_attachedImageCompressed) ...[
-                            const SizedBox(height: 3),
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                                vertical: 1.5,
-                              ),
-                              decoration: BoxDecoration(
-                                color: p.greenAccent.withValues(alpha: .14),
-                                borderRadius: BorderRadius.circular(999),
-                              ),
-                              child: Text(
-                                tr(context, '已自动压缩'),
-                                style: TextStyle(
-                                  fontSize: 10,
-                                  fontWeight: FontWeight.w600,
-                                  color: p.greenAccent,
+                          GestureDetector(
+                            onTap:
+                                () => showMemoryPhotoViewer(
+                                  context,
+                                  images:
+                                      _attachedPhotos
+                                          .map((e) => e.bytes)
+                                          .toList(),
                                 ),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(10),
+                              child: Image.memory(
+                                _attachedPhotos.first.bytes,
+                                width: 44,
+                                height: 44,
+                                fit: BoxFit.cover,
                               ),
                             ),
-                          ],
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  _attachedPhotos.first.name,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(fontSize: 12, color: p.text),
+                                ),
+                                if (_attachedPhotos.first.compressed) ...[
+                                  const SizedBox(height: 3),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 6,
+                                      vertical: 1.5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: p.greenAccent.withValues(
+                                        alpha: .14,
+                                      ),
+                                      borderRadius: BorderRadius.circular(999),
+                                    ),
+                                    child: Text(
+                                      tr(context, '已自动压缩'),
+                                      style: TextStyle(
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w600,
+                                        color: p.greenAccent,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                          IconButton(
+                            tooltip: tr(context, '移除照片'),
+                            onPressed: _streaming ? null : _clearAttachedPhoto,
+                            visualDensity: VisualDensity.compact,
+                            constraints: const BoxConstraints(
+                              minWidth: 30,
+                              minHeight: 30,
+                            ),
+                            padding: EdgeInsets.zero,
+                            icon: const Icon(
+                              CupertinoIcons.xmark_circle,
+                              size: 18,
+                            ),
+                          ),
+                        ],
+                      )
+                    else ...[
+                      SizedBox(
+                        height: 58,
+                        child: ListView.separated(
+                          scrollDirection: Axis.horizontal,
+                          itemCount: _attachedPhotos.length,
+                          separatorBuilder: (_, __) => const SizedBox(width: 8),
+                          itemBuilder: (_, i) {
+                            final ph = _attachedPhotos[i];
+                            return SizedBox(
+                              width: 56,
+                              height: 58,
+                              child: Stack(
+                                children: [
+                                  Positioned(
+                                    left: 0,
+                                    bottom: 0,
+                                    child: GestureDetector(
+                                      onTap:
+                                          () => showMemoryPhotoViewer(
+                                            context,
+                                            images:
+                                                _attachedPhotos
+                                                    .map((e) => e.bytes)
+                                                    .toList(),
+                                            initialIndex: i,
+                                          ),
+                                      child: ClipRRect(
+                                        borderRadius: BorderRadius.circular(10),
+                                        child: Image.memory(
+                                          ph.bytes,
+                                          width: 48,
+                                          height: 48,
+                                          fit: BoxFit.cover,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  Positioned(
+                                    left: 3,
+                                    bottom: 3,
+                                    child: Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 4,
+                                        vertical: 1,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: Colors.black.withValues(
+                                          alpha: .65,
+                                        ),
+                                        borderRadius: BorderRadius.circular(
+                                          999,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        '${i + 1}',
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 9,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                  if (!_streaming)
+                                    Positioned(
+                                      right: 2,
+                                      top: 0,
+                                      child: InkWell(
+                                        borderRadius: BorderRadius.circular(
+                                          999,
+                                        ),
+                                        onTap: () => _removeAttachedPhotoAt(i),
+                                        child: Container(
+                                          width: 18,
+                                          height: 18,
+                                          decoration: BoxDecoration(
+                                            color: Colors.black.withValues(
+                                              alpha: .68,
+                                            ),
+                                            shape: BoxShape.circle,
+                                          ),
+                                          child: const Icon(
+                                            CupertinoIcons.xmark,
+                                            size: 10,
+                                            color: Colors.white,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                ],
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                      const SizedBox(height: 4),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              tr(
+                                context,
+                                '已选 ${_attachedPhotos.length}/$kMaxMealPhotos 张 · 按顺序识别（吃前吃后对比请说明）',
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10.5,
+                                color: p.secondary,
+                              ),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: _streaming ? null : _clearAttachedPhoto,
+                            style: TextButton.styleFrom(
+                              minimumSize: const Size(0, 24),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                              ),
+                              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            ),
+                            child: Text(
+                              tr(context, '清空照片'),
+                              style: const TextStyle(fontSize: 11),
+                            ),
+                          ),
                         ],
                       ),
-                    ),
-                    IconButton(
-                      tooltip: tr(context, '移除照片'),
-                      onPressed: _streaming ? null : _clearAttachedPhoto,
-                      visualDensity: VisualDensity.compact,
-                      constraints: const BoxConstraints(
-                        minWidth: 30,
-                        minHeight: 30,
-                      ),
-                      padding: EdgeInsets.zero,
-                      icon: const Icon(CupertinoIcons.xmark_circle, size: 18),
-                    ),
+                    ],
                   ],
                 ),
               ),
@@ -2267,7 +2516,11 @@ class _AiChatPageState extends State<AiChatPage> {
                   key: const ValueKey('ai-chat-pick-photo'),
                   tooltip: tr(context, '添加食物照片'),
                   onPressed:
-                      (_streaming || _pickingPhoto) ? null : _pickChatPhoto,
+                      (_streaming ||
+                              _pickingPhoto ||
+                              _attachedPhotos.length >= kMaxMealPhotos)
+                          ? null
+                          : _pickChatPhoto,
                   visualDensity: VisualDensity.compact,
                   constraints: const BoxConstraints(
                     minWidth: 36,

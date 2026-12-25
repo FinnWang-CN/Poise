@@ -33,6 +33,8 @@ void main() {
           160,
           scrollable: find.byType(Scrollable).last,
         );
+        await tester.ensureVisible(profile);
+        await tester.pumpAndSettle();
         await tester.tap(profile);
         await tester.pumpAndSettle();
         tester.view.physicalSize = const Size(320, 640);

@@ -3,7 +3,9 @@
 <plist version="1.0">
 <dict>
     <key>NSHealthShareUsageDescription</key>
-    <string>Poise reads weight, body fat and optional height you authorize for local calendars, trends and BMI. Data is not uploaded.</string>
+    <string>Poise reads weight, body fat, optional height, steps, active energy and workouts you authorize for local calendars, trends and BMI. Data is not uploaded.</string>
+    <key>NSMotionUsageDescription</key>
+    <string>Poise reads your device step counter to display daily steps and estimate activity calories locally. Data is not uploaded.</string>
     <key>NSHealthUpdateUsageDescription</key>
     <string>Poise imports health records only. It does not write or delete Apple Health data.</string>
     <key>NSBluetoothAlwaysUsageDescription</key>

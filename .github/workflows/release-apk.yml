@@ -149,6 +149,8 @@ jobs:
             echo "APK_SIZE=$APK_SIZE"
             echo "APK_SHA256=$APK_SHA256"
             echo "APK_V7_NAME=$APK_V7_NAME"
+            echo "APK_V7_SIZE=$APK_V7_SIZE"
+            echo "APK_V7_SHA256=$APK_V7_SHA256"
           } >> "$GITHUB_ENV"
 
       - name: Sync Release and APK to GitCode
@@ -320,6 +322,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+          GITCODE_REPO: FinnWang/Poise
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -329,17 +333,47 @@ jobs:
           import json, os, pathlib
           path = pathlib.Path('website/release.json')
           data = json.loads(path.read_text(encoding='utf-8'))
+          tag = os.environ['TAG']
+          gh_repo = os.environ['GH_REPO']
+          gc_repo = os.environ['GITCODE_REPO']
+          apk_name = os.environ['APK_NAME']
+          apk_v7_name = os.environ['APK_V7_NAME']
           data['version'] = os.environ['VERSION']
           data['size'] = os.environ['APK_SIZE']
           data['sha256'] = os.environ['APK_SHA256']
-          data['github'] = f"https://github.com/{os.environ['GH_REPO']}/releases/download/{os.environ['TAG']}/{os.environ['APK_NAME']}"
-          data['mirror'] = os.environ.get('GITCODE_MIRROR_URL') or 'https://gitcode.com/FinnWang/Poise/releases'
+          data['github'] = f"https://github.com/{gh_repo}/releases/download/{tag}/{apk_name}"
+          gc_mirror = os.environ.get('GITCODE_MIRROR_URL') or f"https://gitcode.com/{gc_repo}/releases"
+          data['mirror'] = gc_mirror
+          if os.environ.get('APK_V7_SIZE'):
+              data['sizeV7'] = os.environ['APK_V7_SIZE']
+          if os.environ.get('APK_V7_SHA256'):
+              data['sha256V7'] = os.environ['APK_V7_SHA256']
+          data['githubV7'] = f"https://github.com/{gh_repo}/releases/download/{tag}/{apk_v7_name}"
+          if '/download/' in gc_mirror:
+              data['mirrorV7'] = gc_mirror.replace(apk_name, apk_v7_name)
+          else:
+              data['mirrorV7'] = gc_mirror
+          notes_path = pathlib.Path('release-checksum.md')
+          if notes_path.exists():
+              lines = []
+              for raw in notes_path.read_text(encoding='utf-8').splitlines():
+                  t = raw.strip()
+                  if t.startswith('### Android') or t.startswith('**Full Changelog**'):
+                      break
+                  if t.startswith('### ') or not t:
+                      continue
+                  lines.append(t)
+              if lines:
+                  data['notes'] = '\n'.join(lines)
           path.write_text(json.dumps(data, indent=2, ensure_ascii=False) + '\n', encoding='utf-8')
           PYTHON
           if ! git diff --quiet website/release.json; then
             git add website/release.json
             git commit -m "Update website release.json for ${TAG}"
             git push origin main
+            if [ -n "$GITCODE_TOKEN" ]; then
+              git push --force "https://oauth2:${GITCODE_TOKEN}@gitcode.com/${GITCODE_REPO}.git" "HEAD:refs/heads/main" >/dev/null 2>&1 || echo "Warning: could not sync updated release.json to GitCode main" >&2
+            fi
           fi
           gh workflow run pages.yml --ref main
 
@@ -673,6 +707,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+          GITCODE_REPO: FinnWang/Poise
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -692,5 +728,8 @@ jobs:
             git add website/release.json
             git commit -m "Update website iOS links for ${TAG}"
             git push origin main || (git pull --rebase origin main && git push origin main)
+            if [ -n "$GITCODE_TOKEN" ]; then
+              git push --force "https://oauth2:${GITCODE_TOKEN}@gitcode.com/${GITCODE_REPO}.git" "HEAD:refs/heads/main" >/dev/null 2>&1 || echo "Warning: could not sync updated iOS release.json to GitCode main" >&2
+            fi
           fi
           gh workflow run pages.yml --ref main

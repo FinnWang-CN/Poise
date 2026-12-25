@@ -2,4 +2,5 @@
 <paths>
     <cache-path name="shared_posters" path="shared_posters/" />
     <cache-path name="shared_exports" path="shared_exports/" />
+    <cache-path name="apk_updates" path="apk_updates/" />
 </paths>

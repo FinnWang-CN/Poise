@@ -1049,4 +1049,156 @@ const translations = <String, String>{
   "已附照片": "Photo attached",
   "问问趋势、发食物照片记餐，或设日程闹钟…":
       "Ask about trends, attach a meal photo to log, or schedule alarms…",
+  // Activity & steps (Layer 1 + Layer 2)
+  "运动与步数": "Activity & Steps",
+  "Health Connect · HealthKit · 本机计步":
+      "Health Connect · HealthKit · Device Pedometer",
+  "今日步数": "Today's Steps",
+  "步数": "Steps",
+  "{0} 步数": "{0} Steps",
+  "步": "steps",
+  "目标 {0}": "Goal {0}",
+  "虚线：目标 {0} 步": "Dashed line: goal {0} steps",
+  "步数估算消耗": "Estimated from steps",
+  "活动消耗": "Active burn",
+  "同步": "Synced",
+  "估": "est.",
+  "本机计步": "Pedometer",
+  "分钟": "min",
+  "跑步": "Running",
+  "步行": "Walking",
+  "骑行": "Cycling",
+  "游泳": "Swimming",
+  "力量训练": "Strength",
+  "瑜伽": "Yoga",
+  "HIIT": "HIIT",
+  "徒步": "Hiking",
+  "羽毛球": "Badminton",
+  "篮球": "Basketball",
+  "运动": "Workout",
+  "{0} 次锻炼": "{0} workouts",
+  "立即刷新": "Refresh",
+  "正在刷新运动数据…": "Refreshing activity data…",
+  "暂未读到新的运动数据，请先开启下方的健康同步或本机计步。":
+      "No new activity data yet. Enable Health Sync or Device Pedometer below.",
+  "已刷新 {0} 天运动数据。": "Refreshed {0} days of activity data.",
+  "刷新失败，本地运动记录已保留。": "Refresh failed; local activity data preserved.",
+  "正在请求授权并读取运动数据…": "Requesting permission and reading activity…",
+  "未读到系统健康运动数据。请确认权限已开启，且手表或健康 App 已写入数据。":
+      "No system health activity found. Check permissions and watch/app sync.",
+  "已同步 {0} 天运动数据。": "Synced {0} days of activity data.",
+  "读取失败，请检查系统健康服务是否可用及读取权限。":
+      "Read failed. Check health service availability and read permissions.",
+  "系统健康同步": "System Health Sync",
+  "步数 · 活动消耗 · 锻炼记录": "Steps · Active energy · Workouts",
+  "系统健康运动同步仅支持 Android / iOS 原生 App。":
+      "System health activity sync is only available on Android/iOS native apps.",
+  "支持读取 Apple Watch 与 iPhone 汇总的每日步数、活动热量与锻炼记录；免费自签版本无 HealthKit 权限时请使用下方本机计步。":
+      "Reads daily steps, active calories, and workouts from Apple Watch and iPhone. For free-sideloaded builds without HealthKit, use Device Pedometer below.",
+  "优先通过 Health Connect 读取手机及穿戴设备（Pixel / 三星 / 国际版小米 / Zepp / Garmin 等）同步的数据；国行华为、OPPO、vivo 可配合 Health Sync 桥接，或直接使用下方本机计步。":
+      "Reads phone and wearable data via Health Connect (Pixel, Samsung, global Xiaomi, Zepp, Garmin, etc.). On China ROM Huawei, OPPO, or vivo, use Health Sync or enable Device Pedometer below.",
+  "授权并同步运动数据": "Authorize & sync activity",
+  "本机硬件计步": "Device Pedometer",
+  "CoreMotion 运动协处理器（近 7 天）": "CoreMotion coprocessor (last 7 days)",
+  "小米 · vivo · OPPO · 华为/荣耀通用":
+      "Works on Xiaomi · vivo · OPPO · Huawei/Honor",
+  "网页预览不支持读取硬件计步传感器。":
+      "Web preview cannot access hardware step sensors.",
+  "直接读取 iPhone 协处理器缓存的最近 7 天步数与距离，无需 HealthKit 权限，免费自签也可正常使用。":
+      "Reads the last 7 days of steps and distance directly from the iPhone motion coprocessor — no HealthKit entitlement required.",
+  "直接读取安卓硬件计步传感器，不依赖谷歌框架。系统健康同步可用时自动优先使用系统健康步数，不会重复叠加。":
+      "Reads the Android hardware step sensor directly without GMS. System health steps take priority automatically to avoid double counting.",
+  "启用本机硬件计步": "Enable device pedometer",
+  "当前设备未检测到硬件计步传感器": "No hardware step counter detected",
+  "高精度计步（常驻状态栏通知）": "High-accuracy tracking (silent notification)",
+  "默认关闭。开启后通过低功耗静默通知减少国行系统冻结导致的跨天误差。":
+      "Off by default. Uses a low-priority silent notification to reduce background freezing and midnight rollover gaps.",
+  "正在请求运动与健身权限…": "Requesting motion & activity permission…",
+  "未能启用本机计步。请在系统设置中允许运动与健身权限。":
+      "Could not enable pedometer. Allow Motion & Activity permission in Settings.",
+  "已启用本机计步，同步到 {0} 天记录。":
+      "Device pedometer enabled; synced {0} days.",
+  "已启用本机计步，开始走动后会自动记录今日步数。":
+      "Device pedometer enabled. Steps will update as you walk.",
+  "启用本机计步失败，请检查设备权限。":
+      "Failed to enable device pedometer. Check permissions.",
+  "已关闭本机硬件计步。": "Device pedometer disabled.",
+  "已开启高精度后台计步通知。": "High-accuracy background step tracking enabled.",
+  "开启后台计步失败，请确认已允许活动识别权限。":
+      "Could not start background tracking. Check Activity Recognition permission.",
+  "已关闭高精度后台计步通知。": "High-accuracy background step tracking disabled.",
+  "自动同步到饮食「运动消耗」": "Auto-fill Meals \"Exercise burn\"",
+  "无手动填写时自动使用活动消耗；若无活动热量则按步数估算。":
+      "Uses active calories when no manual entry is set, or estimates from steps.",
+  "每日步数目标": "Daily Step Goal",
+  "自定义目标（步）": "Custom goal (steps)",
+  "清空本地运动记录？": "Clear local activity records?",
+  "仅清空 Poise 内保存的步数与锻炼副本，不会修改系统健康数据。":
+      "Removes only local step and workout copies in Poise. System health data is untouched.",
+  "已清空本地运动记录。": "Cleared local activity records.",
+  "清空本地运动记录": "Clear local activity",
+  "近期运动记录": "Recent activity",
+  "日均步数": "Avg steps",
+  "这个区间还没有步数记录": "No step records in this range",
+  "在「设置 → 运动与步数」开启同步或本机计步。":
+      "Enable Health Sync or Device Pedometer in Settings → Activity & Steps.",
+  "运动数据保存失败，请检查设备存储后重试":
+      "Could not save activity data. Check device storage and retry.",
+  "当前平台不支持系统健康运动同步。":
+      "System health activity sync is not supported on this platform.",
+  "步数读取失败，已保留本地数据。":
+      "Could not read steps; local data preserved.",
+  "步数未获读取授权": "Steps read permission not granted",
+  "活动消耗读取失败，已保留本地数据。":
+      "Could not read active calories; local data preserved.",
+  "活动消耗未获读取授权": "Active calories read permission not granted",
+  "锻炼记录读取失败，已保留本地数据。":
+      "Could not read workouts; local data preserved.",
+  "锻炼记录未获读取授权": "Workouts read permission not granted",
+  "当前平台不支持本机硬件计步。":
+      "Device pedometer is not supported on this platform.",
+  "当前设备未检测到硬件计步传感器。":
+      "No hardware step counter detected on this device.",
+  "未获得运动与健身读取权限。":
+      "Motion & activity permission not granted.",
+  // Multi-photo meal logging & viewer
+  "单次最多添加 {0} 张照片。": "Up to {0} photos per entry.",
+  "单次最多支持 {0} 张照片，已保留前 {1} 张。":
+      "Up to {0} photos supported; kept the first {1}.",
+  "添加食物照片（最多 4 张）": "Add meal photos (up to 4)",
+  "继续添加（{0}/{1}）": "Add more ({0}/{1})",
+  "清空照片": "Clear photos",
+  "例如：图1是吃前一整碗牛肉面，图2是吃完剩下的部分":
+      "e.g., Photo 1 is a full bowl of noodles before eating; Photo 2 is what's left",
+  "多图将按 1→{0} 顺序识别；吃前吃后对比请写明，避免重复计入。":
+      "Photos are read in 1→{0} order. Note before/after shots to avoid double counting.",
+  "已选 {0}/{1} 张 · 按顺序识别（吃前吃后对比请说明）":
+      "{0}/{1} selected · Read in order (note before/after)",
+  "已附 {0} 张照片": "{0} photos attached",
+  "上一张": "Previous photo",
+  "下一张": "Next photo",
+  // Zero-server auto-update (GitCode + GitHub)
+  "检查更新": "Check for updates",
+  "正在检查更新…": "Checking for updates…",
+  "当前版本 v{0}": "Current version v{0}",
+  "当前已是最新版本 v{0}": "You're up to date (v{0})",
+  "发现新版本 v{0}": "Update available: v{0}",
+  "暂时无法连接 GitCode 或 GitHub，请稍后重试。":
+      "Could not reach GitCode or GitHub. Please try again later.",
+  "iOS 未签名 IPA 请通过 Sideloadly / AltStore / SideStore / TrollStore 覆盖安装，原有记录会保留。":
+      "For iOS, install the unsigned IPA over your current app using Sideloadly, AltStore, SideStore, or TrollStore to keep your data.",
+  "正在下载并校验…": "Downloading & verifying…",
+  "下载失败，请稍后重试。": "Download failed. Please try again.",
+  "请先开启「允许安装未知应用」，返回后点击「继续安装」。":
+      "Enable \"Install unknown apps\" permission, then return and tap \"Continue install\".",
+  "拉起系统安装器失败，请点击下方链接手动下载安装。":
+      "Could not open the system installer. Please download from the release page.",
+  "跳过此版本": "Skip version",
+  "稍后": "Later",
+  "去开启权限": "Open Settings",
+  "下载中…": "Downloading…",
+  "继续安装": "Continue install",
+  "立即更新": "Update now",
+  "GitCode 下载": "GitCode",
+  "前往下载 IPA": "Download IPA",
 };

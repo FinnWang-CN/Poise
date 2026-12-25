@@ -1,3 +1,4 @@
+import CoreMotion
 import EventKit
 import EventKitUI
 import Flutter
@@ -7,6 +8,7 @@ import UIKit
 @main
 @objc class AppDelegate: FlutterAppDelegate, EKEventEditViewDelegate {
   private let eventStore = EKEventStore()
+  private let pedometer = CMPedometer()
 
   override func application(
     _ application: UIApplication,
@@ -22,6 +24,48 @@ import UIKit
           result(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)
         case "getDocumentsDir":
           result(NSSearchPathForDirectoriesInDomains(.documentDirectory, .userDomainMask, true).first)
+        case "openUrl":
+          guard let args = call.arguments as? [String: Any],
+                let raw = args["url"] as? String,
+                let url = URL(string: raw),
+                url.scheme?.lowercased() == "https" else {
+            result(false)
+            return
+          }
+          DispatchQueue.main.async {
+            UIApplication.shared.open(url, options: [:]) { opened in result(opened) }
+          }
+        default:
+          result(FlutterMethodNotImplemented)
+        }
+      }
+
+      let activityChannel = FlutterMethodChannel(
+        name: "com.qingheng.bodylog/activity", binaryMessenger: controller.binaryMessenger)
+      activityChannel.setMethodCallHandler { [weak self] call, result in
+        guard let self = self else {
+          result(FlutterMethodNotImplemented)
+          return
+        }
+        let args = call.arguments as? [String: Any] ?? [:]
+        switch call.method {
+        case "isPedometerAvailable":
+          result(CMPedometer.isStepCountingAvailable())
+        case "hasActivityPermission":
+          if #available(iOS 11.0, *) {
+            result(CMPedometer.authorizationStatus() == .authorized)
+          } else {
+            result(true)
+          }
+        case "requestActivityPermission":
+          self.handleRequestActivityPermission(result: result)
+        case "readPedometerDays":
+          let days = max(1, min((args["days"] as? Int) ?? 7, 7))
+          self.handleReadPedometerDays(days: days, result: result)
+        case "setBackgroundStepTracking":
+          result(true)
+        case "isBackgroundStepTrackingEnabled":
+          result(false)
         default:
           result(FlutterMethodNotImplemented)
         }
@@ -88,6 +132,73 @@ import UIKit
     didCompleteWith action: EKEventEditViewAction
   ) {
     controller.dismiss(animated: true, completion: nil)
+  }
+
+  private func handleRequestActivityPermission(result: @escaping FlutterResult) {
+    guard CMPedometer.isStepCountingAvailable() else {
+      result(false)
+      return
+    }
+    let now = Date()
+    let start = now.addingTimeInterval(-60)
+    pedometer.queryPedometerData(from: start, to: now) { _, error in
+      DispatchQueue.main.async {
+        if error == nil {
+          result(true)
+          return
+        }
+        if #available(iOS 11.0, *) {
+          result(CMPedometer.authorizationStatus() == .authorized)
+        } else {
+          result(false)
+        }
+      }
+    }
+  }
+
+  private func handleReadPedometerDays(days: Int, result: @escaping FlutterResult) {
+    guard CMPedometer.isStepCountingAvailable() else {
+      result([])
+      return
+    }
+    let calendar = Calendar.current
+    let now = Date()
+    let todayStart = calendar.startOfDay(for: now)
+    let formatter = DateFormatter()
+    formatter.locale = Locale(identifier: "en_US_POSIX")
+    formatter.dateFormat = "yyyy-MM-dd"
+
+    let group = DispatchGroup()
+    let lock = NSLock()
+    var rows: [[String: Any]] = []
+
+    for offset in 0..<days {
+      guard let dayStart = calendar.date(byAdding: .day, value: -offset, to: todayStart) else {
+        continue
+      }
+      let nextDayStart = calendar.date(byAdding: .day, value: 1, to: dayStart) ?? now
+      let dayEnd = offset == 0 ? now : min(nextDayStart, now)
+      let key = formatter.string(from: dayStart)
+      group.enter()
+      pedometer.queryPedometerData(from: dayStart, to: dayEnd) { data, error in
+        defer { group.leave() }
+        guard error == nil, let data = data else { return }
+        let steps = data.numberOfSteps.intValue
+        if steps <= 0 { return }
+        var entry: [String: Any] = ["date": key, "steps": steps]
+        if let dist = data.distance?.doubleValue, dist > 0 {
+          entry["distanceMeters"] = dist
+        }
+        lock.lock()
+        rows.append(entry)
+        lock.unlock()
+      }
+    }
+
+    group.notify(queue: .main) {
+      let sorted = rows.sorted { ($0["date"] as? String ?? "") < ($1["date"] as? String ?? "") }
+      result(sorted)
+    }
   }
 
   private func sanitizeFileName(_ raw: String, fallback: String) -> String {

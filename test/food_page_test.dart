@@ -262,6 +262,8 @@ void main() {
       180,
       scrollable: find.byType(Scrollable).last,
     );
+    await tester.ensureVisible(toggle);
+    await tester.pumpAndSettle();
     await tester.tap(toggle);
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('nav-tab-饮食')), findsOneWidget);
@@ -757,6 +759,280 @@ void main() {
         await MealPhotoStore.instance.loadPhoto(savedEntries.single.photoId),
         equals(png),
       );
+    },
+  );
+
+  test('FoodEntry photoIds caps at 4, deduplicates, and reads legacy photoId', () {
+    final legacy = FoodEntry.fromJson({
+      'id': 'f-legacy',
+      'name': '豆浆',
+      'meal': 'breakfast',
+      'photoId': 'old-1.img',
+    });
+    expect(legacy.photoId, 'old-1.img');
+    expect(legacy.photoIds, ['old-1.img']);
+
+    final multi = FoodEntry.fromJson({
+      'id': 'f-multi',
+      'name': '牛肉面',
+      'meal': 'lunch',
+      'photoIds': ['p1', 'p2', 'p2', 'p3', 'p4', 'p5'],
+    });
+    expect(multi.photoIds, ['p1', 'p2', 'p3', 'p4']);
+    final roundTrip = FoodEntry.fromJson(multi.toJson());
+    expect(roundTrip.photoIds, ['p1', 'p2', 'p3', 'p4']);
+    expect(roundTrip.photoId, 'p1');
+    expect(multi.toJson().containsKey('photoId'), isFalse);
+
+    final data = FoodData(
+      days: {
+        '2026-12-25': FoodDayLog(date: '2026-12-25', entries: [multi]),
+      },
+    );
+    expect(collectReferencedMealPhotoIds(data), {'p1', 'p2', 'p3', 'p4'});
+  });
+
+  test('estimateFoodDraft and chat send multiple ordered images with before/after prompt', () async {
+    Map<String, dynamic>? geminiBody;
+    Map<String, dynamic>? openaiBody;
+    final client = MockClient((req) async {
+      final decoded = jsonDecode(req.body) as Map<String, dynamic>;
+      if (req.url.path.contains('generateContent')) {
+        geminiBody = decoded;
+        return http.Response(
+          jsonEncode({
+            'candidates': [
+              {
+                'content': {
+                  'parts': [
+                    {
+                      'text': jsonEncode({
+                        'items': [
+                          {
+                            'name': '牛肉面（约吃7成）',
+                            'amount': 0.7,
+                            'unit': '碗',
+                            'kcal': 380,
+                            'protein': 18,
+                            'carbs': 48,
+                            'fat': 12,
+                            'confidence': 'medium',
+                            'note': '扣除图2剩余约3成',
+                          },
+                        ],
+                        'notes': '按吃前吃后对比估算实际摄入。',
+                      }),
+                    },
+                  ],
+                },
+              },
+            ],
+          }),
+          200,
+          headers: {'content-type': 'application/json; charset=utf-8'},
+        );
+      }
+      openaiBody = decoded;
+      final sse = [
+        'data: ${jsonEncode({
+          'choices': [
+            {
+              'delta': {'content': '已对比前后照片'},
+            },
+          ],
+        })}',
+        'data: [DONE]',
+      ].join('\n\n');
+      return http.Response(
+        sse,
+        200,
+        headers: {'content-type': 'text/event-stream; charset=utf-8'},
+      );
+    });
+    final ai = GeminiBodyService(client: client, vault: _MemVault('demo-key'));
+    addTearDown(ai.dispose);
+
+    await ai.estimateFoodDraft(
+      meal: MealType.lunch,
+      description: '第一张吃前整碗面，第二张吃完剩下的',
+      english: false,
+      images: const [
+        (base64: 'SU1HMQ==', mimeType: 'image/png'),
+        (base64: 'SU1HMg==', mimeType: 'image/jpeg'),
+      ],
+      configOverride: const AiConfig(
+        provider: AiProvider.gemini,
+        model: 'gemini-2.5-flash',
+      ),
+    );
+    final gParts = ((geminiBody!['contents'] as List).single as Map)['parts'] as List;
+    final gImages = gParts.where((p) => p is Map && p.containsKey('inlineData')).toList();
+    expect(gImages, hasLength(2));
+    expect((gImages[0]['inlineData'] as Map)['data'], 'SU1HMQ==');
+    expect((gImages[1]['inlineData'] as Map)['data'], 'SU1HMg==');
+    final gSys = ((geminiBody!['systemInstruction'] as Map)['parts'] as List).first['text'] as String;
+    expect(gSys, contains('BEFORE / AFTER COMPARISON'));
+
+    await ai
+        .sendChatMessageStream(
+          data: BodyData(height: 170, goal: 65),
+          rangeDays: 30,
+          english: false,
+          history: const [],
+          userMessage: '第一张吃前，第二张吃完',
+          images: const [
+            (base64: 'SU1HMQ==', mimeType: 'image/png'),
+            (base64: 'SU1HMg==', mimeType: 'image/jpeg'),
+          ],
+          apiKeyOverride: 'demo-key',
+          configOverride: const AiConfig(
+            provider: AiProvider.deepseek,
+            model: 'gpt-4o-mini',
+            baseUrl: 'https://api.example.com/v1',
+          ),
+        )
+        .toList();
+    final oMsgs = openaiBody!['messages'] as List;
+    final oSys = (oMsgs.first as Map)['content'] as String;
+    expect(oSys, contains('BEFORE / AFTER COMPARISON'));
+    final oUserContent = (oMsgs.last as Map)['content'] as List;
+    final oImages = oUserContent.where((p) => p is Map && p['type'] == 'image_url').toList();
+    expect(oImages, hasLength(2));
+    expect((oImages[0]['image_url'] as Map)['url'], 'data:image/png;base64,SU1HMQ==');
+    expect((oImages[1]['image_url'] as Map)['url'], 'data:image/jpeg;base64,SU1HMg==');
+  });
+
+  testWidgets(
+    'AiChatPage attaches 2 before/after photos, saves both photoIds, and viewer pages 1/2 -> 2/2',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      MealPhotoStore.instance.resetForTest();
+      final png1 = await makeTestPng(size: 32);
+      final png2 = Uint8List.fromList(png1);
+      var pickCount = 0;
+      Map<String, dynamic>? capturedBody;
+
+      final client = MockClient((req) async {
+        capturedBody = jsonDecode(req.body) as Map<String, dynamic>;
+        final sse = [
+          'data: ${jsonEncode({
+            'candidates': [
+              {
+                'content': {
+                  'parts': [
+                    {
+                      'text':
+                          '按吃前吃后对比：\n```poise-food\n{"meal":"lunch","items":[{"name":"牛肉面（约吃7成）","amount":0.7,"unit":"碗","kcal":380,"protein":18,"carbs":48,"fat":12,"confidence":"medium"}]}\n```',
+                    },
+                  ],
+                },
+              },
+            ],
+          })}',
+          'data: [DONE]',
+        ].join('\n\n');
+        return http.Response(
+          sse,
+          200,
+          headers: {'content-type': 'text/event-stream; charset=utf-8'},
+        );
+      });
+      final ai = GeminiBodyService(client: client, vault: _MemVault('demo-key'));
+      addTearDown(ai.dispose);
+      await ai.saveConfig(
+        const AiConfig(
+          provider: AiProvider.gemini,
+          model: 'gemini-2.5-flash',
+        ),
+      );
+
+      final savedEntries = <FoodEntry>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appleTheme(),
+          locale: const Locale('zh'),
+          supportedLocales: const [Locale('zh'), Locale('en')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          home: AiChatPage(
+            data: BodyData(height: 170, goal: 65),
+            service: ai,
+            pickPhotoOverride: () async {
+              pickCount++;
+              return (
+                bytes: pickCount == 1 ? png1 : png2,
+                name: pickCount == 1 ? 'before.png' : 'after.png',
+                extension: 'png',
+              );
+            },
+            onSaveFoodEntries: (day, entries) async {
+              savedEntries.addAll(entries);
+              return true;
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('ai-chat-pick-photo')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('ai-chat-pick-photo')));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('2/4'), findsOneWidget);
+
+      await tester.enterText(
+        find.byKey(const ValueKey('ai-chat-input')),
+        '图1吃前整碗面，图2吃完剩下的',
+      );
+      await tester.tap(find.byKey(const ValueKey('ai-chat-send')));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      final parts =
+          ((capturedBody!['contents'] as List).last as Map)['parts'] as List;
+      expect(
+        parts.where((p) => p is Map && p.containsKey('inlineData')),
+        hasLength(2),
+      );
+
+      final confirmBtn = find.text('确认写入饮食记录');
+      await tester.ensureVisible(confirmBtn);
+      await tester.tap(confirmBtn);
+      await tester.pumpAndSettle();
+
+      expect(savedEntries, hasLength(1));
+      expect(savedEntries.single.photoIds, hasLength(2));
+
+      // Verify thumbnail badge + multi-photo viewer navigation.
+      final ids = savedEntries.single.photoIds;
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appleTheme(),
+          locale: const Locale('zh'),
+          supportedLocales: const [Locale('zh'), Locale('en')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          home: Scaffold(
+            body: Builder(
+              builder:
+                  (ctx) => MealPhotoThumb(
+                    photoId: ids.first,
+                    badgeCount: ids.length,
+                    onTap: () => showMealPhotoViewer(ctx, photoIds: ids),
+                  ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('2'), findsOneWidget);
+
+      await tester.tap(find.byKey(ValueKey('meal-photo-thumb-${ids.first}')));
+      await tester.pumpAndSettle();
+      expect(find.text('1 / 2'), findsOneWidget);
+      await tester.tap(find.byTooltip('下一张'));
+      await tester.pumpAndSettle();
+      expect(find.text('2 / 2'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('meal-photo-viewer-close')));
+      await tester.pumpAndSettle();
     },
   );
 }

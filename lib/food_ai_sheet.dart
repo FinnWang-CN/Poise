@@ -111,6 +111,20 @@ class _DraftRowState {
   }
 }
 
+class _AttachedFoodPhoto {
+  final Uint8List bytes;
+  final String mimeType;
+  final String name;
+  final bool compressed;
+
+  const _AttachedFoodPhoto({
+    required this.bytes,
+    required this.mimeType,
+    required this.name,
+    required this.compressed,
+  });
+}
+
 class _AiFoodEstimateSheet extends StatefulWidget {
   final GeminiBodyService aiService;
   final MealType initialMeal;
@@ -129,10 +143,7 @@ class _AiFoodEstimateSheet extends StatefulWidget {
 class _AiFoodEstimateSheetState extends State<_AiFoodEstimateSheet> {
   final _descCtrl = TextEditingController();
   late MealType _meal = widget.initialMeal;
-  Uint8List? _imageBytes;
-  String? _imageMime;
-  String? _imageName;
-  bool _imageCompressed = false;
+  List<_AttachedFoodPhoto> _photos = [];
   bool _loading = false;
   bool _saving = false;
   bool _saveToFavorites = false;
@@ -150,29 +161,51 @@ class _AiFoodEstimateSheetState extends State<_AiFoodEstimateSheet> {
   }
 
   Future<void> _pickPhoto() async {
+    final remaining = kMaxMealPhotos - _photos.length;
+    if (remaining <= 0) {
+      setState(() => _error = '单次最多添加 $kMaxMealPhotos 张照片。');
+      return;
+    }
     try {
       final result = await FilePicker.platform.pickFiles(
         type: FileType.image,
+        allowMultiple: true,
         withData: true,
       );
       if (result == null || result.files.isEmpty) return;
-      final file = result.files.first;
-      final bytes = file.bytes;
-      if (bytes == null || bytes.isEmpty) {
+      final added = <_AttachedFoodPhoto>[];
+      var skipped = 0;
+      for (final file in result.files) {
+        if (added.length >= remaining) {
+          skipped++;
+          continue;
+        }
+        final bytes = file.bytes;
+        if (bytes == null || bytes.isEmpty) continue;
+        final prepared = await preparePhotoForAi(
+          bytes: bytes,
+          extension: file.extension,
+        );
+        added.add(
+          _AttachedFoodPhoto(
+            bytes: prepared.bytes,
+            mimeType: prepared.mimeType,
+            name: file.name,
+            compressed: prepared.compressed,
+          ),
+        );
+      }
+      if (!mounted) return;
+      if (added.isEmpty) {
         setState(() => _error = '未能读取所选图片，请换一张重试。');
         return;
       }
-      final prepared = await preparePhotoForAi(
-        bytes: bytes,
-        extension: file.extension,
-      );
-      if (!mounted) return;
       setState(() {
-        _imageBytes = prepared.bytes;
-        _imageMime = prepared.mimeType;
-        _imageName = file.name;
-        _imageCompressed = prepared.compressed;
-        _error = null;
+        _photos = [..._photos, ...added];
+        _error =
+            skipped > 0
+                ? '单次最多支持 $kMaxMealPhotos 张照片，已保留前 $kMaxMealPhotos 张。'
+                : null;
       });
     } on FormatException catch (e) {
       if (!mounted) return;
@@ -181,6 +214,14 @@ class _AiFoodEstimateSheetState extends State<_AiFoodEstimateSheet> {
       if (!mounted) return;
       setState(() => _error = '选择图片失败，请稍后重试。');
     }
+  }
+
+  void _removePhotoAt(int index) {
+    if (index < 0 || index >= _photos.length) return;
+    setState(() {
+      final next = List<_AttachedFoodPhoto>.from(_photos)..removeAt(index);
+      _photos = next;
+    });
   }
 
   Future<void> _runEstimate() async {
@@ -195,8 +236,10 @@ class _AiFoodEstimateSheetState extends State<_AiFoodEstimateSheet> {
         meal: _meal,
         description: _descCtrl.text,
         english: isEnglish(context),
-        imageBase64: _imageBytes == null ? null : base64Encode(_imageBytes!),
-        imageMimeType: _imageMime,
+        images: [
+          for (final ph in _photos)
+            (base64: base64Encode(ph.bytes), mimeType: ph.mimeType),
+        ],
       );
       if (!mounted) return;
       if (draft.items.isEmpty) {
@@ -254,15 +297,17 @@ class _AiFoodEstimateSheetState extends State<_AiFoodEstimateSheet> {
       return;
     }
     setState(() => _saving = true);
-    String? savedPhotoId;
-    if (_imageBytes != null) {
-      savedPhotoId = await MealPhotoStore.instance.savePhoto(_imageBytes!);
+    var savedPhotoIds = const <String>[];
+    if (_photos.isNotEmpty) {
+      savedPhotoIds = await MealPhotoStore.instance.savePhotos(
+        _photos.map((e) => e.bytes).toList(),
+      );
     }
     if (!mounted) return;
     final entries =
-        savedPhotoId == null
+        savedPhotoIds.isEmpty
             ? picked
-            : picked.map((e) => e.copyWith(photoId: savedPhotoId)).toList();
+            : picked.map((e) => e.copyWith(photoIds: savedPhotoIds)).toList();
     Navigator.of(context).pop(
       AiFoodSheetResult(entries: entries, saveToFavorites: _saveToFavorites),
     );
@@ -367,90 +412,150 @@ class _AiFoodEstimateSheetState extends State<_AiFoodEstimateSheet> {
           maxLines: 3,
           minLines: 2,
           decoration: InputDecoration(
-            hintText: tr(context, '例如：一碗牛肉面加一个卤蛋，半杯无糖豆浆'),
+            hintText: tr(context, '例如：图1是吃前一整碗牛肉面，图2是吃完剩下的部分'),
             floatingLabelBehavior: FloatingLabelBehavior.never,
           ),
         ),
         const SizedBox(height: 12),
-        Row(
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
           children: [
             OutlinedButton.icon(
               key: const ValueKey('ai-food-pick-photo'),
-              onPressed: _loading ? null : _pickPhoto,
+              onPressed:
+                  (_loading || _photos.length >= kMaxMealPhotos)
+                      ? null
+                      : _pickPhoto,
               icon: const Icon(CupertinoIcons.photo, size: 17),
               label: Text(
-                tr(context, _imageBytes == null ? '添加食物照片' : '更换照片'),
-              ),
-            ),
-            if (_imageBytes != null) ...[
-              const SizedBox(width: 8),
-              IconButton(
-                tooltip: tr(context, '移除照片'),
-                onPressed:
-                    _loading
-                        ? null
-                        : () => setState(() {
-                          _imageBytes = null;
-                          _imageMime = null;
-                          _imageName = null;
-                          _imageCompressed = false;
-                        }),
-                icon: const Icon(CupertinoIcons.xmark_circle, size: 19),
-              ),
-            ],
-          ],
-        ),
-        if (_imageBytes != null) ...[
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: Image.memory(
-                  _imageBytes!,
-                  width: 56,
-                  height: 56,
-                  fit: BoxFit.cover,
+                tr(
+                  context,
+                  _photos.isEmpty
+                      ? '添加食物照片（最多 4 张）'
+                      : '继续添加（${_photos.length}/$kMaxMealPhotos）',
                 ),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      _imageName ?? tr(context, '已选择照片'),
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12, color: p.secondary),
-                    ),
-                    if (_imageCompressed) ...[
-                      const SizedBox(height: 4),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 7,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: p.greenAccent.withValues(alpha: .14),
-                          borderRadius: BorderRadius.circular(999),
-                        ),
-                        child: Text(
-                          tr(context, '已自动压缩'),
-                          style: TextStyle(
-                            fontSize: 10,
-                            fontWeight: FontWeight.w600,
-                            color: p.greenAccent,
+            ),
+            if (_photos.isNotEmpty)
+              TextButton(
+                onPressed: _loading ? null : () => setState(() => _photos = []),
+                child: Text(tr(context, '清空照片')),
+              ),
+          ],
+        ),
+        if (_photos.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 70,
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: _photos.length,
+              separatorBuilder: (_, __) => const SizedBox(width: 8),
+              itemBuilder: (ctx, i) {
+                final ph = _photos[i];
+                return SizedBox(
+                  width: 66,
+                  height: 70,
+                  child: Stack(
+                    children: [
+                      Positioned(
+                        left: 0,
+                        bottom: 0,
+                        child: GestureDetector(
+                          onTap:
+                              () => showMemoryPhotoViewer(
+                                ctx,
+                                images: _photos.map((e) => e.bytes).toList(),
+                                initialIndex: i,
+                              ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(10),
+                            child: Image.memory(
+                              ph.bytes,
+                              width: 58,
+                              height: 58,
+                              fit: BoxFit.cover,
+                            ),
                           ),
                         ),
                       ),
+                      Positioned(
+                        left: 3,
+                        bottom: 3,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 4.5,
+                            vertical: 1,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: .65),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            '${i + 1}',
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 9.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (!_loading)
+                        Positioned(
+                          right: 2,
+                          top: 0,
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(999),
+                            onTap: () => _removePhotoAt(i),
+                            child: Container(
+                              width: 19,
+                              height: 19,
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: .68),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                CupertinoIcons.xmark,
+                                size: 11,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
                     ],
-                  ],
+                  ),
+                );
+              },
+            ),
+          ),
+          if (_photos.any((ph) => ph.compressed)) ...[
+            const SizedBox(height: 6),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              decoration: BoxDecoration(
+                color: p.greenAccent.withValues(alpha: .14),
+                borderRadius: BorderRadius.circular(999),
+              ),
+              child: Text(
+                tr(context, '已自动压缩'),
+                style: TextStyle(
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
+                  color: p.greenAccent,
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
+          if (_photos.length > 1) ...[
+            const SizedBox(height: 6),
+            Text(
+              tr(context, '多图将按 1→${_photos.length} 顺序识别；吃前吃后对比请写明，避免重复计入。'),
+              style: TextStyle(fontSize: 11.5, color: p.accentColor),
+            ),
+          ],
         ],
         const SizedBox(height: 10),
         Text(

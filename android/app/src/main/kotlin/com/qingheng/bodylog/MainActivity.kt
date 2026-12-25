@@ -4,15 +4,24 @@ import android.Manifest
 import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ContentValues
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.provider.MediaStore
+import android.provider.Settings
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
@@ -23,17 +32,21 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.Calendar
 import java.util.TimeZone
+import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : FlutterFragmentActivity() {
     companion object {
         private const val CALENDAR_PERMISSION_REQUEST_CODE = 4201
         private const val BLE_PERMISSION_REQUEST_CODE = 4202
+        private const val ACTIVITY_PERMISSION_REQUEST_CODE = 4203
+        private const val NOTIFICATION_PERMISSION_REQUEST_CODE = 4204
     }
 
     private val keepPackage = "com.gotokeep.keep"
     private var pendingCalendarResult: MethodChannel.Result? = null
     private var pendingCalendarEvents: List<Map<String, Any?>>? = null
     private var pendingBlePermissionResult: MethodChannel.Result? = null
+    private var pendingActivityPermissionResult: MethodChannel.Result? = null
 
     @Suppress("DEPRECATION")
     private fun readAppVersion(): String? = try {
@@ -86,6 +99,18 @@ class MainActivity : FlutterFragmentActivity() {
                 when (call.method) {
                     "getAppVersion" -> result.success(readAppVersion())
                     "getDocumentsDir" -> result.success(filesDir.absolutePath)
+                    "getCacheDir" -> result.success(cacheDir.absolutePath)
+                    "getSupportedAbis" -> result.success(Build.SUPPORTED_ABIS.toList())
+                    "canRequestPackageInstalls" -> result.success(canInstallUnknownPackages())
+                    "openInstallUnknownAppsSettings" -> result.success(openUnknownAppInstallSettings())
+                    "installApk" -> {
+                        val path = call.argument<String>("path")
+                        result.success(if (path.isNullOrBlank()) false else installVerifiedApk(path))
+                    }
+                    "openUrl" -> {
+                        val rawUrl = call.argument<String>("url")
+                        result.success(if (rawUrl.isNullOrBlank()) false else openHttpsUrl(rawUrl))
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -98,6 +123,27 @@ class MainActivity : FlutterFragmentActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.qingheng.bodylog/activity")
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "isPedometerAvailable" -> result.success(isPedometerAvailable())
+                    "hasActivityPermission" -> result.success(hasActivityPermission())
+                    "requestActivityPermission" -> handleRequestActivityPermission(result)
+                    "readPedometerDays" -> {
+                        val days = (call.argument<Int>("days") ?: 7).coerceIn(1, 30)
+                        handleReadPedometerDays(days, result)
+                    }
+                    "setBackgroundStepTracking" -> {
+                        val enabled = call.argument<Boolean>("enabled") ?: false
+                        result.success(handleSetBackgroundStepTracking(enabled))
+                    }
+                    "isBackgroundStepTrackingEnabled" ->
+                        result.success(StepCounterStorage.isBgEnabled(this))
+                    else -> result.notImplemented()
+                }
+            }
+        startStepServiceIfEnabled()
 
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.qingheng.bodylog/scheduler")
             .setMethodCallHandler { call, result ->
@@ -238,6 +284,186 @@ class MainActivity : FlutterFragmentActivity() {
         )
     }
 
+    override fun onResume() {
+        super.onResume()
+        startStepServiceIfEnabled()
+    }
+
+    private fun canInstallUnknownPackages(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.O || packageManager.canRequestPackageInstalls()
+
+    private fun openUnknownAppInstallSettings(): Boolean = try {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val intent = Intent(
+                Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                Uri.parse("package:$packageName"),
+            ).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+            true
+        } else {
+            false
+        }
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun installVerifiedApk(rawPath: String): Boolean = try {
+        val file = File(rawPath)
+        val allowedDir = File(cacheDir, "apk_updates").canonicalPath + File.separator
+        if (!file.exists() || !file.isFile || !file.canonicalPath.startsWith(allowedDir)) {
+            false
+        } else {
+            val contentUri = FileProvider.getUriForFile(
+                this,
+                "$packageName.poise.fileprovider",
+                file,
+            )
+            val intent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(contentUri, "application/vnd.android.package-archive")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            startActivity(intent)
+            true
+        }
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun openHttpsUrl(rawUrl: String): Boolean = try {
+        val uri = Uri.parse(rawUrl)
+        if (uri.scheme != "https" || uri.host.isNullOrBlank()) {
+            false
+        } else {
+            startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            true
+        }
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun isPedometerAvailable(): Boolean {
+        val sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        return packageManager.hasSystemFeature(PackageManager.FEATURE_SENSOR_STEP_COUNTER) &&
+            sensorManager?.getDefaultSensor(Sensor.TYPE_STEP_COUNTER) != null
+    }
+
+    private fun hasActivityPermission(): Boolean =
+        Build.VERSION.SDK_INT < Build.VERSION_CODES.Q ||
+            ContextCompat.checkSelfPermission(
+                this,
+                Manifest.permission.ACTIVITY_RECOGNITION,
+            ) == PackageManager.PERMISSION_GRANTED
+
+    private fun handleRequestActivityPermission(result: MethodChannel.Result) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q || hasActivityPermission()) {
+            result.success(true)
+            return
+        }
+        pendingActivityPermissionResult?.success(false)
+        pendingActivityPermissionResult = result
+        ActivityCompat.requestPermissions(
+            this,
+            arrayOf(Manifest.permission.ACTIVITY_RECOGNITION),
+            ACTIVITY_PERMISSION_REQUEST_CODE,
+        )
+    }
+
+    private fun handleReadPedometerDays(days: Int, result: MethodChannel.Result) {
+        if (!hasActivityPermission() || !isPedometerAvailable()) {
+            result.success(StepCounterStorage.readHistory(this, days))
+            return
+        }
+        val sensorManager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        val sensor = sensorManager?.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
+        if (sensorManager == null || sensor == null) {
+            result.success(StepCounterStorage.readHistory(this, days))
+            return
+        }
+        val finished = AtomicBoolean(false)
+        val mainHandler = Handler(Looper.getMainLooper())
+        lateinit var listener: SensorEventListener
+        listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent?) {
+                if (event?.sensor?.type != Sensor.TYPE_STEP_COUNTER) return
+                val rawSteps = event.values.firstOrNull()?.toLong() ?: return
+                if (!finished.compareAndSet(false, true)) return
+                sensorManager.unregisterListener(listener)
+                StepCounterStorage.recordCounterSample(
+                    context = this@MainActivity,
+                    rawSteps = rawSteps,
+                    elapsedMs = SystemClock.elapsedRealtime(),
+                    nowMs = System.currentTimeMillis(),
+                )
+                mainHandler.post {
+                    result.success(StepCounterStorage.readHistory(this@MainActivity, days))
+                }
+            }
+
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
+        }
+        val registered = sensorManager.registerListener(
+            listener,
+            sensor,
+            SensorManager.SENSOR_DELAY_NORMAL,
+        )
+        if (!registered) {
+            result.success(StepCounterStorage.readHistory(this, days))
+            return
+        }
+        mainHandler.postDelayed({
+            if (!finished.compareAndSet(false, true)) return@postDelayed
+            sensorManager.unregisterListener(listener)
+            result.success(StepCounterStorage.readHistory(this@MainActivity, days))
+        }, 1200L)
+    }
+
+    private fun startStepServiceIfEnabled() {
+        if (!StepCounterStorage.isBgEnabled(this) || !hasActivityPermission() || !isPedometerAvailable()) {
+            return
+        }
+        try {
+            val intent = Intent(this, StepCounterService::class.java)
+            ContextCompat.startForegroundService(this, intent)
+        } catch (_: Exception) {
+        }
+    }
+
+    private fun handleSetBackgroundStepTracking(enabled: Boolean): Boolean {
+        if (!enabled) {
+            StepCounterStorage.setBgEnabled(this, false)
+            return try {
+                stopService(Intent(this, StepCounterService::class.java))
+                true
+            } catch (_: Exception) {
+                true
+            }
+        }
+        if (!hasActivityPermission() || !isPedometerAvailable()) {
+            StepCounterStorage.setBgEnabled(this, false)
+            return false
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(this, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            ActivityCompat.requestPermissions(
+                this,
+                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                NOTIFICATION_PERMISSION_REQUEST_CODE,
+            )
+        }
+        StepCounterStorage.setBgEnabled(this, true)
+        return try {
+            ContextCompat.startForegroundService(this, Intent(this, StepCounterService::class.java))
+            true
+        } catch (_: Exception) {
+            StepCounterStorage.setBgEnabled(this, false)
+            false
+        }
+    }
+
     override fun onRequestPermissionsResult(
         requestCode: Int,
         permissions: Array<out String>,
@@ -250,6 +476,17 @@ class MainActivity : FlutterFragmentActivity() {
             val granted = grantResults.isNotEmpty() &&
                 grantResults.all { it == PackageManager.PERMISSION_GRANTED }
             callback?.success(granted)
+            return
+        }
+        if (requestCode == ACTIVITY_PERMISSION_REQUEST_CODE) {
+            val callback = pendingActivityPermissionResult
+            pendingActivityPermissionResult = null
+            val granted = grantResults.isNotEmpty() &&
+                grantResults.all { it == PackageManager.PERMISSION_GRANTED }
+            callback?.success(granted)
+            return
+        }
+        if (requestCode == NOTIFICATION_PERMISSION_REQUEST_CODE) {
             return
         }
         if (requestCode != CALENDAR_PERMISSION_REQUEST_CODE) return

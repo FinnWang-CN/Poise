@@ -287,6 +287,8 @@ class AiConfig {
   }
 }
 
+typedef AiImageAttachment = ({String base64, String mimeType});
+
 class AiChatMessage {
   final String id;
   final String role; // 'user' | 'model'
@@ -297,6 +299,7 @@ class AiChatMessage {
   final String providerName;
   final bool isError;
   final bool hasImage;
+  final int imageCount;
   final Map<String, String> actionStatuses;
 
   const AiChatMessage({
@@ -309,6 +312,7 @@ class AiChatMessage {
     this.providerName = '',
     this.isError = false,
     this.hasImage = false,
+    this.imageCount = 0,
     this.actionStatuses = const {},
   });
 
@@ -318,6 +322,7 @@ class AiChatMessage {
     String? providerName,
     bool? isError,
     bool? hasImage,
+    int? imageCount,
     Map<String, String>? actionStatuses,
   }) => AiChatMessage(
     id: id,
@@ -329,6 +334,7 @@ class AiChatMessage {
     providerName: providerName ?? this.providerName,
     isError: isError ?? this.isError,
     hasImage: hasImage ?? this.hasImage,
+    imageCount: imageCount ?? this.imageCount,
     actionStatuses: actionStatuses ?? this.actionStatuses,
   );
 
@@ -342,6 +348,7 @@ class AiChatMessage {
     if (providerName.isNotEmpty) 'providerName': providerName,
     if (isError) 'isError': true,
     if (hasImage) 'hasImage': true,
+    if (imageCount > 1) 'imageCount': imageCount,
     if (actionStatuses.isNotEmpty) 'actionStatuses': actionStatuses,
   };
 
@@ -357,6 +364,8 @@ class AiChatMessage {
         }
       }
     }
+    final rawCount = (j['imageCount'] as num?)?.toInt() ?? 0;
+    final hasImg = j['hasImage'] == true || rawCount > 0;
     return AiChatMessage(
       id: j['id'] as String? ?? '${DateTime.now().microsecondsSinceEpoch}',
       role: j['role'] == 'user' ? 'user' : 'model',
@@ -366,7 +375,8 @@ class AiChatMessage {
       model: j['model'] as String? ?? defaultGeminiModel,
       providerName: j['providerName'] as String? ?? '',
       isError: j['isError'] as bool? ?? false,
-      hasImage: j['hasImage'] == true,
+      hasImage: hasImg,
+      imageCount: rawCount > 0 ? rawCount : (hasImg ? 1 : 0),
       actionStatuses: statuses,
     );
   }
@@ -985,12 +995,16 @@ System Calendar & Alarm Actions:
   Rules: max 10 items; "type" is "calendar_event" or "alarm"; "time" is 24-hour "HH:mm"; "date" is YYYY-MM-DD on or after $todayIso (required for one-time calendar events, optional for recurring); "repeatDays" uses ISO integers 1=Mon..7=Sun (empty or omitted for one-time); omit "repeatWeeks" for ongoing weekly schedules or set to 1 for next-week-only plans.
 
 Meal Logging Actions (poise-food):
-- Whenever the user shares a food/drink/nutrition-label photo OR asks to log/record a meal, read any visible calorie/nutrition labels directly (e.g. cup stickers or packaging; set "confidence":"high" when directly labeled) and include ONE fenced code block tagged ```poise-food at the end of your response:
+- Whenever the user shares food/drink/nutrition-label photo(s) OR asks to log/record a meal, read any visible calorie/nutrition labels directly (e.g. cup stickers or packaging; set "confidence":"high" when directly labeled) and include ONE fenced code block tagged ```poise-food at the end of your response:
   {"date":"$todayIso","meal":"breakfast","items":[{"name":"...","amount":1,"unit":"杯","kcal":40,"protein":null,"carbs":null,"fat":null,"fiber":null,"sodium":null,"potassium":null,"calcium":null,"vitC":null,"confidence":"high","note":"..."}],"notes":"..."}
   Rules:
   - "meal" is one of "breakfast", "lunch", "dinner", or "snack" (default to the user's request or appropriate meal).
+  - Multiple photos are attached in order (Image 1, Image 2, ...). Always interpret them together with the user's text description:
+    * BEFORE / AFTER COMPARISON (e.g. Image 1 is the meal before eating and Image 2 shows leftovers after eating): do NOT double-count them as two separate meals! Identify the full dish from the "before" image, compare what remains in the "after" image, estimate the ACTUAL consumed fraction, report kcal and macros for the CONSUMED portion ONLY, set "confidence":"medium" or "low", and clearly note the estimated eaten/leftover ratio in "note" and "notes".
+    * Dish + nutrition label: prefer exact label values for the consumed amount.
+    * Multiple angles of the same dish: do NOT double-count. Different dishes in separate photos: combine them cleanly.
   - Maximum 8 items. Do NOT include cups, wrappers, or table objects.
-  - All numeric nutrition values are TOTALS for the specified amount (not per 100g).
+  - All numeric nutrition values are TOTALS for the specified/consumed amount (not per 100g).
   - Unknown nutrients MUST be null (NEVER guess micronutrients as 0).
   - Never claim the meal is already saved; briefly let the user know they can review and confirm the meal card below.''';
 
@@ -1254,6 +1268,7 @@ class GeminiBodyService {
     required List<AiChatMessage> history,
     required String userMessage,
     FoodData? foodData,
+    List<AiImageAttachment>? images,
     String? imageBase64,
     String? imageMimeType,
     String? apiKeyOverride,
@@ -1261,20 +1276,42 @@ class GeminiBodyService {
     DateTime? now,
   }) async* {
     final trimmedMessage = userMessage.trim();
-    final hasImage = imageBase64 != null && imageBase64.isNotEmpty;
+    final attachedImages = <AiImageAttachment>[
+      if (images != null)
+        for (final img in images)
+          if (img.base64.isNotEmpty)
+            (
+              base64: img.base64,
+              mimeType:
+                  img.mimeType.trim().isEmpty
+                      ? 'image/jpeg'
+                      : img.mimeType.trim(),
+            ),
+      if ((images == null || images.isEmpty) &&
+          imageBase64 != null &&
+          imageBase64.isNotEmpty)
+        (
+          base64: imageBase64,
+          mimeType:
+              (imageMimeType == null || imageMimeType.trim().isEmpty)
+                  ? 'image/jpeg'
+                  : imageMimeType.trim(),
+        ),
+    ].take(kMaxMealPhotos).toList();
+    final hasImage = attachedImages.isNotEmpty;
     if (trimmedMessage.isEmpty && !hasImage) {
       throw const AiException('请输入想问的问题。');
     }
     final effectiveMessage =
         trimmedMessage.isEmpty
-            ? (english
-                ? 'Please identify the food in this photo and estimate calories and nutrition for meal logging.'
-                : '请识别照片里的食物或饮品（如有标签请直接读取热量），估算营养成分以便记餐。')
+            ? (attachedImages.length > 1
+                ? (english
+                    ? 'Please examine these ${attachedImages.length} photos in order, identify the food (avoid double-counting; if they show before/after eating, estimate only the consumed portion), and estimate calories and nutrition for meal logging.'
+                    : '请按顺序结合这 ${attachedImages.length} 张照片识别食物（避免重复计算；若是吃前吃后对比请按实际摄入估算），估算营养成分以便记餐。')
+                : (english
+                    ? 'Please identify the food in this photo and estimate calories and nutrition for meal logging.'
+                    : '请识别照片里的食物或饮品（如有标签请直接读取热量），估算营养成分以便记餐。'))
             : trimmedMessage;
-    final mime =
-        (imageMimeType == null || imageMimeType.trim().isEmpty)
-            ? 'image/jpeg'
-            : imageMimeType.trim();
     final config = configOverride ?? await loadConfig();
     final key =
         (apiKeyOverride ?? await loadApiKey(provider: config.provider))
@@ -1340,9 +1377,9 @@ class GeminiBodyService {
             'role': 'user',
             'parts': [
               {'text': effectiveMessage},
-              if (hasImage)
+              for (final img in attachedImages)
                 {
-                  'inlineData': {'mimeType': mime, 'data': imageBase64},
+                  'inlineData': {'mimeType': img.mimeType, 'data': img.base64},
                 },
             ],
           },
@@ -1373,10 +1410,13 @@ class GeminiBodyService {
                 hasImage
                     ? <Map<String, dynamic>>[
                       {'type': 'text', 'text': effectiveMessage},
-                      {
-                        'type': 'image_url',
-                        'image_url': {'url': 'data:$mime;base64,$imageBase64'},
-                      },
+                      for (final img in attachedImages)
+                        {
+                          'type': 'image_url',
+                          'image_url': {
+                            'url': 'data:${img.mimeType};base64,${img.base64}',
+                          },
+                        },
                     ]
                     : effectiveMessage,
           },
@@ -1466,13 +1506,36 @@ class GeminiBodyService {
     required MealType meal,
     required String description,
     required bool english,
+    List<AiImageAttachment>? images,
     String? imageBase64,
     String? imageMimeType,
     String? apiKeyOverride,
     AiConfig? configOverride,
   }) async {
     final trimmed = description.trim();
-    final hasImage = imageBase64 != null && imageBase64.isNotEmpty;
+    final attachedImages = <AiImageAttachment>[
+      if (images != null)
+        for (final img in images)
+          if (img.base64.isNotEmpty)
+            (
+              base64: img.base64,
+              mimeType:
+                  img.mimeType.trim().isEmpty
+                      ? 'image/jpeg'
+                      : img.mimeType.trim(),
+            ),
+      if ((images == null || images.isEmpty) &&
+          imageBase64 != null &&
+          imageBase64.isNotEmpty)
+        (
+          base64: imageBase64,
+          mimeType:
+              (imageMimeType == null || imageMimeType.trim().isEmpty)
+                  ? 'image/jpeg'
+                  : imageMimeType.trim(),
+        ),
+    ].take(kMaxMealPhotos).toList();
+    final hasImage = attachedImages.isNotEmpty;
     if (trimmed.isEmpty && !hasImage) {
       throw const AiException('请输入餐食描述或选择一张食物照片。');
     }
@@ -1492,24 +1555,26 @@ class GeminiBodyService {
     final langName = english ? 'English' : 'Simplified Chinese';
     final systemInstruction = '''
 You are a conservative nutrition logging assistant inside the Poise body journal app.
-Estimate the user's meal (${meal.name}) from the text description and/or photo.
+Estimate the user's meal (${meal.name}) from the text description and/or photo(s).
 Rules:
 1. Return STRICTLY valid JSON (no markdown commentary) with exactly two keys:
    {"items":[{"name":"...","amount":1,"unit":"碗","kcal":450,"protein":22,"carbs":55,"fat":14,"fiber":null,"sodium":null,"potassium":null,"calcium":null,"vitC":null,"confidence":"medium","note":""}],"notes":"..."}
 2. Maximum 8 food items. Do NOT include plates, wrappers, or table objects.
-3. All numeric nutrition values are TOTALS for the specified amount (not per 100g).
-4. If a nutrient cannot be reliably inferred from common food data or a visible label, output null. NEVER guess micronutrients as 0.
-5. Photos cannot be weighed. Use conservative single-serving estimates when no scale reference is given, set confidence to "low" or "medium", and note that portions should be checked before saving.
-6. Respond with food names, units, and notes in $langName.
-7. Output is for everyday food tracking only, not medical diagnosis.''';
+3. All numeric nutrition values are TOTALS for the specified/consumed amount (not per 100g).
+4. Multiple photos are attached in order (Image 1, Image 2, ...). Interpret them together with the user's description:
+   - BEFORE / AFTER COMPARISON (e.g. Image 1 is the meal before eating and Image 2 is leftovers after eating): do NOT double-count them as two meals. Identify the full dish from the "before" photo, compare the remaining portion in the "after" photo, estimate the ACTUAL consumed fraction, return calories and macros for the CONSUMED portion ONLY, set confidence to "low" or "medium", and clearly state the estimated eaten/leftover ratio in note/notes.
+   - Dish + nutrition label: prefer exact label values for the consumed amount.
+   - Different dishes across photos: combine them. Multiple angles of the same dish: avoid double-counting.
+5. If a nutrient cannot be reliably inferred from common food data or a visible label, output null. NEVER guess micronutrients as 0.
+6. Photos cannot be weighed. Use conservative estimates when no scale reference is given, set confidence to "low" or "medium", and note that portions should be checked before saving.
+7. Respond with food names, units, and notes in $langName.
+8. Output is for everyday food tracking only, not medical diagnosis.''';
     final userPrompt =
         trimmed.isEmpty
-            ? 'Please identify and estimate the food items in this photo.'
+            ? (attachedImages.length > 1
+                ? 'Please examine these ${attachedImages.length} photos in order and estimate the actual food consumed (avoid double-counting; if before/after eating, subtract leftovers).'
+                : 'Please identify and estimate the food items in this photo.')
             : trimmed;
-    final mime =
-        (imageMimeType == null || imageMimeType.trim().isEmpty)
-            ? 'image/jpeg'
-            : imageMimeType.trim();
 
     late final http.Response res;
     try {
@@ -1517,9 +1582,9 @@ Rules:
         final uri = Uri.parse('$baseUrl/v1beta/models/$model:generateContent');
         final parts = <Map<String, dynamic>>[
           {'text': userPrompt},
-          if (hasImage)
+          for (final img in attachedImages)
             {
-              'inlineData': {'mimeType': mime, 'data': imageBase64},
+              'inlineData': {'mimeType': img.mimeType, 'data': img.base64},
             },
         ];
         res = await _client
@@ -1551,10 +1616,13 @@ Rules:
             hasImage
                 ? <Map<String, dynamic>>[
                   {'type': 'text', 'text': userPrompt},
-                  {
-                    'type': 'image_url',
-                    'image_url': {'url': 'data:$mime;base64,$imageBase64'},
-                  },
+                  for (final img in attachedImages)
+                    {
+                      'type': 'image_url',
+                      'image_url': {
+                        'url': 'data:${img.mimeType};base64,${img.base64}',
+                      },
+                    },
                 ]
                 : userPrompt;
         res = await _client

@@ -429,6 +429,8 @@ double? _optDouble(Object? raw) {
   return parsed;
 }
 
+const int kMaxMealPhotos = 4;
+
 class FoodEntry {
   final String id;
   final String name;
@@ -448,7 +450,20 @@ class FoodEntry {
   final String confidence; // 'high' | 'medium' | 'low' | ''
   final String note;
   final bool fromAi;
-  final String? photoId;
+  final String? _photoId;
+  final List<String> _photoIds;
+
+  List<String> get photoIds {
+    if (_photoIds.isNotEmpty) return _photoIds;
+    final single = _photoId?.trim() ?? '';
+    return single.isEmpty ? const [] : [single];
+  }
+
+  String? get photoId {
+    if (_photoIds.isNotEmpty) return _photoIds.first;
+    final single = _photoId?.trim() ?? '';
+    return single.isEmpty ? null : single;
+  }
 
   const FoodEntry({
     required this.id,
@@ -468,8 +483,34 @@ class FoodEntry {
     this.confidence = '',
     this.note = '',
     this.fromAi = false,
-    this.photoId,
-  });
+    String? photoId,
+    List<String> photoIds = const [],
+  }) : _photoId = photoId,
+       _photoIds = photoIds;
+
+  static List<String> _normalizePhotoIds(
+    List<String>? photoIds,
+    String? singlePhotoId,
+  ) {
+    final result = <String>[];
+    void add(String? raw) {
+      final t = raw?.trim() ?? '';
+      if (t.isEmpty || result.contains(t) || result.length >= kMaxMealPhotos) {
+        return;
+      }
+      result.add(t);
+    }
+
+    if (photoIds != null) {
+      for (final id in photoIds) {
+        add(id);
+      }
+    }
+    if (result.isEmpty) {
+      add(singlePhotoId);
+    }
+    return List.unmodifiable(result);
+  }
 
   FoodEntry copyWith({
     String? id,
@@ -499,6 +540,7 @@ class FoodEntry {
     String? note,
     bool? fromAi,
     String? photoId,
+    List<String>? photoIds,
     bool clearPhotoId = false,
   }) => FoodEntry(
     id: id ?? this.id,
@@ -518,7 +560,10 @@ class FoodEntry {
     confidence: confidence ?? this.confidence,
     note: note ?? this.note,
     fromAi: fromAi ?? this.fromAi,
-    photoId: clearPhotoId ? null : (photoId ?? this.photoId),
+    photoIds:
+        clearPhotoId
+            ? const []
+            : _normalizePhotoIds(photoIds ?? this.photoIds, photoId),
   );
 
   Map<String, dynamic> toJson() => {
@@ -539,7 +584,7 @@ class FoodEntry {
     if (confidence.isNotEmpty) 'confidence': confidence,
     if (note.isNotEmpty) 'note': note,
     if (fromAi) 'fromAi': true,
-    if (photoId != null && photoId!.isNotEmpty) 'photoId': photoId,
+    if (photoIds.isNotEmpty) 'photoIds': photoIds,
   };
 
   factory FoodEntry.fromJson(Map<String, dynamic> j) {
@@ -551,14 +596,21 @@ class FoodEntry {
     final amountRaw = _optDouble(j['amount']) ?? 1.0;
     final amount = amountRaw <= 0 ? 1.0 : amountRaw.clamp(0.01, 10000.0);
     final rawPhotoId = (j['photoId'] as String? ?? '').trim();
+    final rawPhotoIds =
+        j['photoIds'] is List
+            ? (j['photoIds'] as List)
+                .whereType<String>()
+                .map((s) => s.trim())
+                .where((s) => s.isNotEmpty)
+                .toList()
+            : null;
+    final unitText = (j['unit'] as String? ?? '份').trim();
     return FoodEntry(
       id: id,
       name: name.length > 120 ? name.substring(0, 120) : name,
       meal: MealTypeInfo.fromName(j['meal'] as String?),
       amount: amount.toDouble(),
-      unit: (j['unit'] as String? ?? '份').trim().isEmpty
-          ? '份'
-          : (j['unit'] as String).trim(),
+      unit: unitText.isEmpty ? '份' : unitText,
       kcal: _optDouble(j['kcal']),
       protein: _optDouble(j['protein']),
       carbs: _optDouble(j['carbs']),
@@ -571,7 +623,7 @@ class FoodEntry {
       confidence: (j['confidence'] as String? ?? '').trim(),
       note: (j['note'] as String? ?? '').trim(),
       fromAi: j['fromAi'] == true,
-      photoId: rawPhotoId.isEmpty ? null : rawPhotoId,
+      photoIds: _normalizePhotoIds(rawPhotoIds, rawPhotoId.isEmpty ? null : rawPhotoId),
     );
   }
 }
