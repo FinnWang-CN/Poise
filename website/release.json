@@ -1,11 +1,16 @@
 {
-  "version": "0.9.15",
-  "size": "32.0 MB",
-  "sha256": "34e4a485417fca1c5e18fc2a6001f2c9c3763026be7b801fb043341e804afd0d",
-  "github": "https://github.com/FinnWang-CN/Poise/releases/download/v0.9.15/poise-0.9.15-arm64-v8a.apk",
-  "mirror": "https://gitcode.com/FinnWang/Poise/releases/download/v0.9.15/poise-0.9.15-arm64-v8a.apk",
+  "version": "0.9.16",
+  "size": "32.4 MB",
+  "sha256": "1b3a7345ce549c6265427f85b46b2aa4af5d481cb0c5897a2fd6962015e4aa4e",
+  "github": "https://github.com/FinnWang-CN/Poise/releases/download/v0.9.16/poise-0.9.16-arm64-v8a.apk",
+  "mirror": "https://gitcode.com/FinnWang/Poise/releases/download/v0.9.16/poise-0.9.16-arm64-v8a.apk",
   "iosGithub": "https://github.com/FinnWang-CN/Poise/releases/download/v0.9.15/poise-0.9.15-unsigned.ipa",
   "iosMirror": "https://gitcode.com/FinnWang/Poise/releases/download/v0.9.15/poise-0.9.15-unsigned.ipa",
   "iosSize": "21.8 MB",
-  "iosSha256": "d27ad53fe37a91c742bebcb82c54968c2e43959befcb4b70726ea8ec6db03728"
+  "iosSha256": "d27ad53fe37a91c742bebcb82c54968c2e43959befcb4b70726ea8ec6db03728",
+  "sizeV7": "30.4 MB",
+  "sha256V7": "a584264b442fb39b98ab18f1a46cb28c8bd786477931ac009a4ce86cea40bcb8",
+  "githubV7": "https://github.com/FinnWang-CN/Poise/releases/download/v0.9.16/poise-0.9.16-armeabi-v7a.apk",
+  "mirrorV7": "https://gitcode.com/FinnWang/Poise/releases/download/v0.9.16/poise-0.9.16-armeabi-v7a.apk",
+  "notes": "- Release v0.9.16: add activity & steps tracking, multi-photo meal logging, and GitCode/GitHub auto-update"
 }
