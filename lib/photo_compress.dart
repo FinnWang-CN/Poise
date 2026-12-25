@@ -94,3 +94,50 @@ Future<PreparedAiPhoto> preparePhotoForAi({
   }
   throw const FormatException('图片过大且未能压缩，请换一张较小的照片重试。');
 }
+
+/// Downscales a meal photo for persistent local storage so thumbnails and
+/// full-screen previews stay fast without bloating storage.
+Future<Uint8List> prepareMealPhotoForStorage(
+  Uint8List bytes, {
+  bool compactForWeb = false,
+}) async {
+  if (bytes.isEmpty) return bytes;
+  final passthroughLimit = compactForWeb ? 50 * 1024 : 220 * 1024;
+  if (bytes.length <= passthroughLimit) {
+    return bytes;
+  }
+
+  final targetWidths = compactForWeb ? const [360, 280, 220] : const [720, 560, 420];
+  final budgetBytes = compactForWeb ? 65 * 1024 : 260 * 1024;
+  Uint8List? smallest;
+
+  for (final targetWidth in targetWidths) {
+    ui.Codec? codec;
+    ui.Image? image;
+    try {
+      codec = await ui.instantiateImageCodec(
+        bytes,
+        targetWidth: targetWidth,
+      );
+      final frame = await codec.getNextFrame();
+      image = frame.image;
+      final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+      if (byteData != null) {
+        final outBytes = byteData.buffer.asUint8List();
+        if (smallest == null || outBytes.length < smallest.length) {
+          smallest = outBytes;
+        }
+        if (outBytes.length <= budgetBytes) {
+          return outBytes;
+        }
+      }
+    } catch (_) {
+      break;
+    } finally {
+      image?.dispose();
+      codec?.dispose();
+    }
+  }
+
+  return smallest ?? bytes;
+}

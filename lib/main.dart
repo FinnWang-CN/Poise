@@ -12,6 +12,7 @@ import 'comparison_page.dart';
 import 'food_ai_sheet.dart';
 import 'food_charts.dart';
 import 'food_page.dart';
+import 'meal_photo_store.dart';
 import 'nutrition_core.dart';
 import 'record_detail_page.dart';
 import 'support_author.dart';
@@ -427,9 +428,16 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   }
 
   Future<void> _saveFoodData(FoodData next) async {
+    final previous = _foodData;
     setState(() => _foodData = next);
     try {
       await _foodStore.save(next);
+      final removed = collectReferencedMealPhotoIds(
+        previous,
+      ).difference(collectReferencedMealPhotoIds(next));
+      if (removed.isNotEmpty) {
+        unawaited(MealPhotoStore.instance.deletePhotos(removed));
+      }
     } catch (_) {
       message('饮食数据保存失败，请检查设备存储后重试');
     }

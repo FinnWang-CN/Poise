@@ -10,6 +10,7 @@ import 'ai_service.dart';
 import 'design.dart';
 import 'form_sheet.dart';
 import 'language.dart';
+import 'meal_photo_store.dart';
 import 'nutrition_core.dart';
 import 'photo_compress.dart';
 
@@ -133,6 +134,7 @@ class _AiFoodEstimateSheetState extends State<_AiFoodEstimateSheet> {
   String? _imageName;
   bool _imageCompressed = false;
   bool _loading = false;
+  bool _saving = false;
   bool _saveToFavorites = false;
   String? _error;
   String _draftNotes = '';
@@ -241,7 +243,8 @@ class _AiFoodEstimateSheetState extends State<_AiFoodEstimateSheet> {
     });
   }
 
-  void _confirmSave() {
+  Future<void> _confirmSave() async {
+    if (_saving) return;
     final rows = _rows;
     if (rows == null) return;
     final picked =
@@ -250,8 +253,18 @@ class _AiFoodEstimateSheetState extends State<_AiFoodEstimateSheet> {
       setState(() => _error = '请至少勾选一项食物。');
       return;
     }
+    setState(() => _saving = true);
+    String? savedPhotoId;
+    if (_imageBytes != null) {
+      savedPhotoId = await MealPhotoStore.instance.savePhoto(_imageBytes!);
+    }
+    if (!mounted) return;
+    final entries =
+        savedPhotoId == null
+            ? picked
+            : picked.map((e) => e.copyWith(photoId: savedPhotoId)).toList();
     Navigator.of(context).pop(
-      AiFoodSheetResult(entries: picked, saveToFavorites: _saveToFavorites),
+      AiFoodSheetResult(entries: entries, saveToFavorites: _saveToFavorites),
     );
   }
 
@@ -282,7 +295,7 @@ class _AiFoodEstimateSheetState extends State<_AiFoodEstimateSheet> {
                 ),
                 TextButton(
                   key: const ValueKey('ai-food-confirm-save'),
-                  onPressed: _confirmSave,
+                  onPressed: _saving ? null : _confirmSave,
                   style: TextButton.styleFrom(
                     textStyle: const TextStyle(
                       fontFamily: 'NotoSansSC',

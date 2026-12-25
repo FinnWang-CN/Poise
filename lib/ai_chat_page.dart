@@ -12,6 +12,7 @@ import 'ai_scheduler.dart';
 import 'ai_service.dart';
 import 'design.dart';
 import 'language.dart';
+import 'meal_photo_store.dart';
 import 'model.dart';
 import 'nutrition_core.dart';
 import 'photo_compress.dart';
@@ -1879,7 +1880,29 @@ class _AiChatPageState extends State<AiChatPage> {
       setState(() => _busyActionKeys.add(batchKey));
       var ok = false;
       try {
-        ok = await widget.onSaveFoodEntries!(targetDate, selectedItems);
+        String? savedPhotoId;
+        final msgIdx = _messages.indexWhere((m) => m.id == msg.id);
+        if (msgIdx > 0) {
+          for (var k = msgIdx - 1; k >= 0; k--) {
+            final prev = _messages[k];
+            if (prev.role == 'user') {
+              final photoBytes = _sentImageThumbs[prev.id];
+              if (photoBytes != null && photoBytes.isNotEmpty) {
+                savedPhotoId = await MealPhotoStore.instance.savePhoto(
+                  photoBytes,
+                );
+              }
+              break;
+            }
+          }
+        }
+        final entriesToSave =
+            savedPhotoId == null
+                ? selectedItems
+                : selectedItems
+                    .map((e) => e.copyWith(photoId: savedPhotoId))
+                    .toList();
+        ok = await widget.onSaveFoodEntries!(targetDate, entriesToSave);
       } catch (_) {
         ok = false;
       } finally {

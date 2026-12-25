@@ -448,6 +448,7 @@ class FoodEntry {
   final String confidence; // 'high' | 'medium' | 'low' | ''
   final String note;
   final bool fromAi;
+  final String? photoId;
 
   const FoodEntry({
     required this.id,
@@ -467,6 +468,7 @@ class FoodEntry {
     this.confidence = '',
     this.note = '',
     this.fromAi = false,
+    this.photoId,
   });
 
   FoodEntry copyWith({
@@ -496,6 +498,8 @@ class FoodEntry {
     String? confidence,
     String? note,
     bool? fromAi,
+    String? photoId,
+    bool clearPhotoId = false,
   }) => FoodEntry(
     id: id ?? this.id,
     name: name ?? this.name,
@@ -514,6 +518,7 @@ class FoodEntry {
     confidence: confidence ?? this.confidence,
     note: note ?? this.note,
     fromAi: fromAi ?? this.fromAi,
+    photoId: clearPhotoId ? null : (photoId ?? this.photoId),
   );
 
   Map<String, dynamic> toJson() => {
@@ -534,6 +539,7 @@ class FoodEntry {
     if (confidence.isNotEmpty) 'confidence': confidence,
     if (note.isNotEmpty) 'note': note,
     if (fromAi) 'fromAi': true,
+    if (photoId != null && photoId!.isNotEmpty) 'photoId': photoId,
   };
 
   factory FoodEntry.fromJson(Map<String, dynamic> j) {
@@ -544,6 +550,7 @@ class FoodEntry {
     }
     final amountRaw = _optDouble(j['amount']) ?? 1.0;
     final amount = amountRaw <= 0 ? 1.0 : amountRaw.clamp(0.01, 10000.0);
+    final rawPhotoId = (j['photoId'] as String? ?? '').trim();
     return FoodEntry(
       id: id,
       name: name.length > 120 ? name.substring(0, 120) : name,
@@ -564,6 +571,7 @@ class FoodEntry {
       confidence: (j['confidence'] as String? ?? '').trim(),
       note: (j['note'] as String? ?? '').trim(),
       fromAi: j['fromAi'] == true,
+      photoId: rawPhotoId.isEmpty ? null : rawPhotoId,
     );
   }
 }
@@ -765,7 +773,10 @@ class FoodData {
   FoodData withFavorite(FoodEntry entry) {
     final normalizedName = entry.name.trim().toLowerCase();
     final next = [
-      entry.copyWith(id: 'fav-${DateTime.now().microsecondsSinceEpoch}'),
+      entry.copyWith(
+        id: 'fav-${DateTime.now().microsecondsSinceEpoch}',
+        clearPhotoId: true,
+      ),
       ...favorites.where((f) => f.name.trim().toLowerCase() != normalizedName),
     ];
     return FoodData(

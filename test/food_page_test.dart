@@ -1,11 +1,14 @@
 import 'dart:convert';
+import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:bodylog/ai_chat_page.dart';
 import 'package:bodylog/ai_service.dart';
 import 'package:bodylog/design.dart';
 import 'package:bodylog/food_page.dart';
 import 'package:bodylog/language.dart';
 import 'package:bodylog/main.dart';
+import 'package:bodylog/meal_photo_store.dart';
 import 'package:bodylog/model.dart';
 import 'package:bodylog/nutrition_core.dart';
 import 'package:bodylog/photo_compress.dart';
@@ -512,6 +515,248 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('记录身体变化'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  // Valid 1x1 PNG bytes — instant in FakeAsync widget tests (avoids toByteData hang).
+  final testPngBytes = base64Decode(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  );
+  Future<Uint8List> makeTestPng({int size = 64}) async => testPngBytes;
+
+  test('FoodEntry JSON round-trip preserves photoId and favorite clears it', () {
+    const withPhoto = FoodEntry(
+      id: 'f-1',
+      name: '拿铁咖啡',
+      meal: MealType.breakfast,
+      kcal: 120,
+      photoId: 'mp-123.img',
+    );
+    final restored = FoodEntry.fromJson(withPhoto.toJson());
+    expect(restored.photoId, 'mp-123.img');
+
+    const withoutPhoto = FoodEntry(
+      id: 'f-2',
+      name: '水煮蛋',
+      meal: MealType.breakfast,
+      kcal: 70,
+    );
+    expect(withoutPhoto.toJson().containsKey('photoId'), isFalse);
+    expect(FoodEntry.fromJson(withoutPhoto.toJson()).photoId, isNull);
+
+    final favData = FoodData().withFavorite(withPhoto);
+    expect(favData.favorites.single.photoId, isNull);
+  });
+
+  test('MealPhotoStore save, peek, load, and delete lifecycle', () async {
+    SharedPreferences.setMockInitialValues({});
+    MealPhotoStore.instance.resetForTest();
+    final png = await makeTestPng(size: 48);
+
+    final id = await MealPhotoStore.instance.savePhoto(png);
+    expect(id, isNotNull);
+    expect(MealPhotoStore.instance.peekCached(id), isNotNull);
+
+    MealPhotoStore.instance.resetForTest();
+    final reloaded = await MealPhotoStore.instance.loadPhoto(id);
+    expect(reloaded, equals(png));
+
+    await MealPhotoStore.instance.deletePhotos([id!]);
+    expect(MealPhotoStore.instance.peekCached(id), isNull);
+    expect(await MealPhotoStore.instance.loadPhoto(id), isNull);
+  });
+
+  testWidgets(
+    'Manual meal entry attaches photo, shows thumb, opens viewer, and deletes photo',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      MealPhotoStore.instance.resetForTest();
+      final png = await makeTestPng(size: 64);
+      var foodData = FoodData();
+
+      final ai = GeminiBodyService(vault: _MemVault(null));
+      addTearDown(ai.dispose);
+
+      await tester.pumpWidget(
+        StatefulBuilder(
+          builder: (context, setState) {
+            return MaterialApp(
+              theme: appleTheme(),
+              locale: const Locale('zh'),
+              supportedLocales: const [Locale('zh'), Locale('en')],
+              localizationsDelegates: GlobalMaterialLocalizations.delegates,
+              home: Scaffold(
+                body: FoodPage(
+                  bodyData: BodyData(height: 170, goal: 65),
+                  foodData: foodData,
+                  aiService: ai,
+                  onSave: (next) async {
+                    final prev = foodData;
+                    setState(() => foodData = next);
+                    final removed = collectReferencedMealPhotoIds(
+                      prev,
+                    ).difference(collectReferencedMealPhotoIds(next));
+                    if (removed.isNotEmpty) {
+                      await MealPhotoStore.instance.deletePhotos(removed);
+                    }
+                  },
+                  pickPhotoOverride:
+                      () async => (
+                        bytes: png,
+                        name: 'breakfast.png',
+                        extension: 'png',
+                      ),
+                ),
+              ),
+            );
+          },
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.text('手动添加'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('food-entry-pick-photo')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('food-entry-name')),
+        '燕麦拿铁',
+      );
+      await tester.enterText(
+        find.byKey(const ValueKey('food-entry-kcal')),
+        '180',
+      );
+      await tester.tap(find.byKey(const ValueKey('food-entry-save')));
+      await tester.pumpAndSettle();
+
+      final savedEntry = foodData.days.values.single.entries.single;
+      final savedPhotoId = savedEntry.photoId;
+      expect(savedPhotoId, isNotNull);
+
+      final thumbFinder = find.byKey(
+        ValueKey('meal-photo-thumb-$savedPhotoId'),
+      );
+      await tester.scrollUntilVisible(
+        thumbFinder,
+        120,
+        scrollable: find.byType(Scrollable).first,
+      );
+      expect(thumbFinder, findsOneWidget);
+      await tester.ensureVisible(thumbFinder);
+      await tester.pumpAndSettle();
+
+      // Tap thumbnail -> opens full-screen viewer.
+      await tester.tap(thumbFinder);
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('meal-photo-viewer-close')),
+        findsOneWidget,
+      );
+      await tester.tap(find.byKey(const ValueKey('meal-photo-viewer-close')));
+      await tester.pumpAndSettle();
+
+      // Edit & delete meal -> removes photo from MealPhotoStore.
+      await tester.tap(find.text('燕麦拿铁'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('删除'));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 2));
+      expect(foodData.totalEntries, 0);
+      expect(await MealPhotoStore.instance.loadPhoto(savedPhotoId), isNull);
+    },
+  );
+
+  testWidgets(
+    'AI chat photo meal confirmation attaches photoId to saved entries',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      MealPhotoStore.instance.resetForTest();
+      final png = await makeTestPng(size: 64);
+
+      final client = MockClient((req) async {
+        final sse = [
+          'data: ${jsonEncode({
+            'candidates': [
+              {
+                'content': {
+                  'parts': [
+                    {
+                      'text':
+                          '已识别：\n```poise-food\n{"meal":"breakfast","items":[{"name":"加浓美式","amount":1,"unit":"杯","kcal":40,"protein":2,"carbs":3,"fat":2,"confidence":"medium"}]}\n```',
+                    },
+                  ],
+                },
+              },
+            ],
+          })}',
+          'data: [DONE]',
+        ].join('\n\n');
+        return http.Response(
+          sse,
+          200,
+          headers: {'content-type': 'text/event-stream; charset=utf-8'},
+        );
+      });
+      final ai = GeminiBodyService(
+        client: client,
+        vault: _MemVault('demo-key'),
+      );
+      addTearDown(ai.dispose);
+      await ai.saveConfig(
+        const AiConfig(
+          provider: AiProvider.gemini,
+          model: 'gemini-2.5-flash',
+        ),
+      );
+
+      final savedEntries = <FoodEntry>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: appleTheme(),
+          locale: const Locale('zh'),
+          supportedLocales: const [Locale('zh'), Locale('en')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          home: AiChatPage(
+            data: BodyData(height: 170, goal: 65),
+            service: ai,
+            pickPhotoOverride:
+                () async => (
+                  bytes: png,
+                  name: 'coffee.png',
+                  extension: 'png',
+                ),
+            onSaveFoodEntries: (day, entries) async {
+              savedEntries.addAll(entries);
+              return true;
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('ai-chat-pick-photo')));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('ai-chat-input')),
+        '记录这杯咖啡',
+      );
+      await tester.tap(find.byKey(const ValueKey('ai-chat-send')));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 200));
+
+      final confirmBtn = find.text('确认写入饮食记录');
+      expect(confirmBtn, findsOneWidget);
+      await tester.ensureVisible(confirmBtn);
+      await tester.tap(confirmBtn);
+      await tester.pumpAndSettle();
+
+      expect(savedEntries, hasLength(1));
+      expect(savedEntries.single.name, '加浓美式');
+      expect(savedEntries.single.photoId, isNotNull);
+      expect(
+        await MealPhotoStore.instance.loadPhoto(savedEntries.single.photoId),
+        equals(png),
+      );
     },
   );
 }

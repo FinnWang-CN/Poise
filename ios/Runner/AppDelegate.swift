@@ -20,6 +20,8 @@ import UIKit
         switch call.method {
         case "getAppVersion":
           result(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String)
+        case "getDocumentsDir":
+          result(NSSearchPathForDirectoriesInDomains(.documentDirectory, .userDomainMask, true).first)
         default:
           result(FlutterMethodNotImplemented)
         }

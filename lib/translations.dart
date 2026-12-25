@@ -941,6 +941,10 @@ const translations = <String, String>{
   "添加食物照片": "Add meal photo",
   "更换照片": "Change photo",
   "移除照片": "Remove photo",
+  "餐食照片": "Meal photo",
+  "添加照片": "Add photo",
+  "查看餐食照片": "View meal photo",
+  "照片未找到或已清理": "Photo unavailable",
   "已选择照片": "Photo selected",
   "AI 估算结果会先展示给你核对与修改，确认后才会保存。未知营养素保持为空，不会当作 0。":
       "AI estimates appear for your review before saving. Unknown nutrients stay blank, never zero.",

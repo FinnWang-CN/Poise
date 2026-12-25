@@ -1,5 +1,7 @@
 import 'dart:math' as math;
+import 'dart:typed_data';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 
@@ -9,18 +11,23 @@ import 'food_ai_sheet.dart';
 import 'food_charts.dart';
 import 'form_sheet.dart';
 import 'language.dart';
+import 'meal_photo_store.dart';
 import 'model.dart';
 import 'nutrition_core.dart';
+import 'photo_compress.dart';
 
 Future<({FoodEntry entry, bool saveToFavorites})?> showManualFoodEntrySheet({
   required BuildContext context,
   MealType? initialMeal,
   FoodEntry? existing,
+  Future<({Uint8List bytes, String name, String? extension})?> Function()?
+  pickPhotoOverride,
 }) async {
   final result = await _showFoodEntrySheetInternal(
     context: context,
     existing: existing,
     initialMeal: initialMeal ?? MealType.breakfast,
+    pickPhotoOverride: pickPhotoOverride,
   );
   if (result is (FoodEntry, bool)) {
     return (entry: result.$1, saveToFavorites: result.$2);
@@ -32,6 +39,8 @@ Future<Object?> _showFoodEntrySheetInternal({
   required BuildContext context,
   required MealType initialMeal,
   FoodEntry? existing,
+  Future<({Uint8List bytes, String name, String? extension})?> Function()?
+  pickPhotoOverride,
 }) async {
   final nameCtrl = TextEditingController(text: existing?.name ?? '');
   final amountCtrl = TextEditingController(
@@ -63,6 +72,10 @@ Future<Object?> _showFoodEntrySheetInternal({
   );
   var meal = existing?.meal ?? initialMeal;
   var addFav = false;
+  var saving = false;
+  String? currentPhotoId = existing?.photoId;
+  Uint8List? pendingPhotoBytes;
+  String? photoError;
   final formKey = GlobalKey<FormState>();
 
   double? parseOpt(String raw) {
@@ -103,35 +116,46 @@ Future<Object?> _showFoodEntrySheetInternal({
                   ),
                   TextButton(
                     key: const ValueKey('food-entry-save'),
-                    onPressed: () {
-                      if (!formKey.currentState!.validate()) return;
-                      final amount = parseOpt(amountCtrl.text) ?? 1.0;
-                      final entry = FoodEntry(
-                        id:
-                            existing?.id ??
-                            'food-${DateTime.now().microsecondsSinceEpoch}-${math.Random().nextInt(1 << 20)}',
-                        name: nameCtrl.text.trim(),
-                        meal: meal,
-                        amount: amount <= 0 ? 1.0 : amount,
-                        unit:
-                            unitCtrl.text.trim().isEmpty
-                                ? '份'
-                                : unitCtrl.text.trim(),
-                        kcal: parseOpt(kcalCtrl.text),
-                        protein: parseOpt(proCtrl.text),
-                        carbs: parseOpt(carbCtrl.text),
-                        fat: parseOpt(fatCtrl.text),
-                        fiber: parseOpt(fiberCtrl.text),
-                        sodium: parseOpt(sodiumCtrl.text),
-                        potassium: existing?.potassium,
-                        calcium: existing?.calcium,
-                        vitC: existing?.vitC,
-                        confidence: existing?.confidence ?? '',
-                        note: existing?.note ?? '',
-                        fromAi: existing?.fromAi ?? false,
-                      );
-                      Navigator.pop(c, (entry, addFav));
-                    },
+                    onPressed:
+                        saving
+                            ? null
+                            : () async {
+                              if (!formKey.currentState!.validate()) return;
+                              setSheet(() => saving = true);
+                              String? resolvedPhotoId = currentPhotoId;
+                              if (pendingPhotoBytes != null) {
+                                resolvedPhotoId = await MealPhotoStore.instance
+                                    .savePhoto(pendingPhotoBytes!);
+                              }
+                              if (!c.mounted) return;
+                              final amount = parseOpt(amountCtrl.text) ?? 1.0;
+                              final entry = FoodEntry(
+                                id:
+                                    existing?.id ??
+                                    'food-${DateTime.now().microsecondsSinceEpoch}-${math.Random().nextInt(1 << 20)}',
+                                name: nameCtrl.text.trim(),
+                                meal: meal,
+                                amount: amount <= 0 ? 1.0 : amount,
+                                unit:
+                                    unitCtrl.text.trim().isEmpty
+                                        ? '份'
+                                        : unitCtrl.text.trim(),
+                                kcal: parseOpt(kcalCtrl.text),
+                                protein: parseOpt(proCtrl.text),
+                                carbs: parseOpt(carbCtrl.text),
+                                fat: parseOpt(fatCtrl.text),
+                                fiber: parseOpt(fiberCtrl.text),
+                                sodium: parseOpt(sodiumCtrl.text),
+                                potassium: existing?.potassium,
+                                calcium: existing?.calcium,
+                                vitC: existing?.vitC,
+                                confidence: existing?.confidence ?? '',
+                                note: existing?.note ?? '',
+                                fromAi: existing?.fromAi ?? false,
+                                photoId: resolvedPhotoId,
+                              );
+                              Navigator.pop(c, (entry, addFav));
+                            },
                     style: TextButton.styleFrom(
                       textStyle: const TextStyle(
                         fontFamily: 'NotoSansSC',
@@ -161,6 +185,156 @@ Future<Object?> _showFoodEntrySheetInternal({
                                 visualDensity: VisualDensity.compact,
                               ),
                           ],
+                        ),
+                        const SizedBox(height: 12),
+                        Builder(
+                          builder: (ctx) {
+                            final p = paletteOf(ctx);
+                            final hasPhoto =
+                                pendingPhotoBytes != null ||
+                                (currentPhotoId != null &&
+                                    currentPhotoId!.isNotEmpty);
+                            Future<void> pickPhoto() async {
+                              try {
+                                Uint8List? bytes;
+                                String? ext;
+                                if (pickPhotoOverride != null) {
+                                  final picked = await pickPhotoOverride();
+                                  if (picked == null) return;
+                                  bytes = picked.bytes;
+                                  ext = picked.extension;
+                                } else {
+                                  final picked = await FilePicker.platform
+                                      .pickFiles(
+                                        type: FileType.image,
+                                        withData: true,
+                                      );
+                                  if (picked == null || picked.files.isEmpty) {
+                                    return;
+                                  }
+                                  bytes = picked.files.first.bytes;
+                                  ext = picked.files.first.extension;
+                                }
+                                if (bytes == null || bytes.isEmpty) {
+                                  setSheet(
+                                    () => photoError = '未能读取所选图片，请换一张重试。',
+                                  );
+                                  return;
+                                }
+                                final prepared = await preparePhotoForAi(
+                                  bytes: bytes,
+                                  extension: ext,
+                                );
+                                if (!c.mounted) return;
+                                setSheet(() {
+                                  pendingPhotoBytes = prepared.bytes;
+                                  photoError = null;
+                                });
+                              } on FormatException catch (e) {
+                                if (!c.mounted) return;
+                                setSheet(() => photoError = e.message);
+                              } catch (_) {
+                                if (!c.mounted) return;
+                                setSheet(
+                                  () => photoError = '选择图片失败，请稍后重试。',
+                                );
+                              }
+                            }
+
+                            return Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Row(
+                                  children: [
+                                    if (pendingPhotoBytes != null) ...[
+                                      ClipRRect(
+                                        borderRadius: BorderRadius.circular(10),
+                                        child: Image.memory(
+                                          pendingPhotoBytes!,
+                                          width: 48,
+                                          height: 48,
+                                          fit: BoxFit.cover,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                    ] else if (currentPhotoId != null &&
+                                        currentPhotoId!.isNotEmpty) ...[
+                                      MealPhotoThumb(
+                                        photoId: currentPhotoId!,
+                                        size: 48,
+                                        onTap:
+                                            () => showMealPhotoViewer(
+                                              ctx,
+                                              photoId: currentPhotoId!,
+                                              title: nameCtrl.text.trim(),
+                                            ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                    ],
+                                    OutlinedButton.icon(
+                                      key: const ValueKey(
+                                        'food-entry-pick-photo',
+                                      ),
+                                      onPressed: saving ? null : pickPhoto,
+                                      style: OutlinedButton.styleFrom(
+                                        visualDensity: VisualDensity.compact,
+                                        minimumSize: const Size(0, 34),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 12,
+                                          vertical: 6,
+                                        ),
+                                      ),
+                                      icon: const Icon(
+                                        CupertinoIcons.photo,
+                                        size: 15,
+                                      ),
+                                      label: Text(
+                                        tr(
+                                          ctx,
+                                          hasPhoto ? '更换照片' : '添加照片',
+                                        ),
+                                        style: const TextStyle(fontSize: 12.5),
+                                      ),
+                                    ),
+                                    if (hasPhoto) ...[
+                                      const SizedBox(width: 4),
+                                      IconButton(
+                                        key: const ValueKey(
+                                          'food-entry-remove-photo',
+                                        ),
+                                        tooltip: tr(ctx, '移除照片'),
+                                        visualDensity: VisualDensity.compact,
+                                        onPressed:
+                                            saving
+                                                ? null
+                                                : () => setSheet(() {
+                                                  pendingPhotoBytes = null;
+                                                  currentPhotoId = null;
+                                                  photoError = null;
+                                                }),
+                                        icon: Icon(
+                                          CupertinoIcons.xmark_circle,
+                                          size: 19,
+                                          color: p.secondary,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                                if (photoError != null) ...[
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    tr(ctx, photoError!),
+                                    style: const TextStyle(
+                                      color: Colors.red,
+                                      fontSize: 12,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            );
+                          },
                         ),
                         const SizedBox(height: 12),
                         TextFormField(
@@ -348,6 +522,8 @@ class FoodPage extends StatefulWidget {
   final VoidCallback? onOpenProfile;
   final DateTime? focusedDay;
   final int focusVersion;
+  final Future<({Uint8List bytes, String name, String? extension})?> Function()?
+  pickPhotoOverride;
 
   const FoodPage({
     super.key,
@@ -359,6 +535,7 @@ class FoodPage extends StatefulWidget {
     this.onOpenProfile,
     this.focusedDay,
     this.focusVersion = 0,
+    this.pickPhotoOverride,
   });
 
   @override
@@ -448,6 +625,7 @@ class _FoodPageState extends State<FoodPage> {
       context: context,
       existing: existing,
       initialMeal: initialMeal ?? _defaultMealForNow(),
+      pickPhotoOverride: widget.pickPhotoOverride,
     );
     if (result == null || !mounted) return;
     if (result == 'delete' && existing != null) {
@@ -544,6 +722,7 @@ class _FoodPageState extends State<FoodPage> {
                                         'food-${DateTime.now().microsecondsSinceEpoch}-$i',
                                     meal: _defaultMealForNow(),
                                     fromAi: false,
+                                    clearPhotoId: true,
                                   );
                                   await _updateDay(
                                     _log.copyWith(
@@ -579,7 +758,10 @@ class _FoodPageState extends State<FoodPage> {
     final stamp = DateTime.now().microsecondsSinceEpoch;
     final copies = [
       for (var i = 0; i < prevLog.entries.length; i++)
-        prevLog.entries[i].copyWith(id: 'copy-$stamp-$i'),
+        prevLog.entries[i].copyWith(
+          id: 'copy-$stamp-$i',
+          clearPhotoId: true,
+        ),
     ];
     await _updateDay(_log.copyWith(entries: [..._log.entries, ...copies]));
     if (!mounted) return;
@@ -1195,6 +1377,20 @@ class _FoodPageState extends State<FoodPage> {
                     padding: const EdgeInsets.symmetric(vertical: 8),
                     child: Row(
                       children: [
+                        if (items[i].photoId != null &&
+                            items[i].photoId!.isNotEmpty) ...[
+                          MealPhotoThumb(
+                            photoId: items[i].photoId!,
+                            size: 46,
+                            onTap:
+                                () => showMealPhotoViewer(
+                                  context,
+                                  photoId: items[i].photoId!,
+                                  title: items[i].name,
+                                ),
+                          ),
+                          const SizedBox(width: 10),
+                        ],
                         Expanded(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,

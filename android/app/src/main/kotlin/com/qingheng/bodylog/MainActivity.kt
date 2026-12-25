@@ -85,6 +85,7 @@ class MainActivity : FlutterFragmentActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "getAppVersion" -> result.success(readAppVersion())
+                    "getDocumentsDir" -> result.success(filesDir.absolutePath)
                     else -> result.notImplemented()
                 }
             }
