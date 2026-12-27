@@ -1,16 +1,16 @@
 {
-  "version": "0.9.19",
+  "version": "0.9.20",
   "size": "32.5 MB",
-  "sha256": "9a2e9447cd33b620e224d7de004101a117825529e00a21e89bdd3e6ec238afb9",
-  "github": "https://github.com/FinnWang-CN/Poise/releases/download/v0.9.19/poise-0.9.19-arm64-v8a.apk",
-  "mirror": "https://gitcode.com/FinnWang/Poise/releases/download/v0.9.19/poise-0.9.19-arm64-v8a.apk",
+  "sha256": "fe4c62071ffa281a3bbf2aea0b0ec50408ce8387e04c6e50817a2b0e6153af7e",
+  "github": "https://github.com/FinnWang-CN/Poise/releases/download/v0.9.20/poise-0.9.20-arm64-v8a.apk",
+  "mirror": "https://gitcode.com/FinnWang/Poise/releases/download/v0.9.20/poise-0.9.20-arm64-v8a.apk",
   "iosGithub": "https://github.com/FinnWang-CN/Poise/releases/download/v0.9.19/poise-0.9.19-unsigned.ipa",
   "iosMirror": "https://gitcode.com/FinnWang/Poise/releases/download/v0.9.19/poise-0.9.19-unsigned.ipa",
   "iosSize": "22.0 MB",
   "iosSha256": "e618390672c85225e1adff35c937589f380ff143f33dd66d7add2bce84f2385c",
   "sizeV7": "30.5 MB",
-  "sha256V7": "9750dabca1b84aae5ae3eb42dc7d192b26ac195dd78a0a6fb939c6840cce1e43",
-  "githubV7": "https://github.com/FinnWang-CN/Poise/releases/download/v0.9.19/poise-0.9.19-armeabi-v7a.apk",
-  "mirrorV7": "https://gitcode.com/FinnWang/Poise/releases/download/v0.9.19/poise-0.9.19-armeabi-v7a.apk",
-  "notes": "- Release v0.9.19: redesign Trends, Food, and AI pages with unified health-app typography and layout"
+  "sha256V7": "7d98e436fe588c9d33a5da718132b016d58c6df2cbe1afb3efab13312059d687",
+  "githubV7": "https://github.com/FinnWang-CN/Poise/releases/download/v0.9.20/poise-0.9.20-armeabi-v7a.apk",
+  "mirrorV7": "https://gitcode.com/FinnWang/Poise/releases/download/v0.9.20/poise-0.9.20-armeabi-v7a.apk",
+  "notes": "- Release v0.9.20: unify emerald brand styling, QR footers, and layout across all 4 shareable posters"
 }
