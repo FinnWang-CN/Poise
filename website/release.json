@@ -1,16 +1,16 @@
 {
-  "version": "0.9.16",
+  "version": "0.9.17",
   "size": "32.4 MB",
-  "sha256": "1b3a7345ce549c6265427f85b46b2aa4af5d481cb0c5897a2fd6962015e4aa4e",
-  "github": "https://github.com/FinnWang-CN/Poise/releases/download/v0.9.16/poise-0.9.16-arm64-v8a.apk",
-  "mirror": "https://gitcode.com/FinnWang/Poise/releases/download/v0.9.16/poise-0.9.16-arm64-v8a.apk",
+  "sha256": "e48f328008aa9aa035b861547646f66c09df6a20b17cd188b2f102de03eda9e5",
+  "github": "https://github.com/FinnWang-CN/Poise/releases/download/v0.9.17/poise-0.9.17-arm64-v8a.apk",
+  "mirror": "https://gitcode.com/FinnWang/Poise/releases/download/v0.9.17/poise-0.9.17-arm64-v8a.apk",
   "iosGithub": "https://github.com/FinnWang-CN/Poise/releases/download/v0.9.16/poise-0.9.16-unsigned.ipa",
   "iosMirror": "https://gitcode.com/FinnWang/Poise/releases/download/v0.9.16/poise-0.9.16-unsigned.ipa",
   "iosSize": "21.9 MB",
   "iosSha256": "83677834fb1bbf59a8faf6b1eebb822b5fae73e028e1b7e796b5871bfbc48507",
   "sizeV7": "30.4 MB",
-  "sha256V7": "a584264b442fb39b98ab18f1a46cb28c8bd786477931ac009a4ce86cea40bcb8",
-  "githubV7": "https://github.com/FinnWang-CN/Poise/releases/download/v0.9.16/poise-0.9.16-armeabi-v7a.apk",
-  "mirrorV7": "https://gitcode.com/FinnWang/Poise/releases/download/v0.9.16/poise-0.9.16-armeabi-v7a.apk",
-  "notes": "- Release v0.9.16: add activity & steps tracking, multi-photo meal logging, and GitCode/GitHub auto-update"
+  "sha256V7": "28ec2841d5c34434d4cbcb2f6f2688fe128e04a91a1398840630ffd8ea45877f",
+  "githubV7": "https://github.com/FinnWang-CN/Poise/releases/download/v0.9.17/poise-0.9.17-armeabi-v7a.apk",
+  "mirrorV7": "https://gitcode.com/FinnWang/Poise/releases/download/v0.9.17/poise-0.9.17-armeabi-v7a.apk",
+  "notes": "- Release v0.9.17: calibrate BLE scale BIA model (MiScale2/OpenScale), upgrade 17-metric comparison with PNG share, and update vivo Health Connect hint"
 }
