@@ -1,16 +1,16 @@
 {
-  "version": "0.9.18",
+  "version": "0.9.19",
   "size": "32.5 MB",
-  "sha256": "c3ded11618d36f705c75edae506410ae7ddf8add076bb319e3af69dcbb98e658",
-  "github": "https://github.com/FinnWang-CN/Poise/releases/download/v0.9.18/poise-0.9.18-arm64-v8a.apk",
-  "mirror": "https://gitcode.com/FinnWang/Poise/releases/download/v0.9.18/poise-0.9.18-arm64-v8a.apk",
+  "sha256": "9a2e9447cd33b620e224d7de004101a117825529e00a21e89bdd3e6ec238afb9",
+  "github": "https://github.com/FinnWang-CN/Poise/releases/download/v0.9.19/poise-0.9.19-arm64-v8a.apk",
+  "mirror": "https://gitcode.com/FinnWang/Poise/releases/download/v0.9.19/poise-0.9.19-arm64-v8a.apk",
   "iosGithub": "https://github.com/FinnWang-CN/Poise/releases/download/v0.9.18/poise-0.9.18-unsigned.ipa",
   "iosMirror": "https://gitcode.com/FinnWang/Poise/releases/download/v0.9.18/poise-0.9.18-unsigned.ipa",
   "iosSize": "22.0 MB",
   "iosSha256": "c3f415c8c861a150de6eaf866a7b01f05177db927e91848128f2a4dc05411856",
-  "sizeV7": "30.4 MB",
-  "sha256V7": "ef35904c9760da2e96fb7a7de109c5e09cad005ba1f2f88e4b8c49bf4f3f8695",
-  "githubV7": "https://github.com/FinnWang-CN/Poise/releases/download/v0.9.18/poise-0.9.18-armeabi-v7a.apk",
-  "mirrorV7": "https://gitcode.com/FinnWang/Poise/releases/download/v0.9.18/poise-0.9.18-armeabi-v7a.apk",
-  "notes": "- Release v0.9.18: fix Android updater platform detection, prefer GitCode for zh / GitHub for en, and redesign update dialog actions"
+  "sizeV7": "30.5 MB",
+  "sha256V7": "9750dabca1b84aae5ae3eb42dc7d192b26ac195dd78a0a6fb939c6840cce1e43",
+  "githubV7": "https://github.com/FinnWang-CN/Poise/releases/download/v0.9.19/poise-0.9.19-armeabi-v7a.apk",
+  "mirrorV7": "https://gitcode.com/FinnWang/Poise/releases/download/v0.9.19/poise-0.9.19-armeabi-v7a.apk",
+  "notes": "- Release v0.9.19: redesign Trends, Food, and AI pages with unified health-app typography and layout"
 }
