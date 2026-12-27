@@ -356,8 +356,8 @@ class _PoiseTrendPainter extends CustomPainter {
 
     const leftPad = 10.0;
     const rightPad = 10.0;
-    const topPad = 24.0;
-    const bottomPad = 24.0;
+    const topPad = 12.0;
+    const bottomPad = 22.0;
     final plot = Rect.fromLTRB(
       leftPad,
       topPad,
@@ -377,9 +377,9 @@ class _PoiseTrendPainter extends CustomPainter {
     var minY = includeGoal ? math.min(minData, goalValue!) : minData;
     var maxY = includeGoal ? math.max(maxData, goalValue!) : maxData;
     final span = maxY - minY;
-    final padY = span < 0.3 ? 1.5 : span * 0.14;
-    minY -= padY;
-    maxY += padY;
+    final padY = span < 0.3 ? 1.2 : span * 0.08;
+    minY -= padY * 1.1;
+    maxY += padY * 0.65;
     final yRange = math.max(0.1, maxY - minY);
 
     double yFor(double v) =>

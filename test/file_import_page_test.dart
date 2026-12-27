@@ -114,7 +114,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('趋势'));
       await tester.pumpAndSettle();
-      await tester.tap(find.byType(DropdownButtonFormField<String>));
+      await tester.tap(find.byKey(const ValueKey('trends-more-metrics')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('肌肉量').last);
       await tester.pumpAndSettle();

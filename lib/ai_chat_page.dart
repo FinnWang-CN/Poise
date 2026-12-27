@@ -824,129 +824,209 @@ class _AiChatPageState extends State<AiChatPage> {
             ? const Center(child: CircularProgressIndicator())
             : Column(
               children: [
-                Container(
-                  width: double.infinity,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 16,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: p.surface,
-                    border: Border(
-                      bottom: BorderSide(color: p.line, width: .6),
-                    ),
-                  ),
-                  child: Wrap(
-                    alignment: WrapAlignment.spaceBetween,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 8,
-                    runSpacing: 6,
-                    children: [
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            CupertinoIcons.sparkles,
-                            size: 14,
-                            color: p.accentColor,
-                          ),
-                          const SizedBox(width: 6),
-                          ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 180),
-                            child: Text(
-                              hasKey
-                                  ? '${tr(context, _config.meta.label)} · ${_config.model}'
-                                  : tr(context, '未配置 API Key'),
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w500,
-                                color: p.text,
-                              ),
-                            ),
-                          ),
-                        ],
+                if (widget.embedded)
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.fromLTRB(20, 8, 20, 10),
+                    decoration: BoxDecoration(
+                      border: Border(
+                        bottom: BorderSide(
+                          color: p.line.withValues(alpha: .6),
+                          width: .6,
+                        ),
                       ),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Flexible(
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(14),
-                              onTap: _pickRange,
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
-                                  vertical: 4,
+                    ),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Expanded(
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(10),
+                            onTap: _loading ? null : () => _openConfig(),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  tr(context, 'Poise AI'),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: -0.5,
+                                    color: p.text,
+                                  ),
                                 ),
-                                decoration: BoxDecoration(
-                                  color: p.segment,
-                                  borderRadius: BorderRadius.circular(14),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
+                                const SizedBox(height: 1),
+                                Row(
                                   children: [
-                                    Flexible(
+                                    Container(
+                                      width: 6,
+                                      height: 6,
+                                      decoration: BoxDecoration(
+                                        shape: BoxShape.circle,
+                                        color:
+                                            hasKey
+                                                ? p.accentColor
+                                                : p.secondary.withValues(
+                                                  alpha: .5,
+                                                ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 5),
+                                    Expanded(
                                       child: Text(
-                                        '${tr(context, rangeLabel)} · ${tr(context, '$windowDays 天记录')}',
+                                        hasKey
+                                            ? '${tr(context, _config.meta.label)} · ${_config.model}'
+                                            : tr(context, '未配置 API Key'),
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
-                                          fontSize: 11,
+                                          fontSize: 11.5,
                                           color: p.secondary,
                                         ),
                                       ),
                                     ),
-                                    const SizedBox(width: 4),
-                                    Icon(
-                                      CupertinoIcons.chevron_down,
-                                      size: 11,
-                                      color: p.secondary,
-                                    ),
                                   ],
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Tooltip(
+                          message:
+                              '${tr(context, rangeLabel)} · ${tr(context, '$windowDays 天记录')}',
+                          child: Material(
+                            color: p.surface,
+                            shape: const StadiumBorder(),
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              onTap: _pickRange,
+                              child: SizedBox(
+                                height: 34,
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 11,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        tr(context, rangeLabel),
+                                        maxLines: 1,
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          fontWeight: FontWeight.w500,
+                                          color: p.text,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 3),
+                                      Icon(
+                                        CupertinoIcons.chevron_down,
+                                        size: 11,
+                                        color: p.secondary,
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
                           ),
-                          if (widget.embedded && _messages.isNotEmpty) ...[
-                            const SizedBox(width: 4),
-                            IconButton(
-                              key: const ValueKey('ai-chat-clear'),
-                              tooltip: tr(context, '新对话'),
-                              onPressed: _loading ? null : _clearConversation,
-                              visualDensity: VisualDensity.compact,
-                              constraints: const BoxConstraints(
-                                minWidth: 32,
-                                minHeight: 32,
-                              ),
-                              padding: EdgeInsets.zero,
-                              icon: const Icon(CupertinoIcons.trash, size: 18),
-                            ),
-                          ],
-                          if (widget.embedded) ...[
-                            const SizedBox(width: 2),
-                            IconButton(
-                              key: const ValueKey('ai-config-open'),
-                              tooltip: tr(context, 'AI 模型与 API Key'),
-                              onPressed: _loading ? null : () => _openConfig(),
-                              visualDensity: VisualDensity.compact,
-                              constraints: const BoxConstraints(
-                                minWidth: 32,
-                                minHeight: 32,
-                              ),
-                              padding: EdgeInsets.zero,
-                              icon: const Icon(
-                                CupertinoIcons.slider_horizontal_3,
-                                size: 18,
-                              ),
-                            ),
-                          ],
+                        ),
+                        if (_messages.isNotEmpty) ...[
+                          const SizedBox(width: 8),
+                          PoiseRoundHeaderIcon(
+                            key: const ValueKey('ai-chat-clear'),
+                            icon: CupertinoIcons.trash,
+                            tooltip: tr(context, '新对话'),
+                            onPressed: _loading ? null : _clearConversation,
+                          ),
                         ],
+                        const SizedBox(width: 8),
+                        PoiseRoundHeaderIcon(
+                          key: const ValueKey('ai-config-open'),
+                          icon: CupertinoIcons.slider_horizontal_3,
+                          tooltip: tr(context, 'AI 模型与 API Key'),
+                          color: hasKey ? null : p.accentColor,
+                          onPressed: _loading ? null : () => _openConfig(),
+                        ),
+                      ],
+                    ),
+                  )
+                else
+                  Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: p.surface,
+                      border: Border(
+                        bottom: BorderSide(color: p.line, width: .6),
                       ),
-                    ],
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(
+                          CupertinoIcons.sparkles,
+                          size: 14,
+                          color: p.accentColor,
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Text(
+                            hasKey
+                                ? '${tr(context, _config.meta.label)} · ${_config.model}'
+                                : tr(context, '未配置 API Key'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w500,
+                              color: p.text,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: _pickRange,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: p.segment,
+                              borderRadius: BorderRadius.circular(14),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  tr(context, rangeLabel),
+                                  maxLines: 1,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    color: p.secondary,
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                                Icon(
+                                  CupertinoIcons.chevron_down,
+                                  size: 11,
+                                  color: p.secondary,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                ),
                 Expanded(
                   child:
                       _messages.isEmpty
@@ -1004,13 +1084,13 @@ class _AiChatPageState extends State<AiChatPage> {
   }
 
   Widget _emptyView(AppPalette p, bool hasKey, int windowDays) => ListView(
-    padding: const EdgeInsets.fromLTRB(20, 20, 20, 20),
+    padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
     children: [
       if (!hasKey)
         Card(
-          margin: const EdgeInsets.only(bottom: 16),
+          margin: const EdgeInsets.only(bottom: 14),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(18),
             side: BorderSide(color: p.line, width: .6),
           ),
           child: Padding(
@@ -1072,9 +1152,9 @@ class _AiChatPageState extends State<AiChatPage> {
           children: [
             Text(
               tr(context, '想了解哪方面的身体变化？'),
-              style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w700),
+              style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w600),
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 5),
             Text(
               widget.data.allRecords.isEmpty
                   ? tr(context, '还没有体重记录，也可以先和 AI 聊聊减脂或健康习惯。')
@@ -1082,36 +1162,36 @@ class _AiChatPageState extends State<AiChatPage> {
                     context,
                     '已准备好近 $_range 天共 $windowDays 天记录，点击下方问题或直接提问：',
                   ),
-              style: TextStyle(fontSize: 13, color: p.secondary),
+              style: TextStyle(fontSize: 12, height: 1.4, color: p.secondary),
             ),
           ],
         ),
       ),
       for (var i = 0; i < _starterPrompts.length; i++)
         Card(
-          margin: const EdgeInsets.only(bottom: 10),
+          margin: const EdgeInsets.only(bottom: 8),
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(14),
             side: BorderSide(color: p.line, width: .6),
           ),
           child: InkWell(
             key: ValueKey('ai-starter-$i'),
-            borderRadius: BorderRadius.circular(16),
+            borderRadius: BorderRadius.circular(14),
             onTap: () => _sendText(tr(context, _starterPrompts[i])),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 11),
               child: Row(
                 children: [
                   Icon(
                     CupertinoIcons.chat_bubble_text,
-                    size: 17,
+                    size: 16,
                     color: p.accentColor,
                   ),
                   const SizedBox(width: 10),
                   Expanded(
                     child: Text(
                       tr(context, _starterPrompts[i]),
-                      style: const TextStyle(fontSize: 14),
+                      style: const TextStyle(fontSize: 13.5),
                     ),
                   ),
                   Icon(
@@ -2282,7 +2362,7 @@ class _AiChatPageState extends State<AiChatPage> {
       top: false,
       bottom: !widget.embedded,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 8, 14, 10),
+        padding: const EdgeInsets.fromLTRB(12, 6, 12, 8),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -2521,15 +2601,15 @@ class _AiChatPageState extends State<AiChatPage> {
                               _attachedPhotos.length >= kMaxMealPhotos)
                           ? null
                           : _pickChatPhoto,
-                  visualDensity: VisualDensity.compact,
-                  constraints: const BoxConstraints(
-                    minWidth: 36,
-                    minHeight: 36,
+                  style: IconButton.styleFrom(
+                    fixedSize: const Size(34, 34),
+                    minimumSize: const Size(34, 34),
+                    padding: EdgeInsets.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
-                  padding: EdgeInsets.zero,
                   icon: Icon(
                     CupertinoIcons.photo,
-                    size: 20,
+                    size: 19,
                     color: p.secondary,
                   ),
                 ),
@@ -2540,18 +2620,24 @@ class _AiChatPageState extends State<AiChatPage> {
                     controller: _inputController,
                     minLines: 1,
                     maxLines: 4,
-                    style: TextStyle(fontSize: 14, color: p.text),
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      height: 1.3,
+                      color: p.text,
+                    ),
                     textInputAction: TextInputAction.send,
                     onSubmitted: (_) => _sendText(),
                     decoration: InputDecoration(
                       hintText: tr(
                         context,
                         hasKey
-                            ? '问问趋势、发食物照片记餐，或设日程闹钟…'
-                            : '点击右侧发送或先配置 API Key…',
+                            ? '问趋势、发照片记餐，或设提醒…'
+                            : '先配置 API Key 后开始对话…',
                       ),
+                      hintMaxLines: 1,
                       hintStyle: TextStyle(
-                        fontSize: 14,
+                        fontSize: 13.5,
+                        overflow: TextOverflow.ellipsis,
                         color: p.secondary.withValues(
                           alpha:
                               Theme.of(context).brightness == Brightness.dark
@@ -2562,18 +2648,18 @@ class _AiChatPageState extends State<AiChatPage> {
                       isDense: true,
                       contentPadding: const EdgeInsets.symmetric(
                         horizontal: 14,
-                        vertical: 11,
+                        vertical: 8,
                       ),
                       border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(20),
+                        borderRadius: BorderRadius.circular(18),
                         borderSide: BorderSide.none,
                       ),
                       enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(20),
+                        borderRadius: BorderRadius.circular(18),
                         borderSide: BorderSide.none,
                       ),
                       focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(20),
+                        borderRadius: BorderRadius.circular(18),
                         borderSide: BorderSide(color: p.accentColor, width: 1),
                       ),
                     ),
@@ -2585,25 +2671,33 @@ class _AiChatPageState extends State<AiChatPage> {
                       key: const ValueKey('ai-chat-stop'),
                       tooltip: tr(context, '停止生成'),
                       style: IconButton.styleFrom(
+                        fixedSize: const Size(34, 34),
+                        minimumSize: const Size(34, 34),
+                        padding: EdgeInsets.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         backgroundColor: Theme.of(context).colorScheme.error,
                         foregroundColor: Colors.white,
                       ),
                       onPressed: _stopStreaming,
-                      icon: const Icon(CupertinoIcons.stop_fill, size: 17),
+                      icon: const Icon(CupertinoIcons.stop_fill, size: 15),
                     )
                     : IconButton.filled(
                       key: const ValueKey('ai-chat-send'),
                       tooltip: tr(context, '发送'),
                       style: IconButton.styleFrom(
+                        fixedSize: const Size(34, 34),
+                        minimumSize: const Size(34, 34),
+                        padding: EdgeInsets.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                         backgroundColor: p.accentColor,
                         foregroundColor: p.onAccent,
                       ),
                       onPressed: () => _sendText(),
-                      icon: const Icon(CupertinoIcons.arrow_up, size: 18),
+                      icon: const Icon(CupertinoIcons.arrow_up, size: 16),
                     ),
               ],
             ),
-            const SizedBox(height: 6),
+            const SizedBox(height: 4),
             Text(
               tr(context, 'AI 回答仅供个人健康记录参考，不作医疗诊断依据。'),
               style: TextStyle(fontSize: 10, color: p.secondary),

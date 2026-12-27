@@ -447,10 +447,10 @@ void main() {
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
 
-      // 2. Trends button enters AiChatPage
+      // 2. Trends header icon button enters AiChatPage (when AI tab is not docked)
       await tester.tap(find.text('趋势'));
       await tester.pumpAndSettle();
-      await tester.tap(find.text('Poise AI'));
+      await tester.tap(find.byKey(const ValueKey('trends-ai-btn')));
       await tester.pumpAndSettle();
       expect(find.text('Poise AI'), findsOneWidget);
       await tester.tap(find.byType(BackButton));
@@ -591,8 +591,9 @@ void main() {
         await tester.tap(find.byKey(const ValueKey('nav-tab-趋势')));
         await tester.pumpAndSettle();
 
-        // Tapping AI Analysis on Trends switches to the docked tab instead of pushing a route.
-        await tester.tap(find.text('Poise AI'));
+        // Trends hides the duplicate Poise AI header button when AI is docked in bottom nav.
+        expect(find.byKey(const ValueKey('trends-ai-btn')), findsNothing);
+        await tester.tap(find.byKey(const ValueKey('nav-tab-AI')));
         await tester.pumpAndSettle();
         expect(find.byType(BackButton), findsNothing);
         expect(find.byKey(const ValueKey('docked-ai-chat')), findsOneWidget);

@@ -981,26 +981,48 @@ class _FoodPageState extends State<FoodPage> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 28),
       children: [
+        // 1. Unified Plan A header row matching Today & Trends tabs.
         Padding(
-          padding: const EdgeInsets.only(bottom: 14),
+          padding: const EdgeInsets.only(bottom: 12),
           child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               Expanded(
-                child: Text(
-                  tr(context, '饮食'),
-                  style: TextStyle(
-                    fontSize: 30,
-                    fontWeight: FontWeight.w700,
-                    letterSpacing: -0.9,
-                    color: p.text,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    tr(context, '饮食'),
+                    style: TextStyle(
+                      fontSize: 22,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.5,
+                      color: p.text,
+                    ),
                   ),
                 ),
               ),
-              IconButton(
+              const SizedBox(width: 8),
+              PoiseRoundHeaderIcon(
+                key: const ValueKey('food-quick-favs'),
+                icon: CupertinoIcons.star,
+                tooltip: tr(context, '常用餐'),
+                onPressed: _openFavoritesSheet,
+              ),
+              const SizedBox(width: 8),
+              PoiseRoundHeaderIcon(
+                key: const ValueKey('food-quick-copy-yesterday'),
+                icon: CupertinoIcons.doc_on_doc,
+                tooltip: tr(context, '复制昨日'),
+                onPressed: _copyYesterday,
+              ),
+              const SizedBox(width: 8),
+              PoiseRoundHeaderIcon(
                 key: const ValueKey('food-ai-header-btn'),
+                icon: CupertinoIcons.sparkles,
                 tooltip: tr(context, 'AI 记餐'),
+                color: p.accentColor,
                 onPressed: _openAiSheet,
-                icon: Icon(CupertinoIcons.sparkles, color: p.accentColor),
               ),
             ],
           ),
@@ -1009,33 +1031,46 @@ class _FoodPageState extends State<FoodPage> {
         const SizedBox(height: 12),
         _buildSummaryCard(context, p, isDark, summary, targets),
         const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
+        Row(
           children: [
-            FilledButton.icon(
-              key: const ValueKey('food-quick-ai'),
-              onPressed: _openAiSheet,
-              icon: const Icon(CupertinoIcons.sparkles, size: 16),
-              label: Text(tr(context, 'AI 记餐')),
+            Expanded(
+              child: FilledButton.icon(
+                key: const ValueKey('food-quick-ai'),
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(0, 42),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                onPressed: _openAiSheet,
+                icon: const Icon(CupertinoIcons.sparkles, size: 16),
+                label: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(tr(context, 'AI 记餐'), maxLines: 1),
+                ),
+              ),
             ),
-            OutlinedButton.icon(
-              key: const ValueKey('food-quick-add'),
-              onPressed: () => _editFoodEntry(),
-              icon: const Icon(CupertinoIcons.add, size: 16),
-              label: Text(tr(context, '手动添加')),
-            ),
-            OutlinedButton.icon(
-              key: const ValueKey('food-quick-favs'),
-              onPressed: _openFavoritesSheet,
-              icon: const Icon(CupertinoIcons.star, size: 16),
-              label: Text(tr(context, '常用餐')),
-            ),
-            OutlinedButton.icon(
-              key: const ValueKey('food-quick-copy-yesterday'),
-              onPressed: _copyYesterday,
-              icon: const Icon(CupertinoIcons.doc_on_doc, size: 16),
-              label: Text(tr(context, '复制昨日')),
+            const SizedBox(width: 10),
+            Expanded(
+              child: OutlinedButton.icon(
+                key: const ValueKey('food-quick-add'),
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(0, 42),
+                  padding: const EdgeInsets.symmetric(horizontal: 12),
+                  backgroundColor: p.surface,
+                  side: BorderSide(color: p.line, width: .8),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                onPressed: () => _editFoodEntry(),
+                icon: const Icon(CupertinoIcons.add, size: 16),
+                label: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(tr(context, '手动添加'), maxLines: 1),
+                ),
+              ),
             ),
           ],
         ),
@@ -1051,13 +1086,14 @@ class _FoodPageState extends State<FoodPage> {
 
   Widget _buildDateSwitcher(BuildContext context, AppPalette p, bool isToday) =>
       Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-        decoration: poiseCardDecoration(context, radius: 16),
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+        decoration: poiseCardDecoration(context, radius: 14),
         child: Row(
           children: [
             IconButton(
+              visualDensity: VisualDensity.compact,
               onPressed: () => _shiftDay(-1),
-              icon: const Icon(CupertinoIcons.chevron_back, size: 18),
+              icon: const Icon(CupertinoIcons.chevron_back, size: 16),
             ),
             Expanded(
               child: InkWell(
@@ -1067,14 +1103,14 @@ class _FoodPageState extends State<FoodPage> {
                         ? null
                         : () => setState(() => _day = dayOf(DateTime.now())),
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: 6),
+                  padding: const EdgeInsets.symmetric(vertical: 4),
                   child: Text(
                     isToday ? '$_dateKey · ${tr(context, '今天')}' : _dateKey,
                     textAlign: TextAlign.center,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      fontSize: 14,
+                      fontSize: 13.5,
                       fontWeight: FontWeight.w600,
                       fontFeatures: [FontFeature.tabularFigures()],
                     ),
@@ -1083,8 +1119,9 @@ class _FoodPageState extends State<FoodPage> {
               ),
             ),
             IconButton(
+              visualDensity: VisualDensity.compact,
               onPressed: isToday ? null : () => _shiftDay(1),
-              icon: const Icon(CupertinoIcons.chevron_forward, size: 18),
+              icon: const Icon(CupertinoIcons.chevron_forward, size: 16),
             ),
           ],
         ),
@@ -1148,8 +1185,8 @@ class _FoodPageState extends State<FoodPage> {
             crossAxisAlignment: CrossAxisAlignment.center,
             children: [
               AppleRing(
-                size: 84,
-                strokeWidth: 9.5,
+                size: 78,
+                strokeWidth: 8.5,
                 progress: ringProgress,
                 color: ringColor,
                 trackColor: ringColor.withValues(alpha: isDark ? .20 : .15),
@@ -1217,9 +1254,9 @@ class _FoodPageState extends State<FoodPage> {
                             cal == null ? '—' : '${cal.round()}',
                             key: const ValueKey('food-total-kcal'),
                             style: TextStyle(
-                              fontSize: 32,
+                              fontSize: 28,
                               fontWeight: FontWeight.w700,
-                              letterSpacing: -0.9,
+                              letterSpacing: -0.8,
                               color: p.text,
                               fontFeatures: const [
                                 FontFeature.tabularFigures(),
@@ -1230,7 +1267,7 @@ class _FoodPageState extends State<FoodPage> {
                           Text(
                             'kcal',
                             style: TextStyle(
-                              fontSize: 14,
+                              fontSize: 12.5,
                               fontWeight: FontWeight.w600,
                               color: p.secondary,
                             ),
@@ -1466,7 +1503,7 @@ class _FoodPageState extends State<FoodPage> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      fontSize: 15,
+                      fontSize: 14.5,
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -1563,7 +1600,7 @@ class _FoodPageState extends State<FoodPage> {
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(
-                                        fontSize: 14,
+                                        fontSize: 13.5,
                                         fontWeight: FontWeight.w500,
                                       ),
                                     ),

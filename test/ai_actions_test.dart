@@ -307,6 +307,8 @@ Here is your plan — review and confirm below.
           120,
           scrollable: find.byType(Scrollable).first,
         );
+        await tester.ensureVisible(starter3);
+        await tester.pumpAndSettle();
         await tester.tap(starter3);
         await tester.pumpAndSettle();
 

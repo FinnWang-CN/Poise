@@ -1126,6 +1126,8 @@ void main() {
           160,
           scrollable: find.byType(Scrollable).last,
         );
+        await tester.ensureVisible(profileTile);
+        await tester.pumpAndSettle();
         await tester.tap(profileTile);
         await tester.pumpAndSettle();
 

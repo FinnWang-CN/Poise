@@ -1485,26 +1485,13 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     required String tooltip,
     required VoidCallback? onPressed,
     Color? color,
-  }) {
-    final p = paletteOf(context);
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: p.surface,
-        shape: const CircleBorder(),
-        clipBehavior: Clip.antiAlias,
-        child: InkWell(
-          key: key,
-          onTap: onPressed,
-          child: SizedBox(
-            width: 34,
-            height: 34,
-            child: Icon(icon, size: 17, color: color ?? p.text),
-          ),
-        ),
-      ),
-    );
-  }
+  }) => PoiseRoundHeaderIcon(
+    key: key,
+    icon: icon,
+    tooltip: tooltip,
+    onPressed: onPressed,
+    color: color,
+  );
 
   Widget _softCircleIcon(IconData icon, Color color, {double size = 28}) =>
       Container(
@@ -1941,9 +1928,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                               .displayWeight(heroRecord.kg)
                                               .toStringAsFixed(2),
                                       style: TextStyle(
-                                        fontSize: 36,
+                                        fontSize: 32,
                                         fontWeight: FontWeight.w700,
-                                        letterSpacing: -1.1,
+                                        letterSpacing: -1.0,
                                         color: p.text,
                                         fontFeatures: const [
                                           FontFeature.tabularFigures(),
@@ -1954,7 +1941,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                                     Text(
                                       d.unit,
                                       style: TextStyle(
-                                        fontSize: 14,
+                                        fontSize: 13,
                                         fontWeight: FontWeight.w600,
                                         color: p.secondary,
                                       ),
@@ -2580,9 +2567,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                           value,
                           maxLines: 1,
                           style: TextStyle(
-                            fontSize: 24,
+                            fontSize: 21,
                             fontWeight: FontWeight.w700,
-                            letterSpacing: -0.6,
+                            letterSpacing: -0.5,
                             color: p.text,
                             fontFeatures: const [FontFeature.tabularFigures()],
                           ),
@@ -3598,79 +3585,422 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     ),
     padding: compact ? 12 : 18,
   );
-  Widget valueCell(String value, String label) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      FittedBox(
-        fit: BoxFit.scaleDown,
-        alignment: Alignment.centerLeft,
-        child: Text(
-          tr(context, value),
-          style: TextStyle(
-            fontSize: 22,
-            fontWeight: FontWeight.w600,
-            letterSpacing: -.6,
-          ),
-        ),
-      ),
-      SizedBox(height: 4),
-      Text(
-        tr(context, label),
-        style: TextStyle(color: paletteOf(context).secondary, fontSize: 12),
-      ),
-    ],
-  );
-  Widget _trendQuickAction({
-    Key? key,
-    required IconData icon,
-    required String label,
-    required VoidCallback onTap,
-    required bool isDark,
-    bool accent = false,
-  }) {
+  Widget valueCell(String value, String label) {
     final p = paletteOf(context);
-    return Material(
-      color:
-          accent
-              ? p.accentColor.withValues(alpha: isDark ? .14 : .10)
-              : p.surface,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: BorderSide(
-          color: accent ? p.accentColor.withValues(alpha: .32) : p.line,
-          width: .7,
-        ),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        key: key,
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
-          child: Center(
-            child: FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(icon, size: 15, color: p.accentColor),
-                  const SizedBox(width: 6),
-                  Text(
-                    tr(context, label),
+    final translated = tr(context, value).trim();
+    final match = RegExp(
+      r'^([+-]?\d[\d.,]*|—)(?:\s+(.+)|(%))$',
+    ).firstMatch(translated);
+    final numText = match?.group(1) ?? translated;
+    final unitText = (match?.group(2) ?? match?.group(3))?.trim() ?? '';
+    final unitGap = unitText == '%' ? '' : ' ';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: Alignment.centerLeft,
+          child:
+              unitText.isEmpty
+                  ? Text(
+                    numText,
                     style: TextStyle(
-                      fontSize: 13,
+                      fontSize: 17,
                       fontWeight: FontWeight.w600,
-                      color: accent ? p.accentColor : p.text,
+                      letterSpacing: -.35,
+                      color: p.text,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  )
+                  : Text.rich(
+                    TextSpan(
+                      children: [
+                        TextSpan(
+                          text: numText,
+                          style: TextStyle(
+                            fontSize: 17,
+                            fontWeight: FontWeight.w600,
+                            letterSpacing: -.35,
+                            color: p.text,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                        TextSpan(
+                          text: '$unitGap$unitText',
+                          style: TextStyle(
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                            color: p.secondary,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ],
-              ),
+        ),
+        const SizedBox(height: 3),
+        Text(
+          tr(context, label),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(color: p.secondary, fontSize: 11),
+        ),
+      ],
+    );
+  }
+  Future<void> _openMoreMetricsSheet(List<String> extras, String? chosen) async {
+    final picked = await showModalBottomSheet<String>(
+      context: context,
+      useSafeArea: true,
+      constraints: const BoxConstraints(maxWidth: 560),
+      backgroundColor: Theme.of(context).scaffoldBackgroundColor,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheet) {
+        final p = paletteOf(sheet);
+        final isDark = Theme.of(sheet).brightness == Brightness.dark;
+        return SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 22),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        tr(sheet, '更多身体指标'),
+                        style: const TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: tr(sheet, '关闭'),
+                      onPressed: () => Navigator.pop(sheet),
+                      icon: const Icon(Icons.close, size: 20),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Flexible(
+                  child: SingleChildScrollView(
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final key in extras)
+                          InkWell(
+                            borderRadius: BorderRadius.circular(999),
+                            onTap: () => Navigator.pop(sheet, key),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 8,
+                              ),
+                              decoration: BoxDecoration(
+                                color:
+                                    metric == 3 && chosen == key
+                                        ? p.accentColor.withValues(
+                                          alpha: isDark ? .20 : .13,
+                                        )
+                                        : p.surface,
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                  color:
+                                      metric == 3 && chosen == key
+                                          ? p.accentColor.withValues(alpha: .45)
+                                          : p.line,
+                                  width: .7,
+                                ),
+                              ),
+                              child: Text(
+                                tr(
+                                  sheet,
+                                  key == 'BMI' ? 'BMI（文件原值）' : key,
+                                ),
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  fontWeight:
+                                      metric == 3 && chosen == key
+                                          ? FontWeight.w600
+                                          : FontWeight.w500,
+                                  color:
+                                      metric == 3 && chosen == key
+                                          ? p.accentColor
+                                          : p.text,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
             ),
+          ),
+        );
+      },
+    );
+    if (picked != null && mounted) {
+      setState(() {
+        extraMetric = picked;
+        metric = 3;
+      });
+    }
+  }
+
+  Widget _trendUnderlineTab({
+    Key? key,
+    required String label,
+    required bool selected,
+    required VoidCallback onTap,
+    bool hasDropdown = false,
+  }) {
+    final p = paletteOf(context);
+    return Expanded(
+      child: InkWell(
+        key: key,
+        borderRadius: BorderRadius.circular(8),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.only(top: 6, bottom: 2),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 2),
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        label,
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight:
+                              selected ? FontWeight.w600 : FontWeight.w400,
+                          color: selected ? p.text : p.secondary,
+                        ),
+                      ),
+                      if (hasDropdown) ...[
+                        const SizedBox(width: 2),
+                        Icon(
+                          CupertinoIcons.chevron_down,
+                          size: 11,
+                          color: selected ? p.accentColor : p.secondary,
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Container(
+                width: 18,
+                height: 2.5,
+                decoration: BoxDecoration(
+                  color: selected ? p.accentColor : Colors.transparent,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+            ],
           ),
         ),
       ),
     );
   }
+
+  Widget _trendHeroSummary({
+    required String label,
+    required String valueText,
+    required String unitText,
+    required int loggedDays,
+    String? badgeText,
+    IconData? badgeIcon,
+    Color? badgeColor,
+    String? targetText,
+    Color? targetDotColor,
+  }) {
+    final p = paletteOf(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                tr(context, label),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 11.5, color: p.secondary),
+              ),
+              const SizedBox(height: 2),
+              Wrap(
+                spacing: 8,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child:
+                        unitText.isEmpty
+                            ? Text(
+                              valueText,
+                              maxLines: 1,
+                              style: TextStyle(
+                                fontSize: 26,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -0.7,
+                                color: p.text,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            )
+                            : Text.rich(
+                              TextSpan(
+                                children: [
+                                  TextSpan(
+                                    text: valueText,
+                                    style: TextStyle(
+                                      fontSize: 26,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: -0.7,
+                                      color: p.text,
+                                      fontFeatures: const [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                  TextSpan(
+                                    text: ' $unitText',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w500,
+                                      color: p.secondary,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              maxLines: 1,
+                            ),
+                  ),
+                  if (badgeText != null && badgeColor != null)
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 2.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: badgeColor.withValues(alpha: isDark ? .18 : .12),
+                        borderRadius: BorderRadius.circular(999),
+                      ),
+                      child: FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (badgeIcon != null) ...[
+                              Icon(badgeIcon, size: 10.5, color: badgeColor),
+                              const SizedBox(width: 2),
+                            ],
+                            Text(
+                              badgeText,
+                              maxLines: 1,
+                              style: TextStyle(
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                                color: badgeColor,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(width: 8),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 116),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerRight,
+                child: Text(
+                  tr(context, '记录 $loggedDays 天'),
+                  maxLines: 1,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: p.secondary,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+              if (targetText != null) ...[
+                const SizedBox(height: 3),
+                FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerRight,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (targetDotColor != null) ...[
+                        Container(
+                          width: 6,
+                          height: 6,
+                          decoration: BoxDecoration(
+                            color: targetDotColor,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                      ],
+                      Text(
+                        targetText,
+                        maxLines: 1,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: p.secondary,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _trendRangeBar() => AppleSegments<int>(
+    value: range,
+    items: {
+      for (final r in [7, 30, 90, 365]) r: r == 365 ? '近一年' : '近 $r 天',
+    },
+    onChanged: (r) => setState(() => range = r),
+  );
 
   Widget trendPage() {
     final now = dayOf(DateTime.now());
@@ -3767,492 +4097,471 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
             ? 'BMI'
             : tr(context, '体重');
     final p = paletteOf(context);
-    final isDark = Theme.of(context).brightness == Brightness.dark;
     final cp = PoiseChartPalette.fromBrightness(Theme.of(context).brightness);
-    return ListView(
-      padding: EdgeInsets.fromLTRB(20, 14, 20, 24),
-      children: [
-        sectionHeading(
-          '变化趋势',
-          '关注长期变化，也接纳日常波动。',
-          trailing:
-              !isCalorieMetric && !isStepsMetric && daily.isNotEmpty
-                  ? Material(
-                    color: p.surface,
-                    shape: StadiumBorder(
-                      side: BorderSide(color: p.line, width: .8),
-                    ),
-                    clipBehavior: Clip.antiAlias,
-                    child: InkWell(
-                      key: const ValueKey('trends-export-poster'),
-                      onTap: () {
-                        final scheduler =
-                            widget.aiScheduler ?? const PlatformAiScheduler();
-                        showPoisePosterSheet(
-                          context: context,
-                          spec: AiChartSpec(
-                            id: 'trends-poster',
-                            type: AiChartType.line,
-                            title: trendChartTitle,
-                            metric: metricKey,
-                            rangeDays: range,
-                            showGoal: activeMetric == 0,
-                          ),
-                          data: data,
-                          fallbackRangeDays: range,
-                          onSavePng: (bytes, fileName) async {
-                            final res = await scheduler.saveChartImage(
-                              bytes,
-                              fileName,
-                            );
-                            if (!mounted) return;
-                            await presentChartSaveResult(
-                              context: context,
-                              savedToGallery:
-                                  res.outcome == AiScheduleOutcome.added,
-                              unsupportedPlatform:
-                                  res.outcome ==
-                                  AiScheduleOutcome.unsupportedPlatform,
-                              pngBytes: bytes,
-                            );
-                          },
-                          onSharePng: (bytes, fileName) async {
-                            final res = await scheduler.shareChartImage(
-                              bytes,
-                              fileName,
-                              title: tr(context, '分享海报'),
-                            );
-                            if (!mounted) return;
-                            await presentChartShareResult(
-                              context: context,
-                              openedShareSheet:
-                                  res.outcome ==
-                                  AiScheduleOutcome.openedSystemUi,
-                              unsupportedPlatform:
-                                  res.outcome ==
-                                  AiScheduleOutcome.unsupportedPlatform,
-                              pngBytes: bytes,
-                            );
-                          },
-                        );
-                      },
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 11,
-                          vertical: 6,
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              CupertinoIcons.photo,
-                              size: 14,
-                              color: p.accentColor,
-                            ),
-                            const SizedBox(width: 5),
-                            Text(
-                              tr(context, '导出海报'),
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w600,
-                                color: p.text,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  )
-                  : null,
+    void openPosterSheet() {
+      final scheduler = widget.aiScheduler ?? const PlatformAiScheduler();
+      showPoisePosterSheet(
+        context: context,
+        spec: AiChartSpec(
+          id: 'trends-poster',
+          type: AiChartType.line,
+          title: trendChartTitle,
+          metric: metricKey,
+          rangeDays: range,
+          showGoal: activeMetric == 0,
         ),
+        data: data,
+        fallbackRangeDays: range,
+        onSavePng: (bytes, fileName) async {
+          final res = await scheduler.saveChartImage(bytes, fileName);
+          if (!mounted) return;
+          await presentChartSaveResult(
+            context: context,
+            savedToGallery: res.outcome == AiScheduleOutcome.added,
+            unsupportedPlatform:
+                res.outcome == AiScheduleOutcome.unsupportedPlatform,
+            pngBytes: bytes,
+          );
+        },
+        onSharePng: (bytes, fileName) async {
+          final res = await scheduler.shareChartImage(
+            bytes,
+            fileName,
+            title: tr(context, '分享海报'),
+          );
+          if (!mounted) return;
+          await presentChartShareResult(
+            context: context,
+            openedShareSheet: res.outcome == AiScheduleOutcome.openedSystemUi,
+            unsupportedPlatform:
+                res.outcome == AiScheduleOutcome.unsupportedPlatform,
+            pngBytes: bytes,
+          );
+        },
+      );
+    }
+
+    void openAnnualSheet() {
+      final scheduler = widget.aiScheduler ?? const PlatformAiScheduler();
+      showAnnualReportSheet(
+        context: context,
+        data: data,
+        aiService: aiService,
+        onSavePng: (bytes, fileName) async {
+          final res = await scheduler.saveChartImage(bytes, fileName);
+          if (!mounted) return;
+          await presentChartSaveResult(
+            context: context,
+            savedToGallery: res.outcome == AiScheduleOutcome.added,
+            unsupportedPlatform:
+                res.outcome == AiScheduleOutcome.unsupportedPlatform,
+            pngBytes: bytes,
+          );
+        },
+        onSharePng: (bytes, fileName) async {
+          final res = await scheduler.shareChartImage(
+            bytes,
+            fileName,
+            title: tr(context, '分享海报'),
+          );
+          if (!mounted) return;
+          await presentChartShareResult(
+            context: context,
+            openedShareSheet: res.outcome == AiScheduleOutcome.openedSystemUi,
+            unsupportedPlatform:
+                res.outcome == AiScheduleOutcome.unsupportedPlatform,
+            pngBytes: bytes,
+          );
+        },
+        onSavePngBatch: (images) async {
+          var savedCount = 0;
+          var unsupported = false;
+          for (final item in images) {
+            final res = await scheduler.saveChartImage(
+              item.bytes,
+              item.fileName,
+            );
+            if (res.outcome == AiScheduleOutcome.added) {
+              savedCount++;
+            } else if (res.outcome == AiScheduleOutcome.unsupportedPlatform) {
+              unsupported = true;
+              break;
+            }
+          }
+          if (!mounted) return;
+          await presentChartBatchSaveResult(
+            context: context,
+            savedCount: savedCount,
+            unsupportedPlatform: unsupported,
+            images: images,
+          );
+        },
+        onSharePngBatch: (images) async {
+          final res = await scheduler.shareChartImages(
+            images,
+            title: tr(context, '分享整套'),
+          );
+          if (!mounted) return;
+          await presentChartBatchShareResult(
+            context: context,
+            openedShareSheet: res.outcome == AiScheduleOutcome.openedSystemUi,
+            unsupportedPlatform:
+                res.outcome == AiScheduleOutcome.unsupportedPlatform,
+            images: images,
+          );
+        },
+      );
+    }
+
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
+      children: [
+        // 1. Unified Plan A header row matching Today tab.
         Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Expanded(
-              child: _trendQuickAction(
-                icon: CupertinoIcons.sparkles,
-                label: 'Poise AI',
-                accent: true,
-                isDark: isDark,
-                onTap: openAiAnalysis,
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  tr(context, '变化趋势'),
+                  style: TextStyle(
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.5,
+                    color: p.text,
+                  ),
+                ),
               ),
             ),
             const SizedBox(width: 8),
-            Expanded(
-              child: _trendQuickAction(
-                icon: CupertinoIcons.arrow_right_arrow_left,
-                label: '数据对比',
-                isDark: isDark,
-                onTap: openComparison,
+            if (!_aiPinned) ...[
+              _roundHeaderIcon(
+                key: const ValueKey('trends-ai-btn'),
+                icon: CupertinoIcons.sparkles,
+                tooltip: tr(context, 'Poise AI'),
+                color: p.accentColor,
+                onPressed: openAiAnalysis,
               ),
+              const SizedBox(width: 8),
+            ],
+            _roundHeaderIcon(
+              key: const ValueKey('trends-compare-btn'),
+              icon: CupertinoIcons.arrow_right_arrow_left,
+              tooltip: tr(context, '数据对比'),
+              onPressed: openComparison,
             ),
             if (data.allRecords.isNotEmpty) ...[
               const SizedBox(width: 8),
-              Expanded(
-                child: _trendQuickAction(
-                  key: const ValueKey('trends-annual-report'),
-                  icon: CupertinoIcons.rosette,
-                  label: '年度总结',
-                  isDark: isDark,
-                  onTap: () {
-                    final scheduler =
-                        widget.aiScheduler ?? const PlatformAiScheduler();
-                    showAnnualReportSheet(
-                      context: context,
-                      data: data,
-                      aiService: aiService,
-                      onSavePng: (bytes, fileName) async {
-                        final res = await scheduler.saveChartImage(
-                          bytes,
-                          fileName,
-                        );
-                        if (!mounted) return;
-                        await presentChartSaveResult(
-                          context: context,
-                          savedToGallery: res.outcome == AiScheduleOutcome.added,
-                          unsupportedPlatform:
-                              res.outcome ==
-                              AiScheduleOutcome.unsupportedPlatform,
-                          pngBytes: bytes,
-                        );
-                      },
-                      onSharePng: (bytes, fileName) async {
-                        final res = await scheduler.shareChartImage(
-                          bytes,
-                          fileName,
-                          title: tr(context, '分享海报'),
-                        );
-                        if (!mounted) return;
-                        await presentChartShareResult(
-                          context: context,
-                          openedShareSheet:
-                              res.outcome == AiScheduleOutcome.openedSystemUi,
-                          unsupportedPlatform:
-                              res.outcome ==
-                              AiScheduleOutcome.unsupportedPlatform,
-                          pngBytes: bytes,
-                        );
-                      },
-                      onSavePngBatch: (images) async {
-                        var savedCount = 0;
-                        var unsupported = false;
-                        for (final item in images) {
-                          final res = await scheduler.saveChartImage(
-                            item.bytes,
-                            item.fileName,
-                          );
-                          if (res.outcome == AiScheduleOutcome.added) {
-                            savedCount++;
-                          } else if (res.outcome ==
-                              AiScheduleOutcome.unsupportedPlatform) {
-                            unsupported = true;
-                            break;
-                          }
-                        }
-                        if (!mounted) return;
-                        await presentChartBatchSaveResult(
-                          context: context,
-                          savedCount: savedCount,
-                          unsupportedPlatform: unsupported,
-                          images: images,
-                        );
-                      },
-                      onSharePngBatch: (images) async {
-                        final res = await scheduler.shareChartImages(
-                          images,
-                          title: tr(context, '分享整套'),
-                        );
-                        if (!mounted) return;
-                        await presentChartBatchShareResult(
-                          context: context,
-                          openedShareSheet:
-                              res.outcome == AiScheduleOutcome.openedSystemUi,
-                          unsupportedPlatform:
-                              res.outcome ==
-                              AiScheduleOutcome.unsupportedPlatform,
-                          images: images,
-                        );
-                      },
-                    );
-                  },
-                ),
+              _roundHeaderIcon(
+                key: const ValueKey('trends-annual-report'),
+                icon: CupertinoIcons.rosette,
+                tooltip: tr(context, '年度总结'),
+                onPressed: openAnnualSheet,
+              ),
+            ],
+            if (!isCalorieMetric && !isStepsMetric && daily.isNotEmpty) ...[
+              const SizedBox(width: 8),
+              _roundHeaderIcon(
+                key: const ValueKey('trends-export-poster'),
+                icon: CupertinoIcons.photo,
+                tooltip: tr(context, '导出海报'),
+                color: p.accentColor,
+                onPressed: openPosterSheet,
               ),
             ],
           ],
         ),
         const SizedBox(height: 12),
-        AppleSegments<int>(
-          value:
-              (activeMetric < 3 || activeMetric == 4 || activeMetric == 5)
-                  ? activeMetric
-                  : null,
-          items: {
-            0: '体重',
-            1: '体脂率',
-            2: 'BMI',
-            if (showFoodMetric) 4: '热量',
-            if (showStepsMetric) 5: '步数',
-          },
-          onChanged: (i) => setState(() => metric = i),
-        ),
-        if (!isCalorieMetric && !isStepsMetric && extras.isNotEmpty)
-          Padding(
-            padding: EdgeInsets.only(top: 12),
-            child: DropdownButtonFormField<String>(
-              value: activeMetric == 3 ? chosen : null,
-              isExpanded: true,
-              decoration: InputDecoration(labelText: tr(context, '更多身体指标')),
-              hint: Text(tr(context, '选择表格中的其他指标')),
-              items:
-                  extras
-                      .map(
-                        (key) => DropdownMenuItem(
-                          value: key,
-                          child: Text(
-                            tr(context, key == 'BMI' ? 'BMI（文件原值）' : key),
-                          ),
-                        ),
-                      )
-                      .toList(),
-              onChanged:
-                  (key) => setState(() {
-                    extraMetric = key;
-                    metric = 3;
-                  }),
+
+        // 2. Clean underline metric tab bar (Apple / Huawei Health style).
+        Column(
+          children: [
+            Row(
+              children: [
+                _trendUnderlineTab(
+                  label: tr(context, '体重'),
+                  selected: activeMetric == 0,
+                  onTap: () => setState(() => metric = 0),
+                ),
+                _trendUnderlineTab(
+                  label: tr(context, '体脂率'),
+                  selected: activeMetric == 1,
+                  onTap: () => setState(() => metric = 1),
+                ),
+                _trendUnderlineTab(
+                  label: 'BMI',
+                  selected: activeMetric == 2,
+                  onTap: () => setState(() => metric = 2),
+                ),
+                if (showFoodMetric)
+                  _trendUnderlineTab(
+                    label: tr(context, '热量'),
+                    selected: activeMetric == 4,
+                    onTap: () => setState(() => metric = 4),
+                  ),
+                if (showStepsMetric)
+                  _trendUnderlineTab(
+                    label: tr(context, '步数'),
+                    selected: activeMetric == 5,
+                    onTap: () => setState(() => metric = 5),
+                  ),
+                if (extras.isNotEmpty)
+                  _trendUnderlineTab(
+                    key: const ValueKey('trends-more-metrics'),
+                    label:
+                        activeMetric == 3 && chosen != null
+                            ? tr(context, chosen)
+                            : tr(context, '更多'),
+                    selected: activeMetric == 3 && chosen != null,
+                    hasDropdown: true,
+                    onTap: () => _openMoreMetricsSheet(extras, chosen),
+                  ),
+              ],
             ),
-          ),
-        SizedBox(height: 10),
-        AppleSegments<int>(
-          value: range,
-          items: {
-            for (final r in [7, 30, 90, 365]) r: r == 365 ? '近一年' : '近 $r 天',
-          },
-          onChanged: (r) => setState(() => range = r),
+            Divider(
+              height: 1,
+              thickness: .6,
+              color: p.line.withValues(alpha: .55),
+            ),
+          ],
         ),
-        SizedBox(height: 12),
+        const SizedBox(height: 12),
         if (isStepsMetric) ...[
           panel(
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: valueCell(
-                        activityStats!.avgSteps == null
-                            ? '—'
-                            : formatSteps(activityStats.avgSteps!.round()),
-                        '日均步数',
-                      ),
-                    ),
-                    Expanded(
-                      child: valueCell(
-                        activityStats.goalHitPercent == null
-                            ? '—'
-                            : '${activityStats.goalHitPercent}%',
-                        '目标达标率',
-                      ),
-                    ),
-                    Expanded(
-                      child: valueCell('${activityStats.loggedDays}', '记录天数'),
-                    ),
-                  ],
+                _trendRangeBar(),
+                const SizedBox(height: 14),
+                _trendHeroSummary(
+                  label: '日均步数',
+                  valueText:
+                      activityStats!.avgSteps == null
+                          ? '—'
+                          : formatSteps(activityStats.avgSteps!.round()),
+                  unitText: '',
+                  loggedDays: activityStats.loggedDays,
+                  badgeText:
+                      activityStats.goalHitPercent == null
+                          ? null
+                          : tr(
+                            context,
+                            '达标 ${activityStats.goalHitPercent}%',
+                          ),
+                  badgeColor: p.accentColor,
+                  targetText: tr(
+                    context,
+                    '目标 ${formatSteps(_activityData.stepGoal)}',
+                  ),
                 ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 10),
                 if (activityStats.loggedDays == 0)
                   empty('这个区间还没有步数记录', '在「设置 → 运动与步数」开启同步或本机计步。')
                 else
-                  Container(
-                    padding: const EdgeInsets.fromLTRB(8, 12, 10, 8),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(16),
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [cp.bgTop, cp.bgBottom],
-                      ),
-                      border: Border.all(color: cp.border, width: .8),
-                    ),
-                    child: SizedBox(
-                      height: 230,
-                      child: ActivityStepsBarChart(
-                        buckets: activityBuckets,
-                        stepGoal: _activityData.stepGoal,
-                        palette: cp,
-                        english: english,
-                        isDaily: range <= 30,
-                      ),
+                  SizedBox(
+                    height: 200,
+                    child: ActivityStepsBarChart(
+                      buckets: activityBuckets,
+                      stepGoal: _activityData.stepGoal,
+                      palette: cp,
+                      english: english,
+                      isDaily: range <= 30,
                     ),
                   ),
-                const SizedBox(height: 10),
-                Text(
-                  [
+                if (range >= 90) ...[
+                  const SizedBox(height: 8),
+                  Text(
                     tr(
                       context,
-                      range <= 7
-                          ? '近 7 天按日汇总，缺记不补零。'
-                          : range <= 30
-                          ? '近 30 天按日汇总，缺记不补零。'
-                          : range <= 90
+                      range <= 90
                           ? '近 90 天按周均值汇总，缺记不补零。'
                           : '近一年按月均值汇总，缺记不补零。',
                     ),
-                    tr(
-                      context,
-                      '虚线：目标 ${formatSteps(_activityData.stepGoal)} 步',
-                    ),
-                  ].join(' '),
-                  style: TextStyle(fontSize: 12, color: p.secondary),
-                ),
+                    style: TextStyle(fontSize: 11, color: p.secondary),
+                  ),
+                ],
               ],
             ),
           ),
-          Text(
-            tr(context, '近期运动记录'),
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              tr(context, '近期运动记录'),
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+            ),
           ),
-          const SizedBox(height: 8),
-          ...activityStats.daily.reversed
-              .take(15)
-              .map(
-                (day) => panel(
-                  InkWell(
-                    onTap: _openActivityPage,
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 7,
-                          height: 7,
-                          margin: const EdgeInsets.only(right: 8),
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color:
-                                (day.steps ?? 0) >= _activityData.stepGoal
-                                    ? p.greenAccent
-                                    : p.secondary.withValues(alpha: 0.45),
+          if (activityStats.daily.isNotEmpty)
+            Container(
+              decoration: poiseCardDecoration(context, radius: 20),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                children: [
+                  for (
+                    var i = 0;
+                    i < activityStats.daily.reversed.take(15).length;
+                    i++
+                  ) ...[
+                    if (i > 0)
+                      Divider(
+                        height: 1,
+                        indent: 16,
+                        endIndent: 16,
+                        color: p.line.withValues(alpha: .55),
+                      ),
+                    () {
+                      final day = activityStats.daily.reversed
+                          .take(15)
+                          .elementAt(i);
+                      return InkWell(
+                        onTap: _openActivityPage,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 11,
                           ),
-                        ),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
+                          child: Row(
                             children: [
-                              Text(
-                                day.date,
-                                style: const TextStyle(
-                                  fontFeatures: [FontFeature.tabularFigures()],
+                              Container(
+                                width: 7,
+                                height: 7,
+                                margin: const EdgeInsets.only(right: 8),
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color:
+                                      (day.steps ?? 0) >= _activityData.stepGoal
+                                          ? p.greenAccent
+                                          : p.secondary.withValues(alpha: 0.45),
                                 ),
                               ),
-                              if (day.workouts.isNotEmpty)
-                                Text(
-                                  tr(context, '${day.workouts.length} 次锻炼'),
-                                  style: TextStyle(
-                                    fontSize: 11.5,
-                                    color: p.secondary,
+                              Expanded(
+                                flex: 5,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      day.date,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        fontSize: 13.5,
+                                        fontFeatures: [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                    ),
+                                    if (day.workouts.isNotEmpty)
+                                      Text(
+                                        tr(
+                                          context,
+                                          '${day.workouts.length} 次锻炼',
+                                        ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          color: p.secondary,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                flex: 4,
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerRight,
+                                  child: Text(
+                                    day.steps == null
+                                        ? '—'
+                                        : '${formatSteps(day.steps!)} ${tr(context, '步')}',
+                                    maxLines: 1,
+                                    style: const TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w600,
+                                      fontFeatures: [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
                                   ),
                                 ),
+                              ),
+                              const SizedBox(width: 6),
+                              Icon(
+                                CupertinoIcons.chevron_forward,
+                                size: 15,
+                                color: p.secondary,
+                              ),
                             ],
                           ),
                         ),
-                        Text(
-                          day.steps == null
-                              ? '—'
-                              : '${formatSteps(day.steps!)} ${tr(context, '步')}',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w600,
-                            fontFeatures: [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Icon(
-                          CupertinoIcons.chevron_forward,
-                          size: 16,
-                          color: p.secondary,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+                      );
+                    }(),
+                  ],
+                ],
               ),
+            ),
         ] else if (isCalorieMetric) ...[
           panel(
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: valueCell(
-                        calorieStats!.avgKcal == null
-                            ? '—'
-                            : '${calorieStats.avgKcal!.round()} kcal',
-                        '日均摄入',
-                      ),
-                    ),
-                    Expanded(
-                      child: valueCell(
-                        calorieStats.targetHitPercent != null
-                            ? '${calorieStats.targetHitPercent}%'
-                            : calorieStats.avgProtein != null
-                            ? '${calorieStats.avgProtein!.round()} g'
-                            : '—',
-                        calorieStats.targetHitPercent != null
-                            ? '目标达标率'
-                            : '日均蛋白',
-                      ),
-                    ),
-                    Expanded(
-                      child: valueCell('${calorieStats.loggedDays}', '记录天数'),
-                    ),
-                  ],
+                _trendRangeBar(),
+                const SizedBox(height: 14),
+                _trendHeroSummary(
+                  label: '日均摄入',
+                  valueText:
+                      calorieStats!.avgKcal == null
+                          ? '—'
+                          : '${calorieStats.avgKcal!.round()}',
+                  unitText: calorieStats.avgKcal == null ? '' : 'kcal',
+                  loggedDays: calorieStats.loggedDays,
+                  badgeText:
+                      calorieStats.targetHitPercent != null
+                          ? tr(
+                            context,
+                            '达标 ${calorieStats.targetHitPercent}%',
+                          )
+                          : calorieStats.avgProtein != null
+                          ? '${tr(context, '日均蛋白')} ${calorieStats.avgProtein!.round()} g'
+                          : null,
+                  badgeColor: p.warmAccent,
+                  targetText:
+                      calorieBand == null
+                          ? null
+                          : tr(
+                            context,
+                            '目标 ${calorieBand.low.round()}–${calorieBand.high.round()}',
+                          ),
                 ),
-                const SizedBox(height: 18),
+                const SizedBox(height: 10),
                 if (calorieStats.loggedDays == 0)
                   empty('这个区间还没有饮食记录', '在「饮食」页记餐后，这里会展示你的热量趋势。')
                 else
-                  Container(
-                    padding: const EdgeInsets.fromLTRB(8, 10, 10, 8),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(16),
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [cp.bgTop, cp.bgBottom],
-                      ),
-                      border: Border.all(color: cp.border, width: .8),
-                    ),
-                    child: SizedBox(
-                      height: 230,
-                      child: FoodCalorieBarChart(
-                        buckets: calorieBuckets,
-                        targetBand: calorieBand,
-                        palette: cp,
-                        english: english,
-                        isDaily: range <= 30,
-                      ),
+                  SizedBox(
+                    height: 200,
+                    child: FoodCalorieBarChart(
+                      buckets: calorieBuckets,
+                      targetBand: calorieBand,
+                      palette: cp,
+                      english: english,
+                      isDaily: range <= 30,
                     ),
                   ),
-                const SizedBox(height: 10),
-                Text(
-                  [
+                if (range >= 90) ...[
+                  const SizedBox(height: 8),
+                  Text(
                     tr(
                       context,
-                      range <= 7
-                          ? '近 7 天按日汇总，缺记不补零。'
-                          : range <= 30
-                          ? '近 30 天按日汇总，缺记不补零。'
-                          : range <= 90
+                      range <= 90
                           ? '近 90 天按周均值汇总，缺记不补零。'
                           : '近一年按月均值汇总，缺记不补零。',
                     ),
-                    if (calorieBand != null)
-                      tr(
-                        context,
-                        '阴影带：目标 ${calorieBand.low.round()}–${calorieBand.high.round()} kcal',
-                      ),
-                  ].join(' '),
-                  style: TextStyle(fontSize: 12, color: p.secondary),
-                ),
+                    style: TextStyle(fontSize: 11, color: p.secondary),
+                  ),
+                ],
               ],
             ),
           ),
@@ -4283,129 +4592,186 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
               ),
             ),
           _trendCalibrationCard(context),
-          Text(
-            tr(context, '近期饮食记录'),
-            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              tr(context, '近期饮食记录'),
+              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
+            ),
           ),
-          const SizedBox(height: 8),
-          ...calorieStats.daily.reversed
-              .take(15)
-              .map(
-                (pt) => panel(
-                  InkWell(
-                    onTap: () => openFoodOnDay(pt.date),
-                    child: Row(
-                      children: [
-                        Container(
-                          width: 7,
-                          height: 7,
-                          margin: const EdgeInsets.only(right: 8),
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: foodStatusColor(pt.status, p),
+          if (calorieStats.daily.isNotEmpty)
+            Container(
+              decoration: poiseCardDecoration(context, radius: 20),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                children: [
+                  for (
+                    var i = 0;
+                    i < calorieStats.daily.reversed.take(15).length;
+                    i++
+                  ) ...[
+                    if (i > 0)
+                      Divider(
+                        height: 1,
+                        indent: 16,
+                        endIndent: 16,
+                        color: p.line.withValues(alpha: .55),
+                      ),
+                    () {
+                      final pt = calorieStats.daily.reversed
+                          .take(15)
+                          .elementAt(i);
+                      return InkWell(
+                        onTap: () => openFoodOnDay(pt.date),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 11,
+                          ),
+                          child: Row(
+                            children: [
+                              Container(
+                                width: 7,
+                                height: 7,
+                                margin: const EdgeInsets.only(right: 8),
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: foodStatusColor(pt.status, p),
+                                ),
+                              ),
+                              Expanded(
+                                flex: 5,
+                                child: Text(
+                                  dateLabel(pt.date),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 13.5,
+                                    fontFeatures: [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                flex: 4,
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerRight,
+                                  child: Text(
+                                    '${pt.kcal.round()} kcal',
+                                    maxLines: 1,
+                                    style: const TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w600,
+                                      fontFeatures: [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 6),
+                              Icon(
+                                CupertinoIcons.chevron_forward,
+                                size: 15,
+                                color: p.secondary,
+                              ),
+                            ],
                           ),
                         ),
-                        Expanded(child: Text(dateLabel(pt.date))),
-                        Text(
-                          '${pt.kcal.round()} kcal',
-                          style: const TextStyle(
-                            fontWeight: FontWeight.w600,
-                            fontFeatures: [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Icon(
-                          CupertinoIcons.chevron_forward,
-                          size: 16,
-                          color: p.secondary,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
+                      );
+                    }(),
+                  ],
+                ],
               ),
+            ),
         ] else ...[
           panel(
             Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: valueCell(
-                        values.isEmpty
-                            ? '—'
-                            : '${values.last.toStringAsFixed(1)} $unit',
-                        '最近记录',
-                      ),
-                    ),
-                    Expanded(
-                      child: valueCell(
-                        delta == null
-                            ? '—'
-                            : '${delta > 0 ? '+' : ''}${delta.toStringAsFixed(1)} $unit',
-                        '较区间首次',
-                      ),
-                    ),
-                    Expanded(child: valueCell('${daily.length}', '记录天数')),
-                  ],
+                _trendRangeBar(),
+                const SizedBox(height: 14),
+                _trendHeroSummary(
+                  label: '最近记录',
+                  valueText:
+                      values.isEmpty ? '—' : values.last.toStringAsFixed(1),
+                  unitText: values.isEmpty ? '' : unit,
+                  loggedDays: daily.length,
+                  badgeText:
+                      delta == null
+                          ? null
+                          : '${delta.abs().toStringAsFixed(1)}${unit.isEmpty ? '' : ' $unit'}',
+                  badgeIcon:
+                      delta == null
+                          ? null
+                          : delta < 0
+                          ? CupertinoIcons.arrow_down
+                          : delta > 0
+                          ? CupertinoIcons.arrow_up
+                          : null,
+                  badgeColor:
+                      delta == null
+                          ? null
+                          : delta < 0
+                          ? p.accentColor
+                          : delta > 0
+                          ? (Theme.of(context).brightness == Brightness.dark
+                              ? const Color(0xFF818CF8)
+                              : const Color(0xFF6366F1))
+                          : p.secondary,
+                  targetText:
+                      activeMetric == 0
+                          ? tr(
+                            context,
+                            '目标 ${goal.toStringAsFixed(1)} ${d.unit}',
+                          )
+                          : null,
+                  targetDotColor:
+                      activeMetric == 0 ? const Color(0xFFF59E0B) : null,
                 ),
-                SizedBox(height: 18),
+                const SizedBox(height: 10),
                 if (daily.isEmpty)
                   empty(
                     '这个区间还没有数据',
                     activeMetric == 1 ? '填写体脂率后，就能在这里看见趋势。' : '添加记录后，变化会在这里呈现。',
                   )
                 else
-                  Container(
-                    padding: const EdgeInsets.fromLTRB(10, 12, 10, 8),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(16),
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [cp.bgTop, cp.bgBottom],
-                      ),
-                      border: Border.all(color: cp.border, width: .8),
-                    ),
-                    child: SizedBox(
-                      height: 230,
-                      child: PoiseTrendCanvas(
-                        points: daily,
-                        unit: unit,
-                        goalValue: activeMetric == 0 ? goal : null,
-                        english: isEnglish(context),
-                        palette: cp,
-                      ),
+                  SizedBox(
+                    height: 196,
+                    child: PoiseTrendCanvas(
+                      points: daily,
+                      unit: unit,
+                      goalValue: activeMetric == 0 ? goal : null,
+                      english: isEnglish(context),
+                      palette: cp,
                     ),
                   ),
-                SizedBox(height: 10),
-                Text(
-                  tr(
-                    context,
-                    activeMetric == 3
-                        ? '按所选指标每天最后一次有效记录显示，缺测不补零。'
-                        : activeMetric == 0
-                        ? '橙色虚线：目标 ${goal.toStringAsFixed(1)} ${d.unit}'
-                        : activeMetric == 2
-                        ? 'BMI 按当前身高 ${data.height.toStringAsFixed(0)} cm 计算'
-                        : '体脂率仅使用已填写的数据',
+                if (activeMetric != 0) ...[
+                  const SizedBox(height: 8),
+                  Text(
+                    tr(
+                      context,
+                      activeMetric == 3
+                          ? '按所选指标每天最后一次有效记录显示，缺测不补零。'
+                          : activeMetric == 2
+                          ? 'BMI 按当前身高 ${data.height.toStringAsFixed(0)} cm 计算'
+                          : '体脂率仅使用已填写的数据',
+                    ),
+                    style: TextStyle(fontSize: 11, color: p.secondary),
                   ),
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: paletteOf(context).secondary,
-                  ),
-                ),
+                ],
               ],
             ),
           ),
           if (showFoodMetric) _trendCalibrationCard(context),
           Text(
             tr(context, '测量记录'),
-            style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
           ),
-          SizedBox(height: 6),
+          const SizedBox(height: 4),
           Text(
             tr(
               context,
@@ -4413,52 +4779,112 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                   ? 'Keep 日期记录不含测量时间；同日有精确时间的记录优先，缺测不补零。'
                   : '趋势取每天最后一次测量，缺测不补零。',
             ),
-            style: TextStyle(fontSize: 12, color: paletteOf(context).secondary),
+            style: TextStyle(fontSize: 11.5, color: paletteOf(context).secondary),
           ),
-          SizedBox(height: 12),
-          ...daily.reversed
-              .take(15)
-              .map(
-                (r) => panel(
-                  InkWell(
-                    onTap:
-                        saving || r.record == null
-                            ? null
-                            : () => openRecordDetail(r.record!),
-                    child: Row(
-                      children: [
-                        Expanded(child: Text(tr(context, dateLabel(r.time)))),
-                        Text(
-                          tr(context, '${r.value.toStringAsFixed(1)} $unit'),
-                          style: TextStyle(fontWeight: FontWeight.w600),
-                        ),
-                        IconButton(
-                          tooltip: tr(
-                            context,
-                            r.record?.keepKey != null
-                                ? 'Keep 记录'
-                                : r.record?.healthKey != null
-                                ? '系统记录'
-                                : '查看详情',
+          const SizedBox(height: 10),
+          if (daily.isNotEmpty)
+            Container(
+              decoration: poiseCardDecoration(context, radius: 20),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                children: [
+                  for (var i = 0; i < daily.reversed.take(15).length; i++) ...[
+                    if (i > 0)
+                      Divider(
+                        height: 1,
+                        indent: 16,
+                        endIndent: 16,
+                        color: p.line.withValues(alpha: .55),
+                      ),
+                    () {
+                      final r = daily.reversed.take(15).elementAt(i);
+                      return InkWell(
+                        onTap:
+                            saving || r.record == null
+                                ? null
+                                : () => openRecordDetail(r.record!),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 11,
                           ),
-                          onPressed:
-                              saving || r.record == null
-                                  ? null
-                                  : () => openRecordDetail(r.record!),
-                          icon: Icon(
-                            r.record?.keepKey != null
-                                ? Icons.link
-                                : r.record?.healthKey != null
-                                ? Icons.cloud_done_outlined
-                                : CupertinoIcons.chevron_forward,
-                            size: 18,
+                          child: Row(
+                            children: [
+                              Expanded(
+                                flex: 5,
+                                child: Text(
+                                  tr(context, dateLabel(r.time)),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 13.5,
+                                    fontFeatures: [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 8),
+                              Flexible(
+                                flex: 4,
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  alignment: Alignment.centerRight,
+                                  child: Text(
+                                    tr(
+                                      context,
+                                      '${r.value.toStringAsFixed(1)} $unit',
+                                    ),
+                                    maxLines: 1,
+                                    style: const TextStyle(
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w600,
+                                      fontFeatures: [
+                                        FontFeature.tabularFigures(),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              IconButton(
+                                tooltip: tr(
+                                  context,
+                                  r.record?.keepKey != null
+                                      ? 'Keep 记录'
+                                      : r.record?.healthKey != null
+                                      ? '系统记录'
+                                      : '查看详情',
+                                ),
+                                visualDensity: VisualDensity.compact,
+                                constraints: const BoxConstraints.tightFor(
+                                  width: 28,
+                                  height: 28,
+                                ),
+                                padding: EdgeInsets.zero,
+                                onPressed:
+                                    saving || r.record == null
+                                        ? null
+                                        : () => openRecordDetail(r.record!),
+                                icon: Icon(
+                                  r.record?.keepKey != null
+                                      ? Icons.link
+                                      : r.record?.healthKey != null
+                                      ? Icons.cloud_done_outlined
+                                      : CupertinoIcons.chevron_forward,
+                                  size: 15,
+                                  color: p.secondary,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
-                      ],
-                    ),
-                  ),
-                ),
+                      );
+                    }(),
+                  ],
+                ],
               ),
+            ),
         ],
       ],
     );
@@ -4507,10 +4933,23 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       ),
     ],
   );
-  Widget settingsPage() => ListView(
-    padding: EdgeInsets.fromLTRB(20, 8, 20, 24),
-    children: [
-      sectionHeading('个人设置', '让记录更适合你的日常。', compact: true),
+  Widget settingsPage() {
+    final p = paletteOf(context);
+    return ListView(
+      padding: EdgeInsets.fromLTRB(20, 8, 20, 24),
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(bottom: 14),
+          child: Text(
+            tr(context, '个人设置'),
+            style: TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.w700,
+              letterSpacing: -0.5,
+              color: p.text,
+            ),
+          ),
+        ),
       settingGroup('偏好设置', [
         Padding(
           padding: EdgeInsets.symmetric(vertical: 6),
@@ -4975,6 +5414,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       ),
     ],
   );
+  }
   Future<void> openRecordDetail(Measurement record) async {
     await Navigator.of(context).push(
       MaterialPageRoute<void>(
@@ -5919,7 +6359,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 child: Text(
                   tr(context, '热量趋势校准'),
                   style: const TextStyle(
-                    fontSize: 15,
+                    fontSize: 14,
                     fontWeight: FontWeight.w600,
                   ),
                 ),
@@ -5928,8 +6368,8 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                 Text(
                   '${cal.adjustment! >= 0 ? '+' : ''}${cal.adjustment} kcal',
                   style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
                     color: p.accentColor,
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
@@ -5940,39 +6380,98 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           if (!cal.ready)
             Text(
               tr(context, cal.message),
-              style: TextStyle(fontSize: 12.5, color: p.secondary),
+              style: TextStyle(fontSize: 12, color: p.secondary),
             )
           else ...[
-            Row(
-              children: [
-                Expanded(
-                  child: valueCell(
-                    '${cal.weeklyKg! >= 0 ? '+' : ''}${viewData.displayWeight(cal.weeklyKg!).toStringAsFixed(2)} ${viewData.unit}',
-                    '周均变化',
+            Builder(
+              builder: (context) {
+                Widget calCell(String numText, String unitText, String label) =>
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.baseline,
+                            textBaseline: TextBaseline.alphabetic,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                numText,
+                                style: TextStyle(
+                                  fontSize: 15.5,
+                                  fontWeight: FontWeight.w600,
+                                  letterSpacing: -.3,
+                                  color: p.text,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                              if (unitText.isNotEmpty) ...[
+                                const SizedBox(width: 2),
+                                Text(
+                                  tr(context, unitText),
+                                  style: TextStyle(
+                                    fontSize: 10.5,
+                                    color: p.secondary,
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          tr(context, label),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(fontSize: 11, color: p.secondary),
+                        ),
+                      ],
+                    );
+
+                return Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: calCell(
+                          '${cal.weeklyKg! >= 0 ? '+' : ''}${viewData.displayWeight(cal.weeklyKg!).toStringAsFixed(2)}',
+                          viewData.unit,
+                          '周均变化',
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: calCell(
+                          cal.averageIntake == null
+                              ? '—'
+                              : '${cal.averageIntake}',
+                          cal.averageIntake == null ? '' : 'kcal',
+                          '平均摄入',
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: calCell(
+                          cal.inferredExpenditure == null
+                              ? '—'
+                              : '${cal.inferredExpenditure}',
+                          cal.inferredExpenditure == null ? '' : 'kcal',
+                          '推算消耗',
+                        ),
+                      ),
+                    ],
                   ),
-                ),
-                Expanded(
-                  child: valueCell(
-                    cal.averageIntake == null
-                        ? '—'
-                        : '${cal.averageIntake} kcal',
-                    '平均摄入',
-                  ),
-                ),
-                Expanded(
-                  child: valueCell(
-                    cal.inferredExpenditure == null
-                        ? '—'
-                        : '${cal.inferredExpenditure} kcal',
-                    '推算消耗',
-                  ),
-                ),
-              ],
+                );
+              },
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             Text(
               tr(context, cal.message),
-              style: TextStyle(fontSize: 11.5, color: p.secondary),
+              style: TextStyle(fontSize: 11, height: 1.4, color: p.secondary),
             ),
           ],
         ],

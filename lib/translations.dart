@@ -1210,4 +1210,7 @@ const translations = <String, String>{
   "差值 = 右侧记录 − 左侧记录。缺少明细的记录已基于体脂率与身体档案推导 17 项指标，仅供参考。":
       "Difference = right − left. Missing composition details are estimated from body fat and profile for reference only.",
   "导出失败，请稍后重试": "Export failed. Please try again.",
+  "更多": "More",
+  "问趋势、发照片记餐，或设提醒…": "Ask trends, log food, or set reminders…",
+  "先配置 API Key 后开始对话…": "Configure API Key to start chatting…",
 };

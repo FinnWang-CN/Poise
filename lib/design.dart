@@ -766,3 +766,47 @@ Widget settingIcon(IconData icon, Color color) => Container(
   ),
   child: Icon(icon, color: color, size: 20),
 );
+
+/// Shared 34x34 circular header action icon matching the Today tab aesthetic.
+class PoiseRoundHeaderIcon extends StatelessWidget {
+  final IconData icon;
+  final String tooltip;
+  final VoidCallback? onPressed;
+  final Color? color;
+
+  const PoiseRoundHeaderIcon({
+    super.key,
+    required this.icon,
+    required this.tooltip,
+    required this.onPressed,
+    this.color,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final p = paletteOf(context);
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: p.surface,
+        shape: const CircleBorder(),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onPressed,
+          child: SizedBox(
+            width: 34,
+            height: 34,
+            child: Icon(
+              icon,
+              size: 17,
+              color:
+                  onPressed == null
+                      ? p.secondary.withValues(alpha: .45)
+                      : (color ?? p.text),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
