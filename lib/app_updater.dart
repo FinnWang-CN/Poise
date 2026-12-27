@@ -4,7 +4,7 @@ import 'dart:typed_data';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/cupertino.dart';
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show defaultTargetPlatform, kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:http/http.dart' as http;
@@ -267,50 +267,87 @@ class AppReleaseInfo {
   }
 
   /// Picks the best APK download options for the given device ABIs.
+  /// Chinese defaults to GitCode first (GitHub fallback); English defaults to
+  /// GitHub first (GitCode fallback).
   ({List<String> urls, String sha256, String size, String fileName})
-  resolveAndroidApk(List<String> abis) {
+  resolveAndroidApk(List<String> abis, {bool preferGitCode = true}) {
     final preferV7 =
         abis.isNotEmpty &&
         !abis.any((a) => a.toLowerCase().contains('arm64')) &&
         (apkV7Url.isNotEmpty || apkV7MirrorUrl.isNotEmpty);
+    final primaryGithub = preferV7 ? apkV7Url : apkUrl;
+    final primaryGitCode = preferV7 ? apkV7MirrorUrl : apkMirrorUrl;
     final urls = <String>[];
-    if (preferV7) {
-      if (apkV7MirrorUrl.isNotEmpty && apkV7MirrorUrl.contains('/download/')) {
-        urls.add(apkV7MirrorUrl);
-      }
-      if (apkV7Url.isNotEmpty) urls.add(apkV7Url);
-      if (apkV7MirrorUrl.isNotEmpty && !urls.contains(apkV7MirrorUrl)) {
-        urls.add(apkV7MirrorUrl);
-      }
-      return (
-        urls: urls,
-        sha256: apkV7Sha256,
-        size: apkV7Size,
-        fileName: 'poise-$version-armeabi-v7a.apk',
-      );
+    void addUnique(String u) {
+      if (u.isNotEmpty && !urls.contains(u)) urls.add(u);
     }
-    if (apkMirrorUrl.isNotEmpty && apkMirrorUrl.contains('/download/')) {
-      urls.add(apkMirrorUrl);
-    }
-    if (apkUrl.isNotEmpty) urls.add(apkUrl);
-    if (apkMirrorUrl.isNotEmpty && !urls.contains(apkMirrorUrl)) {
-      urls.add(apkMirrorUrl);
+
+    if (preferGitCode) {
+      if (primaryGitCode.contains('/download/')) addUnique(primaryGitCode);
+      addUnique(primaryGithub);
+      addUnique(primaryGitCode);
+    } else {
+      addUnique(primaryGithub);
+      if (primaryGitCode.contains('/download/')) addUnique(primaryGitCode);
+      addUnique(primaryGitCode);
     }
     return (
       urls: urls,
-      sha256: apkSha256,
-      size: apkSize,
-      fileName: 'poise-$version-arm64-v8a.apk',
+      sha256: preferV7 ? apkV7Sha256 : apkSha256,
+      size: preferV7 ? apkV7Size : apkSize,
+      fileName:
+          preferV7
+              ? 'poise-$version-armeabi-v7a.apk'
+              : 'poise-$version-arm64-v8a.apk',
     );
   }
 
-  String preferredIosUrl() {
+  String preferredIosUrl({bool preferGitCode = true}) {
+    if (preferGitCode) {
+      if (iosMirrorUrl.isNotEmpty && iosMirrorUrl.contains('/download/')) {
+        return iosMirrorUrl;
+      }
+      if (iosMirrorUrl.isNotEmpty) return iosMirrorUrl;
+      if (iosUrl.isNotEmpty) return iosUrl;
+      return releasePageUrl;
+    }
+    if (iosUrl.isNotEmpty) return iosUrl;
     if (iosMirrorUrl.isNotEmpty && iosMirrorUrl.contains('/download/')) {
       return iosMirrorUrl;
     }
-    if (iosUrl.isNotEmpty) return iosUrl;
     if (iosMirrorUrl.isNotEmpty) return iosMirrorUrl;
     return releasePageUrl;
+  }
+
+  String preferredBrowserDownloadUrl({
+    required bool preferGitCode,
+    required bool isAndroid,
+  }) {
+    if (!isAndroid) return preferredIosUrl(preferGitCode: preferGitCode);
+    final apk = resolveAndroidApk(const [], preferGitCode: preferGitCode);
+    if (apk.urls.isNotEmpty) return apk.urls.first;
+    return preferGitCode
+        ? _kGitCodeReleasesPage
+        : 'https://github.com/FinnWang-CN/Poise/releases/tag/v$version';
+  }
+
+  String preferredSourceLabel({
+    required bool preferGitCode,
+    required bool isAndroid,
+  }) {
+    final hasGitCode =
+        isAndroid
+            ? (apkMirrorUrl.isNotEmpty || apkV7MirrorUrl.isNotEmpty)
+            : iosMirrorUrl.isNotEmpty;
+    final hasGitHub =
+        isAndroid
+            ? (apkUrl.isNotEmpty || apkV7Url.isNotEmpty)
+            : iosUrl.isNotEmpty;
+    if (preferGitCode && hasGitCode) return 'GitCode';
+    if (!preferGitCode && hasGitHub) return 'GitHub';
+    if (hasGitCode && !hasGitHub) return 'GitCode';
+    if (hasGitHub && !hasGitCode) return 'GitHub';
+    return source;
   }
 }
 
@@ -454,6 +491,7 @@ class AppUpdater {
   Future<UpdateCheckResult> checkForUpdate({
     required String currentVersion,
     bool manual = false,
+    bool preferGitCode = true,
     DateTime? now,
   }) async {
     if (kIsWeb) return const UpdateCheckResult();
@@ -479,8 +517,13 @@ class AppUpdater {
       _fetchJsonInfo(_kGitHubRawManifest, source: 'GitHub', isApi: false),
     ]);
 
+    final orderedRaw =
+        preferGitCode
+            ? [rawResults[0], rawResults[1]]
+            : [rawResults[1], rawResults[0]];
+
     AppReleaseInfo? best;
-    for (final info in rawResults) {
+    for (final info in orderedRaw) {
       if (info == null) continue;
       if (best == null || compareSemVer(info.version, best.version) > 0) {
         best = info;
@@ -493,7 +536,11 @@ class AppUpdater {
         _fetchJsonInfo(_kGitCodeLatestApi, source: 'GitCode', isApi: true),
         _fetchJsonInfo(_kGitHubLatestApi, source: 'GitHub', isApi: true),
       ]);
-      for (final info in apiResults) {
+      final orderedApi =
+          preferGitCode
+              ? [apiResults[0], apiResults[1]]
+              : [apiResults[1], apiResults[0]];
+      for (final info in orderedApi) {
         if (info == null) continue;
         if (best == null || compareSemVer(info.version, best.version) > 0) {
           best = info;
@@ -524,9 +571,10 @@ class AppUpdater {
   Future<({String path, String sha256, String usedUrl})> downloadVerifiedApk({
     required AppReleaseInfo info,
     required void Function(double progress, int received, int total) onProgress,
+    bool preferGitCode = true,
   }) async {
     final abis = await getSupportedAbis();
-    final target = info.resolveAndroidApk(abis);
+    final target = info.resolveAndroidApk(abis, preferGitCode: preferGitCode);
     final directUrls =
         target.urls.where((u) => isAllowedUpdateUrl(u) && u.endsWith('.apk')).toList();
     if (directUrls.isEmpty) {
@@ -604,7 +652,8 @@ Future<void> showAppUpdateDialog(
   required AppReleaseInfo info,
   required AppUpdater updater,
 }) async {
-  final isAndroid = Theme.of(context).platform == TargetPlatform.android;
+  // Always use the real OS target platform (appleTheme() overrides ThemeData.platform to iOS).
+  final isAndroid = !kIsWeb && defaultTargetPlatform == TargetPlatform.android;
   await showDialog<void>(
     context: context,
     barrierDismissible: true,
@@ -647,7 +696,7 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog> {
   String _fmtBytes(int bytes) =>
       '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
 
-  Future<void> _startAndroidUpdate() async {
+  Future<void> _startAndroidUpdate({required bool preferGitCode}) async {
     if (_downloading) return;
     if (_verifiedApkPath != null) {
       await _triggerInstall(_verifiedApkPath!);
@@ -664,6 +713,7 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog> {
     try {
       final res = await widget.updater.downloadVerifiedApk(
         info: widget.info,
+        preferGitCode: preferGitCode,
         onProgress: (p, r, t) {
           if (!mounted) return;
           setState(() {
@@ -709,10 +759,18 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog> {
   Widget build(BuildContext context) {
     final p = paletteOf(context);
     final info = widget.info;
+    final preferGitCode = !isEnglish(context);
     final sizeLabel = widget.isAndroid ? info.apkSize : info.iosSize;
+    final sourceLabel = info.preferredSourceLabel(
+      preferGitCode: preferGitCode,
+      isAndroid: widget.isAndroid,
+    );
 
     return AlertDialog(
       scrollable: true,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
+      titlePadding: const EdgeInsets.fromLTRB(22, 20, 22, 0),
+      contentPadding: const EdgeInsets.fromLTRB(22, 12, 22, 14),
       title: Row(
         children: [
           Icon(
@@ -731,11 +789,12 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog> {
       ),
       content: Column(
         mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Wrap(
             spacing: 8,
             runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               Text(
                 'v${normalizeVersion(widget.currentVersion)} → v${info.version}',
@@ -755,13 +814,14 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog> {
                   ),
                 ),
               Container(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                key: const ValueKey('app-update-source-badge'),
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
                 decoration: BoxDecoration(
                   color: p.accentColor.withValues(alpha: .12),
                   borderRadius: BorderRadius.circular(999),
                 ),
                 child: Text(
-                  info.source,
+                  sourceLabel,
                   style: TextStyle(
                     fontSize: 10.5,
                     fontWeight: FontWeight.w600,
@@ -775,7 +835,7 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog> {
             const SizedBox(height: 12),
             Text(
               info.notes,
-              style: TextStyle(fontSize: 13, height: 1.45, color: p.text),
+              style: TextStyle(fontSize: 13, height: 1.5, color: p.text),
             ),
           ],
           if (!widget.isAndroid) ...[
@@ -785,12 +845,18 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog> {
                 context,
                 'iOS 未签名 IPA 请通过 Sideloadly / AltStore / SideStore / TrollStore 覆盖安装，原有记录会保留。',
               ),
-              style: TextStyle(fontSize: 12, color: p.secondary, height: 1.4),
+              style: TextStyle(fontSize: 12, color: p.secondary, height: 1.45),
             ),
           ],
           if (_downloading) ...[
             const SizedBox(height: 14),
-            LinearProgressIndicator(value: _progress > 0 ? _progress : null),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(999),
+              child: LinearProgressIndicator(
+                value: _progress > 0 ? _progress : null,
+                minHeight: 5,
+              ),
+            ),
             const SizedBox(height: 6),
             Text(
               _total > 0
@@ -813,53 +879,119 @@ class _AppUpdateDialogState extends State<_AppUpdateDialog> {
               ),
             ),
           ],
-        ],
-      ),
-      actions: [
-        if (!_downloading)
-          TextButton(
-            onPressed: () async {
-              await widget.updater.skipVersion(info.version);
-              if (context.mounted) Navigator.of(context).pop();
-            },
-            child: Text(tr(context, '跳过此版本')),
-          ),
-        TextButton(
-          onPressed: _downloading ? null : () => Navigator.of(context).pop(),
-          child: Text(tr(context, '稍后')),
-        ),
-        if (widget.isAndroid) ...[
-          if (_needsInstallPermission)
+          const SizedBox(height: 18),
+          if (widget.isAndroid && _needsInstallPermission) ...[
             OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(double.infinity, 42),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
               onPressed: () => widget.updater.openInstallUnknownAppsSettings(),
               child: Text(tr(context, '去开启权限')),
             ),
+            const SizedBox(height: 8),
+          ],
           FilledButton(
             key: const ValueKey('app-update-action-btn'),
-            onPressed: _downloading ? null : _startAndroidUpdate,
-            child: Text(
-              tr(
-                context,
-                _downloading
-                    ? '下载中…'
-                    : _verifiedApkPath != null
-                    ? '继续安装'
-                    : '立即更新',
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(double.infinity, 44),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
               ),
             ),
-          ),
-        ] else ...[
-          if (info.iosMirrorUrl.isNotEmpty)
-            OutlinedButton(
-              onPressed: () => widget.updater.openUrl(info.iosMirrorUrl),
-              child: Text(tr(context, 'GitCode 下载')),
+            onPressed:
+                widget.isAndroid
+                    ? (_downloading
+                        ? null
+                        : () =>
+                            _startAndroidUpdate(preferGitCode: preferGitCode))
+                    : () => widget.updater.openUrl(
+                      info.preferredIosUrl(preferGitCode: preferGitCode),
+                    ),
+            child: Text(
+              widget.isAndroid
+                  ? tr(
+                    context,
+                    _downloading
+                        ? '下载中…'
+                        : _verifiedApkPath != null
+                        ? '继续安装'
+                        : '立即更新',
+                  )
+                  : tr(context, '前往下载 IPA'),
             ),
-          FilledButton(
-            onPressed: () => widget.updater.openUrl(info.preferredIosUrl()),
-            child: Text(tr(context, '前往下载 IPA')),
+          ),
+          if (widget.isAndroid &&
+              _status != null &&
+              !_needsInstallPermission &&
+              !_downloading) ...[
+            const SizedBox(height: 8),
+            OutlinedButton(
+              style: OutlinedButton.styleFrom(
+                minimumSize: const Size(double.infinity, 40),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              onPressed:
+                  () => widget.updater.openUrl(
+                    info.preferredBrowserDownloadUrl(
+                      preferGitCode: preferGitCode,
+                      isAndroid: true,
+                    ),
+                  ),
+              child: Text(tr(context, '浏览器下载')),
+            ),
+          ],
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              Expanded(
+                child: TextButton(
+                  key: const ValueKey('app-update-skip-btn'),
+                  onPressed:
+                      _downloading
+                          ? null
+                          : () async {
+                            await widget.updater.skipVersion(info.version);
+                            if (context.mounted) Navigator.of(context).pop();
+                          },
+                  style: TextButton.styleFrom(
+                    foregroundColor: p.secondary,
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                  ),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(tr(context, '跳过此版本'), maxLines: 1),
+                  ),
+                ),
+              ),
+              Container(
+                width: 1,
+                height: 14,
+                color: p.line.withValues(alpha: .7),
+              ),
+              Expanded(
+                child: TextButton(
+                  key: const ValueKey('app-update-later-btn'),
+                  onPressed:
+                      _downloading ? null : () => Navigator.of(context).pop(),
+                  style: TextButton.styleFrom(
+                    foregroundColor: p.secondary,
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                  ),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(tr(context, '稍后'), maxLines: 1),
+                  ),
+                ),
+              ),
+            ],
           ),
         ],
-      ],
+      ),
     );
   }
 }

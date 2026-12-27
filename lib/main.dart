@@ -341,6 +341,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       final res = await _appUpdater.checkForUpdate(
         currentVersion: _appVersion,
         manual: manual,
+        preferGitCode: !isEnglish(context),
       );
       if (!mounted) return;
       if (res.hasUpdate && res.latest != null) {

@@ -1199,6 +1199,7 @@ const translations = <String, String>{
   "下载中…": "Downloading…",
   "继续安装": "Continue install",
   "立即更新": "Update now",
+  "浏览器下载": "Download in browser",
   "GitCode 下载": "GitCode",
   "前往下载 IPA": "Download IPA",
   // Comparison 17-metric upgrade

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:bodylog/app_updater.dart';
 import 'package:bodylog/design.dart';
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
@@ -44,7 +45,7 @@ void main() {
     expect(isAllowedUpdateUrl('https://evil.example.com/poise.apk'), isFalse);
   });
 
-  test('resolveAndroidApk picks ABI and prioritizes GitCode mirror', () {
+  test('resolveAndroidApk and preferredIosUrl pick GitCode for zh and GitHub for en', () {
     final info = AppReleaseInfo.fromReleaseJson({
       'version': '0.9.16',
       'size': '32.1 MB',
@@ -54,6 +55,10 @@ void main() {
           'https://github.com/FinnWang-CN/Poise/releases/download/v0.9.16/poise-0.9.16-arm64-v8a.apk',
       'mirror':
           'https://gitcode.com/FinnWang/Poise/releases/download/v0.9.16/poise-0.9.16-arm64-v8a.apk',
+      'iosGithub':
+          'https://github.com/FinnWang-CN/Poise/releases/download/v0.9.16/poise-0.9.16-unsigned.ipa',
+      'iosMirror':
+          'https://gitcode.com/FinnWang/Poise/releases/download/v0.9.16/poise-0.9.16-unsigned.ipa',
       'sizeV7': '29.8 MB',
       'sha256V7':
           'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
@@ -63,12 +68,24 @@ void main() {
           'https://gitcode.com/FinnWang/Poise/releases/download/v0.9.16/poise-0.9.16-armeabi-v7a.apk',
     }, source: 'GitCode')!;
 
-    final arm64 = info.resolveAndroidApk(['arm64-v8a', 'armeabi-v7a']);
-    expect(arm64.fileName, 'poise-0.9.16-arm64-v8a.apk');
-    expect(arm64.urls.first, contains('gitcode.com'));
-    expect(arm64.urls.last, contains('github.com'));
+    final arm64Zh = info.resolveAndroidApk(
+      ['arm64-v8a', 'armeabi-v7a'],
+      preferGitCode: true,
+    );
+    expect(arm64Zh.fileName, 'poise-0.9.16-arm64-v8a.apk');
+    expect(arm64Zh.urls.first, contains('gitcode.com'));
+    expect(arm64Zh.urls.last, contains('github.com'));
+    expect(info.preferredIosUrl(preferGitCode: true), contains('gitcode.com'));
 
-    final v7 = info.resolveAndroidApk(['armeabi-v7a']);
+    final arm64En = info.resolveAndroidApk(
+      ['arm64-v8a', 'armeabi-v7a'],
+      preferGitCode: false,
+    );
+    expect(arm64En.urls.first, contains('github.com'));
+    expect(arm64En.urls.last, contains('gitcode.com'));
+    expect(info.preferredIosUrl(preferGitCode: false), contains('github.com'));
+
+    final v7 = info.resolveAndroidApk(['armeabi-v7a'], preferGitCode: true);
     expect(v7.fileName, 'poise-0.9.16-armeabi-v7a.apk');
     expect(v7.size, '29.8 MB');
     expect(v7.urls.first, contains('armeabi-v7a.apk'));
@@ -167,6 +184,32 @@ void main() {
     expect(apiRes.latest?.version, '0.9.17');
     expect(apiRes.latest?.apkSha256, 'c' * 64);
     expect(apiRes.latest?.apkMirrorUrl, contains('gitcode.com'));
+
+    // When both sources have the same version, zh prefers GitCode and en prefers GitHub.
+    final sameVersionClient = MockClient((req) async {
+      return http.Response(
+        jsonEncode({
+          'version': '0.9.17',
+          'github': 'https://github.com/FinnWang-CN/Poise/releases/download/v0.9.17/poise.apk',
+          'mirror': 'https://gitcode.com/FinnWang/Poise/releases/download/v0.9.17/poise.apk',
+        }),
+        200,
+      );
+    });
+    final sameUpdater = AppUpdater(client: sameVersionClient);
+    addTearDown(sameUpdater.dispose);
+    final zhSame = await sameUpdater.checkForUpdate(
+      currentVersion: '0.9.16',
+      manual: true,
+      preferGitCode: true,
+    );
+    final enSame = await sameUpdater.checkForUpdate(
+      currentVersion: '0.9.16',
+      manual: true,
+      preferGitCode: false,
+    );
+    expect(zhSame.latest?.source, 'GitCode');
+    expect(enSame.latest?.source, 'GitHub');
   });
 
   test('downloadVerifiedApk falls back to GitHub and rejects SHA-256 mismatch', () async {
@@ -232,29 +275,39 @@ void main() {
     );
   });
 
-  testWidgets('showAppUpdateDialog adapts cleanly for Android and iOS', (
+  testWidgets('showAppUpdateDialog uses real OS platform under appleTheme() and renders horizontal secondary row', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({});
     final info = AppReleaseInfo(
-      version: '0.9.16',
-      notes: '- 新增运动与步数\n- 支持多图记餐',
+      version: '0.9.17',
+      notes: '- 校准蓝牙体脂算法\n- 升级 17 项身体数据对比',
       source: 'GitCode',
-      apkSize: '32.0 MB',
-      iosSize: '21.7 MB',
+      apkSize: '32.4 MB',
+      iosSize: '21.9 MB',
+      apkUrl:
+          'https://github.com/FinnWang-CN/Poise/releases/download/v0.9.17/poise-0.9.17-arm64-v8a.apk',
       apkMirrorUrl:
-          'https://gitcode.com/FinnWang/Poise/releases/download/v0.9.16/poise-0.9.16-arm64-v8a.apk',
+          'https://gitcode.com/FinnWang/Poise/releases/download/v0.9.17/poise-0.9.17-arm64-v8a.apk',
+      iosUrl:
+          'https://github.com/FinnWang-CN/Poise/releases/download/v0.9.17/poise-0.9.17-unsigned.ipa',
       iosMirrorUrl:
-          'https://gitcode.com/FinnWang/Poise/releases/download/v0.9.16/poise-0.9.16-unsigned.ipa',
+          'https://gitcode.com/FinnWang/Poise/releases/download/v0.9.17/poise-0.9.17-unsigned.ipa',
     );
     final updater = AppUpdater(
       client: MockClient((_) async => http.Response('', 404)),
     );
     addTearDown(updater.dispose);
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
 
+    // 1) Android with unmodified appleTheme() (whose ThemeData.platform is iOS!)
+    // must show Android APK update, 32.4 MB, GitCode badge, and horizontal skip/later row.
+    debugDefaultTargetPlatformOverride = TargetPlatform.android;
+    await tester.binding.setSurfaceSize(const Size(360, 740));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
     await tester.pumpWidget(
       MaterialApp(
-        theme: appleTheme().copyWith(platform: TargetPlatform.android),
+        theme: appleTheme(),
         locale: const Locale('zh'),
         supportedLocales: const [Locale('zh'), Locale('en')],
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
@@ -265,7 +318,7 @@ void main() {
                   onPressed:
                       () => showAppUpdateDialog(
                         ctx,
-                        currentVersion: '0.9.15',
+                        currentVersion: '0.9.16',
                         info: info,
                         updater: updater,
                       ),
@@ -277,21 +330,40 @@ void main() {
     );
     await tester.tap(find.text('open'));
     await tester.pumpAndSettle();
-    expect(find.text('发现新版本 v0.9.16'), findsOneWidget);
+    expect(find.text('发现新版本 v0.9.17'), findsOneWidget);
+    expect(find.text('32.4 MB'), findsOneWidget);
+    expect(find.text('GitCode'), findsOneWidget);
     expect(find.text('立即更新'), findsOneWidget);
-    expect(find.text('跳过此版本'), findsOneWidget);
-    await tester.tap(find.text('跳过此版本'));
-    await tester.pumpAndSettle();
-    expect(await updater.getSkippedVersion(), '0.9.16');
+    expect(find.text('前往下载 IPA'), findsNothing);
+    expect(find.textContaining('Sideloadly'), findsNothing);
 
-    // iOS variant in English has no Chinese characters.
+    // Secondary buttons (跳过此版本 / 稍后) must sit side-by-side on the same horizontal row.
+    final skipRect = tester.getRect(find.byKey(const ValueKey('app-update-skip-btn')));
+    final laterRect = tester.getRect(find.byKey(const ValueKey('app-update-later-btn')));
+    expect((skipRect.center.dy - laterRect.center.dy).abs(), lessThan(2.0));
+    expect(skipRect.right, lessThanOrEqualTo(laterRect.left));
+
+    await tester.tap(find.byKey(const ValueKey('app-update-skip-btn')));
+    await tester.pumpAndSettle();
+    expect(await updater.getSkippedVersion(), '0.9.17');
+
+    // 2) English iOS variant defaults to GitHub badge and has zero Chinese characters on 320px @ 1.3x.
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    await tester.binding.setSurfaceSize(const Size(320, 640));
     await tester.pumpWidget(
       MaterialApp(
         key: const ValueKey('ios-updater-app'),
-        theme: appleTheme().copyWith(platform: TargetPlatform.iOS),
+        theme: appleTheme(),
         locale: const Locale('en'),
         supportedLocales: const [Locale('zh'), Locale('en')],
         localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        builder:
+            (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                textScaler: const TextScaler.linear(1.3),
+              ),
+              child: child!,
+            ),
         home: Scaffold(
           body: Builder(
             builder:
@@ -299,12 +371,13 @@ void main() {
                   onPressed:
                       () => showAppUpdateDialog(
                         ctx,
-                        currentVersion: '0.9.15',
+                        currentVersion: '0.9.16',
                         info: AppReleaseInfo(
-                          version: '0.9.16',
-                          notes: '- Activity & Steps',
-                          source: 'GitHub',
-                          iosSize: '21.7 MB',
+                          version: '0.9.17',
+                          notes: '- Calibrate BIA model',
+                          source: 'GitCode',
+                          iosSize: '21.9 MB',
+                          iosUrl: info.iosUrl,
                           iosMirrorUrl: info.iosMirrorUrl,
                         ),
                         updater: updater,
@@ -317,12 +390,15 @@ void main() {
     );
     await tester.tap(find.text('open-ios'));
     await tester.pumpAndSettle();
-    expect(find.text('Update available: v0.9.16'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    expect(find.text('Update available: v0.9.17'), findsOneWidget);
+    expect(find.text('GitHub'), findsOneWidget);
     expect(find.text('Download IPA'), findsOneWidget);
     final texts = tester
         .widgetList<Text>(find.byType(Text))
         .map((w) => w.data ?? '')
         .join('\n');
     expect(RegExp(r'[\u4e00-\u9fff]').hasMatch(texts), isFalse);
+    debugDefaultTargetPlatformOverride = null;
   });
 }
