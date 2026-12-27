@@ -644,11 +644,9 @@ class PoiseCalendarPoster extends StatelessWidget {
         english
             ? '$enShortMonth ${stats.month.year}'
             : '${stats.month.year}年${stats.month.month}月';
-    final ymTag =
-        '${stats.month.year}.${stats.month.month.toString().padLeft(2, '0')}';
-    final periodTag =
+    final cleanPeriodLabel =
         (!calorieMode && stats.period != Period.all)
-            ? ' · ${tr(context, stats.period.label)}'
+            ? tr(context, stats.period.label)
             : '';
     final displayUnit = localizedUnit(stats.weightUnit, english: english);
 
@@ -846,25 +844,38 @@ class PoiseCalendarPoster extends StatelessWidget {
                     ),
                     const Spacer(),
                     const SizedBox(width: 8),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 9,
-                        vertical: 3.5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: p.primary.withValues(alpha: p.dark ? .16 : .10),
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      child: Text(
-                        '$ymTag$periodTag',
+                    if (cleanPeriodLabel.isEmpty)
+                      Text(
+                        'BODY JOURNAL',
                         style: TextStyle(
-                          fontSize: 10,
-                          fontWeight: FontWeight.w700,
-                          color: p.primary,
-                          fontFeatures: const [ui.FontFeature.tabularFigures()],
+                          fontSize: 9,
+                          fontWeight: FontWeight.w600,
+                          color: p.muted.withValues(alpha: .7),
+                          letterSpacing: 1.4,
+                        ),
+                      )
+                    else
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 9,
+                          vertical: 3.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: p.primary.withValues(alpha: p.dark ? .16 : .10),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          cleanPeriodLabel,
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w700,
+                            color: p.primary,
+                            fontFeatures: const [
+                              ui.FontFeature.tabularFigures(),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
                   ],
                 ),
                 const SizedBox(height: 12),

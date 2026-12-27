@@ -549,7 +549,10 @@ PoiseSharePoster buildPoiseSharePoster({
         value:
             (primary.latest! - goalVal).abs() < 0.05
                 ? tr(context, '已达标')
-                : formatPoiseDelta(primary.latest! - goalVal, unit: primary.unit),
+                : formatPoiseValue(
+                  (primary.latest! - goalVal).abs(),
+                  unit: primary.unit,
+                ),
       )
     else
       (

@@ -10,6 +10,7 @@ import 'comparison.dart';
 import 'design.dart';
 import 'language.dart';
 import 'model.dart';
+import 'poise_charts.dart';
 
 class ComparisonPage extends StatefulWidget {
   final BodyData data;
@@ -293,17 +294,19 @@ class _ComparisonPageState extends State<ComparisonPage> {
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
-            const SizedBox(height: 2),
-            Text(
-              tr(context, '点击更换'),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 10.5,
-                fontWeight: FontWeight.w500,
-                color: p.accentColor,
+            if (!_exporting) ...[
+              const SizedBox(height: 2),
+              Text(
+                tr(context, '点击更换'),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w500,
+                  color: p.accentColor,
+                ),
               ),
-            ),
+            ],
           ],
         ),
       ),
@@ -433,8 +436,8 @@ class _ComparisonPageState extends State<ComparisonPage> {
           textAlign: TextAlign.center,
           maxLines: 1,
           style: TextStyle(
-            fontSize: 20,
-            fontWeight: FontWeight.w500,
+            fontSize: 17,
+            fontWeight: FontWeight.w600,
             color: p.text,
             fontFeatures: const [FontFeature.tabularFigures()],
           ),
@@ -443,7 +446,7 @@ class _ComparisonPageState extends State<ComparisonPage> {
     );
 
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
+      padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
       child: Row(
         children: [
           Expanded(flex: 3, child: sideValue(m.leftValue)),
@@ -458,17 +461,17 @@ class _ComparisonPageState extends State<ComparisonPage> {
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 12.5,
+                    fontSize: 12,
                     color: p.secondary,
                     height: 1.25,
                   ),
                 ),
-                const SizedBox(height: 5),
+                const SizedBox(height: 4),
                 if (rounded == null)
                   Text(
                     '—',
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 13, color: p.secondary),
+                    style: TextStyle(fontSize: 12.5, color: p.secondary),
                   )
                 else
                   Row(
@@ -476,15 +479,15 @@ class _ComparisonPageState extends State<ComparisonPage> {
                     mainAxisAlignment: MainAxisAlignment.center,
                     children: [
                       Container(
-                        width: 15,
-                        height: 15,
+                        width: 14,
+                        height: 14,
                         decoration: BoxDecoration(
                           color: badgeColor,
                           shape: BoxShape.circle,
                         ),
                         child: Icon(
                           badgeIcon,
-                          size: 9.5,
+                          size: 9,
                           color: Colors.white,
                         ),
                       ),
@@ -495,7 +498,7 @@ class _ComparisonPageState extends State<ComparisonPage> {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 13.5,
+                            fontSize: 12.5,
                             fontWeight: FontWeight.w600,
                             color: zero ? p.secondary : p.text,
                             fontFeatures: const [FontFeature.tabularFigures()],
@@ -602,14 +605,66 @@ class _ComparisonPageState extends State<ComparisonPage> {
                           metricRow(metrics[i]),
                         ],
                         Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 6, 16, 14),
-                          child: Text(
-                            tr(context, 'Poise · 身体数据对比'),
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              color: p.secondary.withValues(alpha: .75),
-                            ),
-                          ),
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: Divider(height: 1, color: p.line),
+                        ),
+                        Builder(
+                          builder: (context) {
+                            final isDark =
+                                Theme.of(context).brightness == Brightness.dark;
+                            return Padding(
+                              padding: const EdgeInsets.fromLTRB(
+                                16,
+                                12,
+                                16,
+                                14,
+                              ),
+                              child: Row(
+                                children: [
+                                  PoisePosterLogo(
+                                    size: 24,
+                                    borderColor: p.accentColor.withValues(
+                                      alpha: .35,
+                                    ),
+                                    dark: isDark,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Text(
+                                          'Poise',
+                                          style: TextStyle(
+                                            fontSize: 12.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: p.text,
+                                          ),
+                                        ),
+                                        Text(
+                                          '${tr(context, '身体数据对比')} · poise.onepeak.cn',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 10,
+                                            color: p.secondary,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  PoiseWebsiteQrBadge(
+                                    size: 38,
+                                    quietZone: 3.5,
+                                    dark: isDark,
+                                  ),
+                                ],
+                              ),
+                            );
+                          },
                         ),
                       ],
                     ),

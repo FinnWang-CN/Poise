@@ -1678,41 +1678,48 @@ class PoiseSharePoster extends StatelessWidget {
                     ),
                   const SizedBox(height: 10),
                   Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
+                      PoisePosterLogo(
+                        size: 22,
+                        borderColor: p.primary.withValues(alpha: .35),
+                        dark: p.dark,
+                      ),
+                      const SizedBox(width: 8),
                       Expanded(
-                        child: Row(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            PoisePosterLogo(
-                              size: 16,
-                              borderColor: p.primary.withValues(alpha: .35),
-                              dark: p.dark,
-                            ),
-                            const SizedBox(width: 6),
-                            Flexible(
-                              child: Text(
-                                tr(context, 'Poise · 记录每一次轻盈的变化'),
-                                style: TextStyle(
-                                  fontSize: 9.5,
-                                  color: p.muted.withValues(alpha: .78),
-                                  letterSpacing: .3,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
+                            Text(
+                              tr(context, 'Poise · 记录每一次轻盈的变化'),
+                              style: TextStyle(
+                                fontSize: 9.5,
+                                color: p.muted.withValues(alpha: .82),
+                                letterSpacing: .2,
                               ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                            Text(
+                              'poise.onepeak.cn',
+                              style: TextStyle(
+                                fontSize: 9.5,
+                                fontWeight: FontWeight.w700,
+                                color: p.primary.withValues(alpha: .95),
+                                letterSpacing: .2,
+                              ),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ],
                         ),
                       ),
                       const SizedBox(width: 8),
-                      Text(
-                        'poise.onepeak.cn',
-                        style: TextStyle(
-                          fontSize: 9.5,
-                          fontWeight: FontWeight.w700,
-                          color: p.primary.withValues(alpha: .9),
-                          letterSpacing: .3,
-                        ),
+                      PoiseWebsiteQrBadge(
+                        size: 34,
+                        quietZone: 3.5,
+                        dark: p.dark,
                       ),
                     ],
                   ),

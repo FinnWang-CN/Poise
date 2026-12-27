@@ -39,18 +39,18 @@ PoiseChartPalette annualPosterPalette(AnnualPosterTheme theme) {
     case AnnualPosterTheme.midnightTeal:
       return PoiseChartPalette(
         dark: true,
-        bgTop: const Color(0xFF070E14),
-        bgBottom: const Color(0xFF05090D),
-        glow: const Color(0xFF2EE6C5).withValues(alpha: .16),
+        bgTop: const Color(0xFF101317),
+        bgBottom: const Color(0xFF0B1012),
+        glow: const Color(0xFF1FD192).withValues(alpha: .16),
         cardSurface: Colors.white.withValues(alpha: .048),
-        border: const Color(0xFF2EE6C5).withValues(alpha: .18),
-        primary: const Color(0xFF2EE6C5),
-        secondary: const Color(0xFF8B7BFF),
-        goal: const Color(0xFFF5C76A),
-        text: const Color(0xFFF4F8F8),
-        muted: const Color(0xFF8EA6AC),
+        border: const Color(0xFF1FD192).withValues(alpha: .18),
+        primary: const Color(0xFF1FD192),
+        secondary: const Color(0xFF4DB5E8),
+        goal: const Color(0xFFFFA052),
+        text: const Color(0xFFF2F4F7),
+        muted: const Color(0xFF8A929D),
         grid: Colors.white.withValues(alpha: .07),
-        tooltipBg: const Color(0xFF0E1D24),
+        tooltipBg: const Color(0xFF182226),
       );
     case AnnualPosterTheme.obsidianGold:
       return PoiseChartPalette(
@@ -71,17 +71,17 @@ PoiseChartPalette annualPosterPalette(AnnualPosterTheme theme) {
     case AnnualPosterTheme.porcelainLight:
       return PoiseChartPalette(
         dark: false,
-        bgTop: const Color(0xFFF9F7F2),
-        bgBottom: const Color(0xFFEFF3F1),
-        glow: const Color(0xFF0E7C71).withValues(alpha: .10),
-        cardSurface: Colors.white.withValues(alpha: .76),
-        border: const Color(0xFF0E7C71).withValues(alpha: .16),
-        primary: const Color(0xFF0E7C71),
-        secondary: const Color(0xFFD97757),
-        goal: const Color(0xFFC88A2E),
-        text: const Color(0xFF121C1B),
-        muted: const Color(0xFF5D6C6B),
-        grid: const Color(0xFF0E7C71).withValues(alpha: .08),
+        bgTop: const Color(0xFFF7FAF8),
+        bgBottom: const Color(0xFFEDF4F1),
+        glow: const Color(0xFF00B578).withValues(alpha: .10),
+        cardSurface: Colors.white.withValues(alpha: .82),
+        border: const Color(0xFF00B578).withValues(alpha: .16),
+        primary: const Color(0xFF00B578),
+        secondary: const Color(0xFF2D9CDB),
+        goal: const Color(0xFFFF7D29),
+        text: const Color(0xFF14191F),
+        muted: const Color(0xFF64707A),
+        grid: const Color(0xFF00B578).withValues(alpha: .08),
         tooltipBg: Colors.white,
       );
   }
@@ -112,15 +112,15 @@ class _AnnualThemeVisuals {
       case AnnualPosterTheme.midnightTeal:
         return _AnnualThemeVisuals(
           base: p,
-          bgMid: const Color(0xFF09141C),
-          auroraSecondary: const Color(0xFF7C6BFF),
-          medalLight: const Color(0xFFA4FFF0),
-          medalMid: const Color(0xFF2EE6C5),
-          medalDark: const Color(0xFF0B4E4B),
+          bgMid: const Color(0xFF121A1D),
+          auroraSecondary: const Color(0xFF4DB5E8),
+          medalLight: const Color(0xFFA6F7D8),
+          medalMid: const Color(0xFF1FD192),
+          medalDark: const Color(0xFF0A523B),
           heroGradient: const [
             Color(0xFFFFFFFF),
-            Color(0xFF8FF7E4),
-            Color(0xFF2EE6C5),
+            Color(0xFF9DF2D2),
+            Color(0xFF1FD192),
           ],
         );
       case AnnualPosterTheme.obsidianGold:
@@ -140,15 +140,15 @@ class _AnnualThemeVisuals {
       case AnnualPosterTheme.porcelainLight:
         return _AnnualThemeVisuals(
           base: p,
-          bgMid: const Color(0xFFF4F6F4),
-          auroraSecondary: const Color(0xFFD97757),
-          medalLight: const Color(0xFF39B5A6),
-          medalMid: const Color(0xFF0E7C71),
-          medalDark: const Color(0xFF084B44),
+          bgMid: const Color(0xFFF1F7F4),
+          auroraSecondary: const Color(0xFF2D9CDB),
+          medalLight: const Color(0xFF34D399),
+          medalMid: const Color(0xFF00B578),
+          medalDark: const Color(0xFF046C4E),
           heroGradient: const [
-            Color(0xFF102422),
-            Color(0xFF0E7C71),
-            Color(0xFF1DA493),
+            Color(0xFF14191F),
+            Color(0xFF009965),
+            Color(0xFF00B578),
           ],
         );
     }
@@ -849,17 +849,23 @@ class _PoiseYearHeatmapPainter extends CustomPainter {
       distanceNote:
           diff.abs() < 0.05
               ? tr(context, '已达标')
-              : '${tr(context, '距目标')} ${formatPoiseDelta(diff, unit: stats.weightUnit)}',
+              : '${tr(context, '距目标')} ${formatPoiseValue(diff.abs(), unit: stats.weightUnit)}',
     );
   }
   final denom = math.max(1, stats.spanDays);
+  final latestDiff =
+      stats.weightLatest == null
+          ? null
+          : stats.weightLatest! - stats.goalDisplay;
   return (
     ratio: (stats.totalLoggedDays / denom).clamp(0.0, 1.0),
     caption: tr(context, '打卡率'),
     distanceNote:
-        stats.weightLatest != null
-            ? '${tr(context, '距目标')} ${formatPoiseDelta(stats.weightLatest! - stats.goalDisplay, unit: stats.weightUnit)}'
-            : null,
+        latestDiff == null
+            ? null
+            : latestDiff.abs() < 0.05
+            ? tr(context, '已达标')
+            : '${tr(context, '距目标')} ${formatPoiseValue(latestDiff.abs(), unit: stats.weightUnit)}',
   );
 }
 

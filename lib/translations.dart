@@ -1207,6 +1207,7 @@ const translations = <String, String>{
   "当天": "Same day",
   "{0} 天": "{0}d",
   "Poise · 身体数据对比": "Poise · Body Comparison",
+  "身体数据对比": "Body Comparison",
   "差值 = 右侧记录 − 左侧记录。缺少明细的记录已基于体脂率与身体档案推导 17 项指标，仅供参考。":
       "Difference = right − left. Missing composition details are estimated from body fat and profile for reference only.",
   "导出失败，请稍后重试": "Export failed. Please try again.",
