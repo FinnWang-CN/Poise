@@ -233,8 +233,8 @@ BiaBodyComposition _composeFromFat({
   );
 }
 
-/// Clean-room single-frequency BIA body composition estimate based on
-/// published resistance-index (H^2 / R) fat-free mass regression and
+/// Single-frequency consumer BIA body composition model using the MiScale2 /
+/// OpenScale linear LBM regression (height^2, weight, impedance, age, sex) and
 /// Katch-McArdle resting metabolic rate.
 BiaBodyComposition? estimateBodyComposition({
   required double weightKg,
@@ -256,15 +256,37 @@ BiaBodyComposition? estimateBodyComposition({
     return null;
   }
 
-  final resistanceIndex = (heightCm * heightCm) / impedanceOhm;
-  final sexOffset = isMale ? 3.88 : 3.00;
-  final rawFfm =
-      0.734 * resistanceIndex +
-      0.116 * weightKg +
-      sexOffset -
-      0.06 * (age - 25);
-  final ffmKg = rawFfm.clamp(weightKg * 0.35, weightKg * 0.96);
-  final fatPercent = ((weightKg - ffmKg) / weightKg) * 100.0;
+  final heightM = heightCm / 100.0;
+  var lbm = (heightM * 9.058) * heightM;
+  lbm += weightKg * 0.32 + 12.226;
+  lbm -= impedanceOhm * 0.0068;
+  lbm -= age * 0.0542;
+
+  final double sexConst;
+  if (!isMale && age <= 49) {
+    sexConst = 9.25;
+  } else if (!isMale && age > 49) {
+    sexConst = 7.25;
+  } else {
+    sexConst = 0.8;
+  }
+
+  double coeff = 1.0;
+  if (isMale && weightKg < 61.0) {
+    coeff = 0.98;
+  } else if (!isMale && weightKg > 60.0) {
+    coeff = 0.96;
+    if (heightCm > 160.0) coeff *= 1.03;
+  } else if (!isMale && weightKg < 50.0) {
+    coeff = 1.02;
+    if (heightCm > 160.0) coeff *= 1.03;
+  }
+
+  final fatFreeMassKg = ((lbm - sexConst) * coeff).clamp(
+    weightKg * 0.35,
+    weightKg * 0.96,
+  );
+  final fatPercent = ((weightKg - fatFreeMassKg) / weightKg) * 100.0;
 
   return _composeFromFat(
     weightKg: weightKg,

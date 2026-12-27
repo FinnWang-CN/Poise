@@ -710,7 +710,7 @@ class _ActivityPageState extends State<ActivityPage> {
                             ? '系统健康运动同步仅支持 Android / iOS 原生 App。'
                             : _service.ios
                             ? '支持读取 Apple Watch 与 iPhone 汇总的每日步数、活动热量与锻炼记录；免费自签版本无 HealthKit 权限时请使用下方本机计步。'
-                            : '优先通过 Health Connect 读取手机及穿戴设备（Pixel / 三星 / 国际版小米 / Zepp / Garmin 等）同步的数据；国行华为、OPPO、vivo 可配合 Health Sync 桥接，或直接使用下方本机计步。',
+                            : '优先通过 Health Connect（vivo 等系统称为「健康数据共享」）读取手机及穿戴设备同步的数据；未接入系统共享的厂商可配合 Health Sync 桥接，或直接使用下方本机计步。',
                       ),
                       style: TextStyle(
                         fontSize: 12,

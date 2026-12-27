@@ -1,5 +1,11 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+
+import 'ai_chart.dart';
+import 'ai_scheduler.dart';
 import 'comparison.dart';
 import 'design.dart';
 import 'language.dart';
@@ -8,7 +14,15 @@ import 'model.dart';
 class ComparisonPage extends StatefulWidget {
   final BodyData data;
   final DateTime? initialDay;
-  const ComparisonPage({super.key, required this.data, this.initialDay});
+  final AiScheduler? scheduler;
+
+  const ComparisonPage({
+    super.key,
+    required this.data,
+    this.initialDay,
+    this.scheduler,
+  });
+
   @override
   State<ComparisonPage> createState() => _ComparisonPageState();
 }
@@ -17,7 +31,10 @@ class _ComparisonPageState extends State<ComparisonPage> {
   late final records =
       widget.data.allRecords.toList()
         ..sort((a, b) => compareMeasurements(b, a));
+  final GlobalKey _exportKey = GlobalKey();
   Measurement? left, right;
+  bool _exporting = false;
+
   @override
   void initState() {
     super.initState();
@@ -37,20 +54,67 @@ class _ComparisonPageState extends State<ComparisonPage> {
     }
   }
 
+  String _slashDate(DateTime d) =>
+      '${d.year}/${d.month.toString().padLeft(2, '0')}/${d.day.toString().padLeft(2, '0')}';
+
   String time(Measurement r) =>
       r.dateOnly
           ? tr(context, '仅日期')
           : '${r.time.hour.toString().padLeft(2, '0')}:${r.time.minute.toString().padLeft(2, '0')}';
+
   String source(Measurement r) => tr(
     context,
     r.keepKey != null
         ? 'Keep 记录'
         : r.healthKey != null
         ? '系统记录'
+        : r.note.contains('蓝牙体脂秤')
+        ? '蓝牙体脂秤'
         : r.extras.isNotEmpty
         ? '文件导入'
         : '手动记录',
   );
+
+  Future<void> _shareComparisonImage() async {
+    if (_exporting || left == null || right == null) return;
+    setState(() => _exporting = true);
+    try {
+      await WidgetsBinding.instance.endOfFrame;
+      final boundary =
+          _exportKey.currentContext?.findRenderObject()
+              as RenderRepaintBoundary?;
+      if (boundary == null) return;
+      final image = await boundary.toImage(pixelRatio: 2.5);
+      final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+      image.dispose();
+      final bytes = byteData?.buffer.asUint8List();
+      if (bytes == null || bytes.isEmpty || !mounted) return;
+      final fileName =
+          'poise_compare_${dateLabel(left!.time)}_vs_${dateLabel(right!.time)}.png';
+      final scheduler = widget.scheduler ?? const PlatformAiScheduler();
+      final res = await scheduler.shareChartImage(
+        bytes,
+        fileName,
+        title: tr(context, '数据对比'),
+      );
+      if (!mounted) return;
+      await presentChartShareResult(
+        context: context,
+        openedShareSheet: res.outcome == AiScheduleOutcome.openedSystemUi,
+        unsupportedPlatform:
+            res.outcome == AiScheduleOutcome.unsupportedPlatform,
+        pngBytes: bytes,
+      );
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text(tr(context, '导出失败，请稍后重试'))),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
 
   Future<void> pick(bool baseline) async {
     if (records.isEmpty) return;
@@ -181,106 +245,269 @@ class _ComparisonPageState extends State<ComparisonPage> {
     }
   }
 
-  Widget selector(bool baseline) {
-    final r = baseline ? left : right;
+  Widget _headerDateButton({
+    required bool baseline,
+    required Measurement? record,
+    required TextAlign align,
+  }) {
     final p = paletteOf(context);
-    return Material(
-      color: p.surface,
-      borderRadius: BorderRadius.circular(18),
-      child: InkWell(
-        onTap: () => pick(baseline),
-        borderRadius: BorderRadius.circular(18),
-        child: Padding(
-          padding: const EdgeInsets.all(14),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                tr(context, baseline ? '基准记录' : '对比记录'),
-                style: TextStyle(fontSize: 12, color: p.secondary),
-              ),
-              const SizedBox(height: 7),
-              Text(
-                r == null ? tr(context, '选择记录') : dateLabel(r.time),
-                style: const TextStyle(
-                  fontSize: 15,
+    final cross =
+        align == TextAlign.right
+            ? CrossAxisAlignment.end
+            : CrossAxisAlignment.start;
+    return InkWell(
+      key: ValueKey(baseline ? 'comparison-pick-left' : 'comparison-pick-right'),
+      borderRadius: BorderRadius.circular(12),
+      onTap: () => pick(baseline),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
+        child: Column(
+          crossAxisAlignment: cross,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment:
+                  align == TextAlign.right
+                      ? Alignment.centerRight
+                      : Alignment.centerLeft,
+              child: Text(
+                record == null ? tr(context, '选择记录') : _slashDate(record.time),
+                maxLines: 1,
+                style: TextStyle(
+                  fontSize: 13.5,
                   fontWeight: FontWeight.w600,
+                  color: p.text,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
-              const SizedBox(height: 5),
-              Text(
-                r == null ? '—' : '${time(r)} · ${source(r)}',
-                style: TextStyle(fontSize: 11, color: p.secondary),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              record == null ? '—' : time(record),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 11.5,
+                color: p.secondary,
+                fontFeatures: const [FontFeature.tabularFigures()],
               ),
-              const SizedBox(height: 7),
-              Text(
-                tr(context, '点击更换'),
-                style: TextStyle(fontSize: 11, color: p.accentColor),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              tr(context, '点击更换'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 10.5,
+                fontWeight: FontWeight.w500,
+                color: p.accentColor,
               ),
-            ],
-          ),
+            ),
+          ],
         ),
+      ),
+    );
+  }
+
+  Widget _dateHeaderCard(int days) {
+    final p = paletteOf(context);
+    final pillText =
+        days == 0 ? tr(context, '当天') : tr(context, '$days 天');
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 14, 12, 10),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            flex: 4,
+            child: _headerDateButton(
+              baseline: true,
+              record: left,
+              align: TextAlign.left,
+            ),
+          ),
+          Expanded(
+            flex: 3,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Expanded(
+                  child: Container(
+                    height: 1,
+                    color: p.line.withValues(alpha: .8),
+                  ),
+                ),
+                Container(
+                  key: const ValueKey('comparison-day-span'),
+                  margin: const EdgeInsets.symmetric(horizontal: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: p.accentColor,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      pillText,
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: p.onAccent,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                ),
+                Expanded(
+                  child: Container(
+                    height: 1,
+                    color: p.line.withValues(alpha: .8),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            flex: 4,
+            child: _headerDateButton(
+              baseline: false,
+              record: right,
+              align: TextAlign.right,
+            ),
+          ),
+        ],
       ),
     );
   }
 
   Widget metricRow(ComparisonMetric m) {
     final p = paletteOf(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final english = isEnglish(context);
     final rounded =
         m.difference == null
             ? null
             : double.parse(m.difference!.toStringAsFixed(m.decimals));
-    final up = rounded != null && rounded > 0,
-        down = rounded != null && rounded < 0;
-    final delta =
+    final up = rounded != null && rounded > 0;
+    final down = rounded != null && rounded < 0;
+    final zero = rounded != null && rounded == 0;
+
+    final badgeColor =
+        up
+            ? (isDark ? const Color(0xFF818CF8) : const Color(0xFF6366F1))
+            : down
+            ? p.accentColor
+            : (isDark ? const Color(0xFF38BDF8) : const Color(0xFF2EA8E6));
+    final badgeIcon =
+        up
+            ? CupertinoIcons.arrow_up
+            : down
+            ? CupertinoIcons.arrow_down
+            : CupertinoIcons.minus;
+
+    final unitLabel =
+        m.headerUnit.isEmpty
+            ? ''
+            : localizedUnit(m.headerUnit, english: english);
+    final metricTitle =
+        unitLabel.isEmpty
+            ? tr(context, m.name)
+            : '${tr(context, m.name)}($unitLabel)';
+    final deltaValueText =
         rounded == null
             ? '—'
-            : '${up ? '+' : ''}${rounded.toStringAsFixed(m.decimals)}${m.unit.isEmpty ? '' : ' ${m.unit == '%' ? tr(context, '百分点') : tr(context, m.unit)}'}';
-    Widget value(String s) => Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4),
-      child: Text(
-        s.replaceAll('斤', tr(context, '斤')),
-        textAlign: TextAlign.center,
-        style: const TextStyle(fontSize: 20, fontWeight: FontWeight.w500),
+            : rounded.abs().toStringAsFixed(m.decimals);
+
+    Widget sideValue(String s) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 6),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Text(
+          localizedExtraValue(s, english: english)
+              .replaceAll('斤', tr(context, '斤')),
+          textAlign: TextAlign.center,
+          maxLines: 1,
+          style: TextStyle(
+            fontSize: 20,
+            fontWeight: FontWeight.w500,
+            color: p.text,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
       ),
     );
+
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 19, horizontal: 8),
+      padding: const EdgeInsets.symmetric(vertical: 14, horizontal: 8),
       child: Row(
         children: [
-          Expanded(flex: 3, child: value(m.left)),
+          Expanded(flex: 3, child: sideValue(m.leftValue)),
           Expanded(
             flex: 4,
             child: Column(
+              mainAxisSize: MainAxisSize.min,
               children: [
                 Text(
-                  tr(context, m.name),
+                  metricTitle,
                   textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 13, color: p.secondary),
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  '${up
-                      ? '↑ '
-                      : down
-                      ? '↓ '
-                      : ''}$delta',
-                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w600,
-                    color:
-                        up
-                            ? (Theme.of(context).brightness == Brightness.dark
-                                ? const Color(0xFFB6A4FF)
-                                : const Color(0xFF7960C5))
-                            : p.accentColor,
+                    fontSize: 12.5,
+                    color: p.secondary,
+                    height: 1.25,
                   ),
                 ),
+                const SizedBox(height: 5),
+                if (rounded == null)
+                  Text(
+                    '—',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 13, color: p.secondary),
+                  )
+                else
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Container(
+                        width: 15,
+                        height: 15,
+                        decoration: BoxDecoration(
+                          color: badgeColor,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Icon(
+                          badgeIcon,
+                          size: 9.5,
+                          color: Colors.white,
+                        ),
+                      ),
+                      const SizedBox(width: 5),
+                      Flexible(
+                        child: Text(
+                          deltaValueText,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: zero ? p.secondary : p.text,
+                            fontFeatures: const [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
               ],
             ),
           ),
-          Expanded(flex: 3, child: value(m.right)),
+          Expanded(flex: 3, child: sideValue(m.rightValue)),
         ],
       ),
     );
@@ -293,14 +520,16 @@ class _ComparisonPageState extends State<ComparisonPage> {
     final viewData = widget.data.forLanguage(english: isEnglish(context));
     final metrics =
         ready
-            ? compareRecords(viewData, left!, right!)
+            ? compareRecords(viewData, left!, right!, includeDerived: true)
             : <ComparisonMetric>[];
+    final anyDerived = metrics.any((m) => m.derived);
     final days =
         ready
             ? (dayOf(right!.time).difference(dayOf(left!.time)).inHours / 24)
                 .round()
                 .abs()
             : 0;
+
     return Scaffold(
       appBar: AppBar(
         title: Text(tr(context, '数据对比')),
@@ -315,7 +544,20 @@ class _ComparisonPageState extends State<ComparisonPage> {
                       right = a;
                     })
                     : null,
-            icon: const Icon(CupertinoIcons.arrow_right_arrow_left, size: 20),
+            icon: const Icon(CupertinoIcons.arrow_right_arrow_left, size: 19),
+          ),
+          IconButton(
+            key: const ValueKey('comparison-share-btn'),
+            tooltip: tr(context, '分享对比图'),
+            onPressed: (!ready || _exporting) ? null : _shareComparisonImage,
+            icon:
+                _exporting
+                    ? const SizedBox(
+                      width: 17,
+                      height: 17,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                    : const Icon(CupertinoIcons.share, size: 19),
           ),
         ],
       ),
@@ -323,17 +565,8 @@ class _ComparisonPageState extends State<ComparisonPage> {
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 780),
           child: ListView(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
             children: [
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: selector(true)),
-                  const SizedBox(width: 10),
-                  Expanded(child: selector(false)),
-                ],
-              ),
-              const SizedBox(height: 16),
               if (!ready)
                 Padding(
                   padding: const EdgeInsets.all(24),
@@ -343,39 +576,56 @@ class _ComparisonPageState extends State<ComparisonPage> {
                   ),
                 ),
               if (ready) ...[
-                Text(
-                  tr(context, '相隔 $days 天'),
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 12, color: p.secondary),
+                RepaintBoundary(
+                  key: _exportKey,
+                  child: Container(
+                    decoration: poiseCardDecoration(context, radius: 22),
+                    clipBehavior: Clip.antiAlias,
+                    child: Column(
+                      children: [
+                        _dateHeaderCard(days),
+                        Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 16),
+                          child: Divider(height: 1, color: p.line),
+                        ),
+                        for (var i = 0; i < metrics.length; i++) ...[
+                          if (i > 0)
+                            Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 16,
+                              ),
+                              child: Divider(
+                                height: 1,
+                                color: p.line.withValues(alpha: .55),
+                              ),
+                            ),
+                          metricRow(metrics[i]),
+                        ],
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 6, 16, 14),
+                          child: Text(
+                            tr(context, 'Poise · 身体数据对比'),
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              color: p.secondary.withValues(alpha: .75),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
                 const SizedBox(height: 12),
-                DecoratedBox(
-                  decoration: BoxDecoration(
-                    color: p.surface,
-                    borderRadius: BorderRadius.circular(20),
-                  ),
-                  child: Column(
-                    children: [
-                      for (var i = 0; i < metrics.length; i++) ...[
-                        if (i > 0)
-                          Padding(
-                            padding: const EdgeInsets.symmetric(horizontal: 16),
-                            child: Divider(height: 1, color: p.line),
-                          ),
-                        metricRow(metrics[i]),
-                      ],
-                    ],
-                  ),
-                ),
-                const SizedBox(height: 14),
                 Text(
                   tr(
                     context,
-                    '差值 = 对比记录 − 基准记录。缺失或单位不同的指标不计算差值；增减不代表健康评价。BMI 优先使用原始值，否则按当前身高计算。',
+                    anyDerived
+                        ? '差值 = 右侧记录 − 左侧记录。缺少明细的记录已基于体脂率与身体档案推导 17 项指标，仅供参考。'
+                        : '差值 = 对比记录 − 基准记录。缺失或单位不同的指标不计算差值；增减不代表健康评价。BMI 优先使用原始值，否则按当前身高计算。',
                   ),
                   style: TextStyle(
                     fontSize: 11,
-                    height: 1.6,
+                    height: 1.55,
                     color: p.secondary,
                   ),
                 ),

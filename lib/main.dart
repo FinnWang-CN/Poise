@@ -1307,7 +1307,12 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   void openComparison() {
     Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => ComparisonPage(data: data, initialDay: selected),
+        builder:
+            (_) => ComparisonPage(
+              data: data,
+              initialDay: selected,
+              scheduler: widget.aiScheduler,
+            ),
       ),
     );
   }
@@ -4993,6 +4998,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
                           (_) => ComparisonPage(
                             data: data,
                             initialDay: dayOf(record.time),
+                            scheduler: widget.aiScheduler,
                           ),
                     ),
                   ),

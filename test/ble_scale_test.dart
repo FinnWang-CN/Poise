@@ -390,6 +390,29 @@ void main() {
     expect(female, isNotNull);
     expect(female!.fatPercent, inInclusiveRange(18.0, 34.0));
 
+    // Real-world Fitdays calibration point (66.3 kg / 168 cm / 31y / male / 436 ohm)
+    // should stay close to Fitdays' ~18.6% rather than under-estimating near 11%.
+    final fitdaysRef = estimateBodyComposition(
+      weightKg: 66.3,
+      heightCm: 168.0,
+      impedanceOhm: 436,
+      age: 31,
+      isMale: true,
+    );
+    expect(fitdaysRef, isNotNull);
+    expect(fitdaysRef!.fatPercent, inInclusiveRange(17.5, 20.5));
+
+    // Higher impedance monotonically increases estimated body fat without wild jumps.
+    final higherImp = estimateBodyComposition(
+      weightKg: 66.3,
+      heightCm: 168.0,
+      impedanceOhm: 520,
+      age: 31,
+      isMale: true,
+    )!;
+    expect(higherImp.fatPercent, greaterThan(fitdaysRef.fatPercent));
+    expect(higherImp.fatPercent - fitdaysRef.fatPercent, lessThan(2.5));
+
     // Invalid impedance returns null safely.
     expect(
       estimateBodyComposition(

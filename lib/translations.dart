@@ -1095,8 +1095,8 @@ const translations = <String, String>{
       "System health activity sync is only available on Android/iOS native apps.",
   "支持读取 Apple Watch 与 iPhone 汇总的每日步数、活动热量与锻炼记录；免费自签版本无 HealthKit 权限时请使用下方本机计步。":
       "Reads daily steps, active calories, and workouts from Apple Watch and iPhone. For free-sideloaded builds without HealthKit, use Device Pedometer below.",
-  "优先通过 Health Connect 读取手机及穿戴设备（Pixel / 三星 / 国际版小米 / Zepp / Garmin 等）同步的数据；国行华为、OPPO、vivo 可配合 Health Sync 桥接，或直接使用下方本机计步。":
-      "Reads phone and wearable data via Health Connect (Pixel, Samsung, global Xiaomi, Zepp, Garmin, etc.). On China ROM Huawei, OPPO, or vivo, use Health Sync or enable Device Pedometer below.",
+  "优先通过 Health Connect（vivo 等系统称为「健康数据共享」）读取手机及穿戴设备同步的数据；未接入系统共享的厂商可配合 Health Sync 桥接，或直接使用下方本机计步。":
+      "Reads phone and wearable data via Health Connect (called Health Data Sharing on vivo and some ROMs). For unsupported vendors, use Health Sync or enable Device Pedometer below.",
   "授权并同步运动数据": "Authorize & sync activity",
   "本机硬件计步": "Device Pedometer",
   "CoreMotion 运动协处理器（近 7 天）": "CoreMotion coprocessor (last 7 days)",
@@ -1201,4 +1201,12 @@ const translations = <String, String>{
   "立即更新": "Update now",
   "GitCode 下载": "GitCode",
   "前往下载 IPA": "Download IPA",
+  // Comparison 17-metric upgrade
+  "分享对比图": "Share comparison image",
+  "当天": "Same day",
+  "{0} 天": "{0}d",
+  "Poise · 身体数据对比": "Poise · Body Comparison",
+  "差值 = 右侧记录 − 左侧记录。缺少明细的记录已基于体脂率与身体档案推导 17 项指标，仅供参考。":
+      "Difference = right − left. Missing composition details are estimated from body fat and profile for reference only.",
+  "导出失败，请稍后重试": "Export failed. Please try again.",
 };
