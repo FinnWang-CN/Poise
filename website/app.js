@@ -10,7 +10,7 @@ const shotOrder = ['calendar', 'food', 'trend', 'ai', 'settings'];
 let lightboxIndex = 0, lastTrigger = null, touchStartX = null;
 
 function shot(page) {
-  return `/assets/${page}${lang === 'en' ? '-en' : ''}${mode === 'dark' ? '-dark' : ''}.webp?v=0.9.12-5`;
+  return `/assets/${page}${lang === 'en' ? '-en' : ''}${mode === 'dark' ? '-dark' : ''}.webp?v=0.9.20-1`;
 }
 function render() {
   document.querySelectorAll('[data-shot]').forEach(img => {
