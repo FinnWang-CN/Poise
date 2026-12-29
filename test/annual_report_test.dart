@@ -7,6 +7,7 @@ import 'package:bodylog/ai_scheduler.dart';
 import 'package:bodylog/ai_service.dart';
 import 'package:bodylog/annual_report.dart';
 import 'package:bodylog/design.dart';
+import 'package:bodylog/main.dart' show Home, activeAnnualPromoYear;
 import 'package:bodylog/model.dart';
 import 'package:bodylog/poise_charts.dart';
 import 'package:flutter/material.dart';
@@ -769,4 +770,64 @@ void main() {
       },
     );
   }
+
+  test('activeAnnualPromoYear only activates during Dec 15 - Jan 15', () {
+    expect(activeAnnualPromoYear(DateTime(2026, 12, 14)), isNull);
+    expect(activeAnnualPromoYear(DateTime(2026, 12, 15)), 2026);
+    expect(activeAnnualPromoYear(DateTime(2026, 12, 30)), 2026);
+    expect(activeAnnualPromoYear(DateTime(2027, 1, 1)), 2026);
+    expect(activeAnnualPromoYear(DateTime(2027, 1, 15)), 2026);
+    expect(activeAnnualPromoYear(DateTime(2027, 1, 16)), isNull);
+  });
+
+  testWidgets(
+    'Home shows year-end annual report banner, opens deck story, and persists dismiss',
+    (tester) async {
+      final now = DateTime.now();
+      final expectedPromoYear = activeAnnualPromoYear(now);
+      if (expectedPromoYear == null) {
+        return;
+      }
+      SharedPreferences.setMockInitialValues({});
+      await tester.binding.setSurfaceSize(const Size(390, 844));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      await tester.pumpWidget(
+        MaterialApp(
+          locale: const Locale('zh'),
+          supportedLocales: const [Locale('zh'), Locale('en')],
+          localizationsDelegates: GlobalMaterialLocalizations.delegates,
+          theme: appleTheme(brightness: Brightness.dark),
+          home: const Home(autoLoadDemo: true),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final banner = find.byKey(const ValueKey('home-annual-report-banner'));
+      expect(banner, findsOneWidget);
+      expect(find.text('$expectedPromoYear 年度身体报告已生成'), findsOneWidget);
+
+      await tester.tap(banner);
+      await tester.pumpAndSettle();
+
+      expect(
+        find.byKey(const ValueKey('annual-deck-pageview')),
+        findsOneWidget,
+      );
+      expect(find.text('1/6'), findsOneWidget);
+
+      await tester.tap(find.byKey(const ValueKey('annual-story-close-btn')));
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('home-annual-report-dismiss')));
+      await tester.pumpAndSettle();
+      expect(banner, findsNothing);
+
+      final prefs = await SharedPreferences.getInstance();
+      expect(
+        prefs.getInt('poise.annual_promo_dismissed_year'),
+        expectedPromoYear,
+      );
+    },
+  );
 }

@@ -1208,6 +1208,10 @@ const translations = <String, String>{
   "{0} 天": "{0}d",
   "Poise · 身体数据对比": "Poise · Body Comparison",
   "身体数据对比": "Body Comparison",
+  "{0} 年度身体报告已生成": "Your {0} Body Review is ready",
+  "点击回顾你的年度变化": "Tap to relive your year in review",
+  "记录 {0} 天 · 变化 {1}": "{0}d logged · {1}",
+  "查看": "Open",
   "差值 = 右侧记录 − 左侧记录。缺少明细的记录已基于体脂率与身体档案推导 17 项指标，仅供参考。":
       "Difference = right − left. Missing composition details are estimated from body fat and profile for reference only.",
   "导出失败，请稍后重试": "Export failed. Please try again.",

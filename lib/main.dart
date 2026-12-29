@@ -33,6 +33,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart' show kIsWeb, kReleaseMode;
 import 'design.dart';
 import 'package:flutter/material.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'model.dart';
@@ -71,6 +72,13 @@ BodyData buildDemoBodyData(BodyData base, {DateTime? now}) {
     isMale: base.isMale ?? true,
     birthYear: base.birthYear ?? 1994,
   );
+}
+
+/// Returns the year to promote on Home during year-end (Dec 15 – Jan 15).
+int? activeAnnualPromoYear(DateTime now) {
+  if (now.month == 12 && now.day >= 15) return now.year;
+  if (now.month == 1 && now.day <= 15) return now.year - 1;
+  return null;
 }
 
 ({bool autoDemo, AppLanguage? lang, ThemeMode? theme}) parseWebDemoParams(
@@ -259,6 +267,9 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
   AppReleaseInfo? _availableUpdate;
   bool _checkingUpdate = false;
   Timer? _updateCheckTimer;
+  int? _dismissedAnnualPromoYear;
+  static const String _kAnnualPromoDismissedKey =
+      'poise.annual_promo_dismissed_year';
   AiConfig _aiConfig = const AiConfig();
   bool _aiHasKey = false;
   bool _aiPinned = false;
@@ -429,8 +440,14 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     try {
       foodEnabled = await _foodStore.loadEnabled();
     } catch (_) {}
+    int? dismissedAnnualYear = _dismissedAnnualPromoYear;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      dismissedAnnualYear = prefs.getInt(_kAnnualPromoDismissedKey);
+    } catch (_) {}
     if (!mounted) return;
     setState(() {
+      _dismissedAnnualPromoYear = dismissedAnnualYear;
       _aiConfig = config;
       _aiHasKey = hasKey;
       _aiConfigVersion++;
@@ -1829,6 +1846,170 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
           ),
         ),
         const SizedBox(height: 12),
+
+        // 2.5 Year-end Annual Report promo banner (Dec 15 – Jan 15, dismissible per year).
+        () {
+          final promoYear = activeAnnualPromoYear(DateTime.now());
+          if (promoYear == null || _dismissedAnnualPromoYear == promoYear) {
+            return const SizedBox.shrink();
+          }
+          if (!availableAnnualYears(data).contains(promoYear)) {
+            return const SizedBox.shrink();
+          }
+          final aStats = computeAnnualReportStats(
+            data: data,
+            year: promoYear,
+            english: isEnglish(context),
+          );
+          if (aStats.totalLoggedDays == 0) {
+            return const SizedBox.shrink();
+          }
+          final isDark = Theme.of(context).brightness == Brightness.dark;
+          final subtitle =
+              aStats.weightDelta != null && aStats.weightDelta!.abs() >= 0.05
+                  ? tr(
+                    context,
+                    '记录 ${aStats.totalLoggedDays} 天 · 变化 ${formatPoiseDelta(aStats.weightDelta!, unit: aStats.weightUnit)}',
+                  )
+                  : tr(context, '点击回顾你的年度变化');
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 12),
+            child: Container(
+              key: const ValueKey('home-annual-report-banner'),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(20),
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors:
+                      isDark
+                          ? const [Color(0xFF142A23), Color(0xFF131D22)]
+                          : const [Color(0xFFE7F9F2), Color(0xFFECF6F9)],
+                ),
+                border: Border.all(
+                  color: p.accentColor.withValues(alpha: isDark ? .34 : .26),
+                  width: .8,
+                ),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  onTap:
+                      () => _openAnnualReportSheet(
+                        initialYear: promoYear,
+                        initialFormat: AnnualPosterFormat.cardDeck,
+                      ),
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(13, 11, 6, 11),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 34,
+                          height: 34,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: p.accentColor.withValues(
+                              alpha: isDark ? .20 : .14,
+                            ),
+                            border: Border.all(
+                              color: p.accentColor.withValues(alpha: .35),
+                              width: .7,
+                            ),
+                          ),
+                          child: Icon(
+                            CupertinoIcons.rosette,
+                            size: 18,
+                            color: p.accentColor,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                tr(context, '$promoYear 年度身体报告已生成'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w700,
+                                  color: p.text,
+                                ),
+                              ),
+                              const SizedBox(height: 1.5),
+                              Text(
+                                subtitle,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: p.secondary,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 9,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: p.accentColor,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            tr(context, '查看'),
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                              color: p.onAccent,
+                            ),
+                          ),
+                        ),
+                        IconButton(
+                          key: const ValueKey('home-annual-report-dismiss'),
+                          tooltip: tr(context, '关闭'),
+                          visualDensity: VisualDensity.compact,
+                          constraints: const BoxConstraints.tightFor(
+                            width: 28,
+                            height: 28,
+                          ),
+                          padding: EdgeInsets.zero,
+                          icon: Icon(
+                            CupertinoIcons.xmark,
+                            size: 13,
+                            color: p.secondary.withValues(alpha: .75),
+                          ),
+                          onPressed: () async {
+                            setState(
+                              () => _dismissedAnnualPromoYear = promoYear,
+                            );
+                            try {
+                              final prefs =
+                                  await SharedPreferences.getInstance();
+                              await prefs.setInt(
+                                _kAnnualPromoDismissedKey,
+                                promoYear,
+                              );
+                            } catch (_) {}
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          );
+        }(),
 
         // 3. Hero Weight & Sparkline card.
         Container(
@@ -4002,6 +4183,80 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
     onChanged: (r) => setState(() => range = r),
   );
 
+  void _openAnnualReportSheet({
+    int? initialYear,
+    AnnualPosterFormat initialFormat = AnnualPosterFormat.longPoster,
+  }) {
+    final scheduler = widget.aiScheduler ?? const PlatformAiScheduler();
+    showAnnualReportSheet(
+      context: context,
+      data: data,
+      initialYear: initialYear,
+      initialFormat: initialFormat,
+      aiService: aiService,
+      onSavePng: (bytes, fileName) async {
+        final res = await scheduler.saveChartImage(bytes, fileName);
+        if (!mounted) return;
+        await presentChartSaveResult(
+          context: context,
+          savedToGallery: res.outcome == AiScheduleOutcome.added,
+          unsupportedPlatform:
+              res.outcome == AiScheduleOutcome.unsupportedPlatform,
+          pngBytes: bytes,
+        );
+      },
+      onSharePng: (bytes, fileName) async {
+        final res = await scheduler.shareChartImage(
+          bytes,
+          fileName,
+          title: tr(context, '分享海报'),
+        );
+        if (!mounted) return;
+        await presentChartShareResult(
+          context: context,
+          openedShareSheet: res.outcome == AiScheduleOutcome.openedSystemUi,
+          unsupportedPlatform:
+              res.outcome == AiScheduleOutcome.unsupportedPlatform,
+          pngBytes: bytes,
+        );
+      },
+      onSavePngBatch: (images) async {
+        var savedCount = 0;
+        var unsupported = false;
+        for (final item in images) {
+          final res = await scheduler.saveChartImage(item.bytes, item.fileName);
+          if (res.outcome == AiScheduleOutcome.added) {
+            savedCount++;
+          } else if (res.outcome == AiScheduleOutcome.unsupportedPlatform) {
+            unsupported = true;
+            break;
+          }
+        }
+        if (!mounted) return;
+        await presentChartBatchSaveResult(
+          context: context,
+          savedCount: savedCount,
+          unsupportedPlatform: unsupported,
+          images: images,
+        );
+      },
+      onSharePngBatch: (images) async {
+        final res = await scheduler.shareChartImages(
+          images,
+          title: tr(context, '分享整套'),
+        );
+        if (!mounted) return;
+        await presentChartBatchShareResult(
+          context: context,
+          openedShareSheet: res.outcome == AiScheduleOutcome.openedSystemUi,
+          unsupportedPlatform:
+              res.outcome == AiScheduleOutcome.unsupportedPlatform,
+          images: images,
+        );
+      },
+    );
+  }
+
   Widget trendPage() {
     final now = dayOf(DateTime.now());
     final start = DateTime(now.year, now.month, now.day - range + 1);
@@ -4141,77 +4396,7 @@ class _HomeState extends State<Home> with WidgetsBindingObserver {
       );
     }
 
-    void openAnnualSheet() {
-      final scheduler = widget.aiScheduler ?? const PlatformAiScheduler();
-      showAnnualReportSheet(
-        context: context,
-        data: data,
-        aiService: aiService,
-        onSavePng: (bytes, fileName) async {
-          final res = await scheduler.saveChartImage(bytes, fileName);
-          if (!mounted) return;
-          await presentChartSaveResult(
-            context: context,
-            savedToGallery: res.outcome == AiScheduleOutcome.added,
-            unsupportedPlatform:
-                res.outcome == AiScheduleOutcome.unsupportedPlatform,
-            pngBytes: bytes,
-          );
-        },
-        onSharePng: (bytes, fileName) async {
-          final res = await scheduler.shareChartImage(
-            bytes,
-            fileName,
-            title: tr(context, '分享海报'),
-          );
-          if (!mounted) return;
-          await presentChartShareResult(
-            context: context,
-            openedShareSheet: res.outcome == AiScheduleOutcome.openedSystemUi,
-            unsupportedPlatform:
-                res.outcome == AiScheduleOutcome.unsupportedPlatform,
-            pngBytes: bytes,
-          );
-        },
-        onSavePngBatch: (images) async {
-          var savedCount = 0;
-          var unsupported = false;
-          for (final item in images) {
-            final res = await scheduler.saveChartImage(
-              item.bytes,
-              item.fileName,
-            );
-            if (res.outcome == AiScheduleOutcome.added) {
-              savedCount++;
-            } else if (res.outcome == AiScheduleOutcome.unsupportedPlatform) {
-              unsupported = true;
-              break;
-            }
-          }
-          if (!mounted) return;
-          await presentChartBatchSaveResult(
-            context: context,
-            savedCount: savedCount,
-            unsupportedPlatform: unsupported,
-            images: images,
-          );
-        },
-        onSharePngBatch: (images) async {
-          final res = await scheduler.shareChartImages(
-            images,
-            title: tr(context, '分享整套'),
-          );
-          if (!mounted) return;
-          await presentChartBatchShareResult(
-            context: context,
-            openedShareSheet: res.outcome == AiScheduleOutcome.openedSystemUi,
-            unsupportedPlatform:
-                res.outcome == AiScheduleOutcome.unsupportedPlatform,
-            images: images,
-          );
-        },
-      );
-    }
+    void openAnnualSheet() => _openAnnualReportSheet();
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(20, 8, 20, 24),
