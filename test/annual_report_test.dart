@@ -10,7 +10,6 @@ import 'package:bodylog/design.dart';
 import 'package:bodylog/main.dart' show Home, activeAnnualPromoYear;
 import 'package:bodylog/model.dart';
 import 'package:bodylog/poise_charts.dart';
-import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -817,12 +816,7 @@ void main() {
       );
       expect(find.text('1/6'), findsOneWidget);
 
-      await tester.tap(
-        find.descendant(
-          of: find.byType(Dialog),
-          matching: find.byIcon(CupertinoIcons.xmark),
-        ),
-      );
+      await tester.tap(find.byKey(const ValueKey('annual-story-close-btn')));
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const ValueKey('home-annual-report-dismiss')));
@@ -836,4 +830,64 @@ void main() {
       );
     },
   );
+
+  test(
+    'computeAnnualReportStats attaches YoY comparison when prior year exists',
+    () {
+      final data = BodyData(
+        jin: false,
+        height: 175,
+        goal: 68.0,
+        records: [
+          Measurement(id: 'p1', time: DateTime(2025, 3, 1, 8, 0), kg: 78.0),
+          Measurement(id: 'p2', time: DateTime(2025, 12, 20, 8, 0), kg: 75.0),
+          Measurement(id: 'c1', time: DateTime(2026, 2, 1, 8, 0), kg: 74.5),
+          Measurement(id: 'c2', time: DateTime(2026, 12, 20, 8, 0), kg: 70.0),
+        ],
+      );
+      final stats2026 = computeAnnualReportStats(
+        data: data,
+        year: 2026,
+        english: false,
+        now: DateTime(2026, 12, 30),
+      );
+      expect(stats2026.yoy, isNotNull);
+      expect(stats2026.yoy!.prevYear, 2025);
+      expect(stats2026.yoy!.currYear, 2026);
+      expect(stats2026.yoy!.prevLoggedDays, 2);
+      expect(stats2026.yoy!.currLoggedDays, 2);
+      expect(
+        annualDeckSlides(stats2026),
+        contains(AnnualDeckSlideKind.yoyComparison),
+      );
+    },
+  );
+
+  testWidgets('Home annual report privacy toggle hides absolute weight', (
+    tester,
+  ) async {
+    final now = DateTime.now();
+    if (activeAnnualPromoYear(now) == null) return;
+    SharedPreferences.setMockInitialValues({});
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    await tester.pumpWidget(
+      MaterialApp(
+        locale: const Locale('zh'),
+        supportedLocales: const [Locale('zh'), Locale('en')],
+        localizationsDelegates: GlobalMaterialLocalizations.delegates,
+        theme: appleTheme(brightness: Brightness.dark),
+        home: const Home(autoLoadDemo: true),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('home-annual-report-banner')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('已隐藏真实体重'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('annual-privacy-toggle')));
+    await tester.pumpAndSettle();
+    expect(find.text('已隐藏真实体重'), findsWidgets);
+  });
 }

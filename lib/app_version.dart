@@ -2,7 +2,7 @@ import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/services.dart';
 
 /// Fallback app version synced with `pubspec.yaml` (`version:` before `+`).
-const String kAppVersion = '0.9.21';
+const String kAppVersion = '0.9.22';
 
 const MethodChannel _appChannel = MethodChannel('com.qingheng.bodylog/app');
 
