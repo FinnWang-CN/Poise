@@ -6,6 +6,7 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'ai_service.dart';
+import 'design.dart';
 import 'language.dart';
 import 'model.dart';
 import 'poise_charts.dart';
@@ -1032,24 +1033,12 @@ List<_CompositionTrackData> _buildCompositionRows(
   for (final ex in stats.extraHighlights) {
     final sign = ex.delta > 0 ? '+' : '';
     final uSuffix = ex.unit.isEmpty ? '' : ' ${ex.unit}';
-    final unitLower = ex.unit.toLowerCase();
-    final keyLower = ex.key.toLowerCase();
-    final isIntegerMetric =
-        unitLower == 'kcal' ||
-        unitLower == '岁' ||
-        unitLower == 'yrs' ||
-        keyLower.contains('基础代谢') ||
-        keyLower.contains('身体年龄') ||
-        keyLower.contains('bmr') ||
-        keyLower.contains('body age');
-    String fmtNum(double v) =>
-        isIntegerMetric ? v.round().toString() : v.toStringAsFixed(1);
     rows.add(
       _CompositionTrackData(
         label: ex.label,
-        latestText: '${fmtNum(ex.latest)}$uSuffix',
-        badgeText: '$sign${fmtNum(ex.delta)}$uSuffix',
-        firstText: fmtNum(ex.first),
+        latestText: '${ex.latest.toStringAsFixed(1)}$uSuffix',
+        badgeText: '$sign${ex.delta.toStringAsFixed(1)}$uSuffix',
+        firstText: ex.first.toStringAsFixed(1),
         firstVal: ex.first,
         latestVal: ex.latest,
         accent:
@@ -1454,40 +1443,19 @@ class PoiseAnnualDeckCard extends StatelessWidget {
           ),
           if (slide == AnnualDeckSlideKind.cover)
             Positioned(
-              top: 28,
-              right: 10,
+              top: 32,
+              right: 12,
               child: IgnorePointer(
-                child: Stack(
-                  children: [
-                    Text(
-                      stats.year?.toString() ?? '365',
-                      style: TextStyle(
-                        fontSize: 90,
-                        height: 0.90,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: -4,
-                        foreground:
-                            Paint()
-                              ..style = PaintingStyle.stroke
-                              ..strokeWidth = 1.2
-                              ..color = p.primary.withValues(
-                                alpha: p.dark ? .22 : .16,
-                              ),
-                        fontFeatures: const [ui.FontFeature.tabularFigures()],
-                      ),
-                    ),
-                    Text(
-                      stats.year?.toString() ?? '365',
-                      style: TextStyle(
-                        fontSize: 90,
-                        height: 0.90,
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: -4,
-                        color: p.primary.withValues(alpha: p.dark ? .07 : .05),
-                        fontFeatures: const [ui.FontFeature.tabularFigures()],
-                      ),
-                    ),
-                  ],
+                child: Text(
+                  stats.year?.toString() ?? '365',
+                  style: TextStyle(
+                    fontSize: 88,
+                    height: 0.92,
+                    fontWeight: FontWeight.w900,
+                    letterSpacing: -4,
+                    color: p.primary.withValues(alpha: p.dark ? .085 : .065),
+                    fontFeatures: const [ui.FontFeature.tabularFigures()],
+                  ),
                 ),
               ),
             ),
@@ -1577,17 +1545,6 @@ class PoiseAnnualDeckCard extends StatelessWidget {
           ),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
-        ),
-      ),
-      const SizedBox(width: 6),
-      Text(
-        '${(slideIndex + 1).toString().padLeft(2, '0')} / ${totalSlides.toString().padLeft(2, '0')}',
-        style: TextStyle(
-          fontSize: 9,
-          fontWeight: FontWeight.w700,
-          color: p.muted.withValues(alpha: .72),
-          letterSpacing: .4,
-          fontFeatures: const [ui.FontFeature.tabularFigures()],
         ),
       ),
       const SizedBox(width: 8),
@@ -2061,7 +2018,7 @@ class PoiseAnnualDeckCard extends StatelessWidget {
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
-                if (stats.longestStreak > 0)
+                if (stats.longestStreak > 0) ...[
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 7,
@@ -2080,17 +2037,18 @@ class PoiseAnnualDeckCard extends StatelessWidget {
                         fontFeatures: const [ui.FontFeature.tabularFigures()],
                       ),
                     ),
-                  )
-                else
-                  Text(
-                    '${stats.totalLoggedDays} ${tr(context, '天')}',
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w800,
-                      color: p.text,
-                      fontFeatures: const [ui.FontFeature.tabularFigures()],
-                    ),
                   ),
+                  const SizedBox(width: 8),
+                ],
+                Text(
+                  '${stats.totalLoggedDays} ${tr(context, '天')}',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w800,
+                    color: p.text,
+                    fontFeatures: const [ui.FontFeature.tabularFigures()],
+                  ),
+                ),
               ],
             ),
             const SizedBox(height: 8),
@@ -2522,7 +2480,7 @@ class PoiseAnnualDeckCard extends StatelessWidget {
           children: [
             Expanded(
               child: Text(
-                'POISE ${stats.year ?? 365} · NO.${stats.totalLoggedDays.toString().padLeft(3, '0')}',
+                'NO.${stats.year ?? 365} · ${stats.totalLoggedDays} DAYS',
                 style: TextStyle(
                   fontSize: 10,
                   fontWeight: FontWeight.w800,
@@ -2530,16 +2488,6 @@ class PoiseAnnualDeckCard extends StatelessWidget {
                   color: p.primary,
                   fontFeatures: const [ui.FontFeature.tabularFigures()],
                 ),
-              ),
-            ),
-            Text(
-              '${(slideIndex + 1).toString().padLeft(2, '0')} / ${totalSlides.toString().padLeft(2, '0')}',
-              style: TextStyle(
-                fontSize: 9,
-                fontWeight: FontWeight.w700,
-                color: p.muted.withValues(alpha: .72),
-                letterSpacing: .4,
-                fontFeatures: const [ui.FontFeature.tabularFigures()],
               ),
             ),
           ],
@@ -2830,40 +2778,19 @@ class PoiseAnnualLongPoster extends StatelessWidget {
             ),
           ),
           Positioned(
-            top: 30,
-            right: 10,
+            top: 34,
+            right: 12,
             child: IgnorePointer(
-              child: Stack(
-                children: [
-                  Text(
-                    stats.year?.toString() ?? '365',
-                    style: TextStyle(
-                      fontSize: 92,
-                      height: 0.90,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: -4,
-                      foreground:
-                          Paint()
-                            ..style = PaintingStyle.stroke
-                            ..strokeWidth = 1.2
-                            ..color = p.primary.withValues(
-                              alpha: p.dark ? .22 : .16,
-                            ),
-                      fontFeatures: const [ui.FontFeature.tabularFigures()],
-                    ),
-                  ),
-                  Text(
-                    stats.year?.toString() ?? '365',
-                    style: TextStyle(
-                      fontSize: 92,
-                      height: 0.90,
-                      fontWeight: FontWeight.w900,
-                      letterSpacing: -4,
-                      color: p.primary.withValues(alpha: p.dark ? .07 : .05),
-                      fontFeatures: const [ui.FontFeature.tabularFigures()],
-                    ),
-                  ),
-                ],
+              child: Text(
+                stats.year?.toString() ?? '365',
+                style: TextStyle(
+                  fontSize: 90,
+                  height: 0.92,
+                  fontWeight: FontWeight.w900,
+                  letterSpacing: -4,
+                  color: p.primary.withValues(alpha: p.dark ? .085 : .065),
+                  fontFeatures: const [ui.FontFeature.tabularFigures()],
+                ),
               ),
             ),
           ),
@@ -3834,29 +3761,6 @@ class _AnnualAuroraBackdropPainter extends CustomPainter {
         canvas.drawCircle(Offset(x, y), 0.8, dotPaint);
       }
     }
-
-    // Deterministic starlight dust speckles for magazine depth
-    final rng = math.Random(2026);
-    final starCount = (h / 55).round().clamp(10, 32);
-    for (var i = 0; i < starCount; i++) {
-      final sx = rng.nextDouble() * w;
-      final sy = rng.nextDouble() * h;
-      final sr = 0.7 + rng.nextDouble() * 1.4;
-      final sa = (p.dark ? 0.14 : 0.08) + rng.nextDouble() * (p.dark ? 0.18 : 0.10);
-      final sc = i % 3 == 0 ? visuals.auroraSecondary : p.primary;
-      canvas.drawCircle(
-        Offset(sx, sy),
-        sr,
-        Paint()..color = sc.withValues(alpha: sa),
-      );
-      if (i % 5 == 0) {
-        canvas.drawCircle(
-          Offset(sx, sy),
-          sr * 2.6,
-          Paint()..color = sc.withValues(alpha: sa * 0.28),
-        );
-      }
-    }
   }
 
   @override
@@ -4168,37 +4072,14 @@ class _AnnualHonorMedalPainter extends CustomPainter {
     final center = Offset(size.width / 2, size.height / 2);
     final outerR = math.min(size.width, size.height) / 2 - 2;
 
-    // Soft ambient aura glow behind medal
-    canvas.drawCircle(
-      center,
-      outerR + 2,
-      Paint()
-        ..shader = ui.Gradient.radial(
-          center,
-          outerR + 2,
-          [
-            p.primary.withValues(alpha: p.dark ? .26 : .14),
-            p.primary.withValues(alpha: 0.0),
-          ],
-        ),
-    );
-
-    // Dual concentric luminous orbital rings
+    // Outer orbital ring
     canvas.drawCircle(
       center,
       outerR,
       Paint()
-        ..color = p.primary.withValues(alpha: .36)
+        ..color = p.primary.withValues(alpha: .28)
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.1,
-    );
-    canvas.drawCircle(
-      center,
-      outerR - 3.2,
-      Paint()
-        ..color = visuals.auroraSecondary.withValues(alpha: .28)
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 0.7,
+        ..strokeWidth = 1.0,
     );
 
     // Radial bezel ticks
@@ -4386,31 +4267,13 @@ Future<void> showAnnualReportSheet({
   final pageController = PageController();
 
   try {
-    await showGeneralDialog<void>(
+    await showDialog<void>(
       context: context,
-      barrierDismissible: true,
-      barrierLabel: 'Annual Report',
-      barrierColor: Colors.black.withValues(alpha: .72),
-      transitionDuration: const Duration(milliseconds: 280),
-      transitionBuilder: (ctx, anim, _, child) {
-        final curved = CurvedAnimation(
-          parent: anim,
-          curve: Curves.easeOutCubic,
-        );
-        return FadeTransition(
-          opacity: curved,
-          child: SlideTransition(
-            position: Tween<Offset>(
-              begin: const Offset(0, 0.04),
-              end: Offset.zero,
-            ).animate(curved),
-            child: child,
-          ),
-        );
-      },
-      pageBuilder:
-          (dialogCtx, _, __) => StatefulBuilder(
+      useSafeArea: true,
+      builder:
+          (dialogCtx) => StatefulBuilder(
             builder: (c, setModalState) {
+              final p = paletteOf(c);
               final english = isEnglish(c);
               final exporting = activeAction != null;
               final stats = computeAnnualReportStats(
@@ -4712,993 +4575,574 @@ Future<void> showAnnualReportSheet({
                 );
               }
 
-              final vTheme = _AnnualThemeVisuals.of(selectedTheme);
-              final tp = vTheme.base;
-
-              return Material(
-                color: tp.bgBottom,
-                child: Stack(
-                  children: [
-                    Positioned.fill(
-                      child: AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 300),
-                        child: SizedBox.expand(
-                          key: ValueKey('story-bg-${selectedTheme.name}'),
-                          child: CustomPaint(
-                            painter: _AnnualAuroraBackdropPainter(
-                              visuals: vTheme,
+              return Dialog(
+                backgroundColor: p.surface,
+                insetPadding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 16,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(24),
+                  side: BorderSide(color: p.line, width: .7),
+                ),
+                child: ConstrainedBox(
+                  constraints: BoxConstraints(
+                    maxWidth: 420,
+                    maxHeight: MediaQuery.sizeOf(c).height * 0.9,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 12, 10, 6),
+                        child: Row(
+                          children: [
+                            Icon(
+                              CupertinoIcons.rosette,
+                              size: 18,
+                              color: p.accentColor,
                             ),
+                            const SizedBox(width: 7),
+                            Expanded(
+                              child: Text(
+                                tr(c, '年度身体总结'),
+                                style: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            if (aiService != null)
+                              TextButton.icon(
+                                key: const ValueKey('annual-ai-reflection-btn'),
+                                style: TextButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
+                                  ),
+                                  minimumSize: Size.zero,
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
+                                ),
+                                onPressed:
+                                    generatingReflection || exporting
+                                        ? null
+                                        : generateAiReflection,
+                                icon:
+                                    generatingReflection
+                                        ? SizedBox(
+                                          width: 12,
+                                          height: 12,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 1.8,
+                                            color: p.accentColor,
+                                          ),
+                                        )
+                                        : const Icon(
+                                          CupertinoIcons.sparkles,
+                                          size: 14,
+                                        ),
+                                label: Text(
+                                  tr(
+                                    c,
+                                    generatingReflection ? '撰写中…' : 'AI 写寄语',
+                                  ),
+                                  style: const TextStyle(fontSize: 12),
+                                ),
+                              ),
+                            IconButton(
+                              onPressed:
+                                  exporting ? null : () => Navigator.pop(c),
+                              icon: const Icon(CupertinoIcons.xmark, size: 17),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+                        child: SizedBox(
+                          width: double.infinity,
+                          child: SegmentedButton<AnnualPosterFormat>(
+                            showSelectedIcon: false,
+                            style: SegmentedButton.styleFrom(
+                              visualDensity: VisualDensity.compact,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                              ),
+                              textStyle: const TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                            segments: [
+                              ButtonSegment<AnnualPosterFormat>(
+                                value: AnnualPosterFormat.longPoster,
+                                icon: const Icon(
+                                  CupertinoIcons.doc_text,
+                                  size: 14,
+                                ),
+                                label: Text(
+                                  tr(c, '长海报'),
+                                  key: const ValueKey('annual-format-long'),
+                                ),
+                              ),
+                              ButtonSegment<AnnualPosterFormat>(
+                                value: AnnualPosterFormat.cardDeck,
+                                icon: const Icon(
+                                  CupertinoIcons.square_stack_3d_down_right,
+                                  size: 14,
+                                ),
+                                label: Text(
+                                  tr(c, '短图套卡'),
+                                  key: const ValueKey('annual-format-deck'),
+                                ),
+                              ),
+                            ],
+                            selected: {selectedFormat},
+                            onSelectionChanged:
+                                exporting
+                                    ? null
+                                    : (next) {
+                                      setModalState(() {
+                                        selectedFormat = next.first;
+                                        currentSlideIndex = 0;
+                                      });
+                                      if (selectedFormat ==
+                                              AnnualPosterFormat.cardDeck &&
+                                          pageController.hasClients) {
+                                        pageController.jumpToPage(0);
+                                      }
+                                    },
                           ),
                         ),
                       ),
-                    ),
-                    SafeArea(
-                      child: Center(
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 460),
-                          child: Column(
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: Wrap(
+                            spacing: 6,
+                            runSpacing: 6,
                             children: [
-                              // Story segmented progress bar (card deck mode)
-                              if (selectedFormat == AnnualPosterFormat.cardDeck)
-                                Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    16,
-                                    10,
-                                    16,
-                                    4,
+                              for (final t in AnnualPosterTheme.values)
+                                ChoiceChip(
+                                  key: ValueKey('annual-theme-${t.name}'),
+                                  label: Text(
+                                    tr(
+                                      c,
+                                      t == AnnualPosterTheme.midnightTeal
+                                          ? '极光典藏'
+                                          : t == AnnualPosterTheme.obsidianGold
+                                          ? '黑金典藏'
+                                          : '瓷白画报',
+                                    ),
+                                    style: const TextStyle(fontSize: 11.5),
                                   ),
-                                  child: Row(
-                                    children: [
-                                      for (var i = 0; i < slides.length; i++) ...[
-                                        if (i > 0) const SizedBox(width: 4),
-                                        Expanded(
-                                          child: GestureDetector(
-                                            behavior: HitTestBehavior.opaque,
-                                            onTap:
-                                                exporting
-                                                    ? null
-                                                    : () => jumpSlide(i),
-                                            child: Padding(
-                                              padding:
-                                                  const EdgeInsets.symmetric(
-                                                    vertical: 4,
-                                                  ),
-                                              child: ClipRRect(
-                                                borderRadius:
-                                                    BorderRadius.circular(999),
-                                                child: Container(
-                                                  height: 3,
-                                                  color: tp.text.withValues(
-                                                    alpha: .16,
-                                                  ),
-                                                  child:
-                                                      i < safeSlideIndex
-                                                          ? Container(
-                                                            color: tp.primary,
-                                                          )
-                                                          : i == safeSlideIndex
-                                                          ? TweenAnimationBuilder<
-                                                            double
-                                                          >(
-                                                            key: ValueKey(
-                                                              'story-bar-$safeSlideIndex',
-                                                            ),
-                                                            tween: Tween(
-                                                              begin: 0.0,
-                                                              end: 1.0,
-                                                            ),
-                                                            duration:
-                                                                const Duration(
-                                                                  milliseconds:
-                                                                      380,
-                                                                ),
-                                                            curve:
-                                                                Curves
-                                                                    .easeOutCubic,
-                                                            builder:
-                                                                (
-                                                                  _,
-                                                                  val,
-                                                                  __,
-                                                                ) => Align(
-                                                                  alignment:
-                                                                      Alignment
-                                                                          .centerLeft,
-                                                                  child: FractionallySizedBox(
-                                                                    widthFactor:
-                                                                        val,
-                                                                    child: Container(
-                                                                      color:
-                                                                          tp.primary,
-                                                                    ),
-                                                                  ),
-                                                                ),
-                                                          )
-                                                          : const SizedBox.shrink(),
-                                                ),
+                                  selected: selectedTheme == t,
+                                  onSelected:
+                                      exporting
+                                          ? null
+                                          : (_) => setModalState(
+                                            () => selectedTheme = t,
+                                          ),
+                                ),
+                              ChoiceChip(
+                                key: const ValueKey('annual-year-365'),
+                                label: Text(
+                                  tr(c, '近一年'),
+                                  style: const TextStyle(fontSize: 11.5),
+                                ),
+                                selected: selectedYear == null,
+                                onSelected:
+                                    exporting
+                                        ? null
+                                        : (_) => setModalState(() {
+                                          selectedYear = null;
+                                          currentSlideIndex = 0;
+                                        }),
+                              ),
+                              for (final y in years.take(4))
+                                ChoiceChip(
+                                  key: ValueKey('annual-year-$y'),
+                                  label: Text(
+                                    '$y',
+                                    style: const TextStyle(fontSize: 11.5),
+                                  ),
+                                  selected: selectedYear == y,
+                                  onSelected:
+                                      exporting
+                                          ? null
+                                          : (_) => setModalState(() {
+                                            selectedYear = y;
+                                            currentSlideIndex = 0;
+                                          }),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 8),
+                      if (selectedFormat == AnnualPosterFormat.longPoster)
+                        Flexible(
+                          child: SingleChildScrollView(
+                            padding: const EdgeInsets.fromLTRB(14, 4, 14, 12),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: RepaintBoundary(
+                                key: repaintKey,
+                                child: PoiseAnnualLongPoster(
+                                  stats: stats,
+                                  theme: selectedTheme,
+                                  customReflection: customReflection,
+                                ),
+                              ),
+                            ),
+                          ),
+                        )
+                      else ...[
+                        Flexible(
+                          child: Padding(
+                            padding: const EdgeInsets.fromLTRB(14, 4, 14, 4),
+                            child: Center(
+                              child: AspectRatio(
+                                aspectRatio: 3 / 4,
+                                child: Stack(
+                                  children: [
+                                    Positioned.fill(
+                                      child: ExcludeSemantics(
+                                        child: IgnorePointer(
+                                          child: Opacity(
+                                            opacity: 0.004,
+                                            child: FittedBox(
+                                              fit: BoxFit.contain,
+                                              child: Stack(
+                                                children: [
+                                                  for (
+                                                    var i = 0;
+                                                    i < slides.length;
+                                                    i++
+                                                  )
+                                                    RepaintBoundary(
+                                                      key:
+                                                          deckCaptureKeys[slides[i]],
+                                                      child: PoiseAnnualDeckCard(
+                                                        stats: stats,
+                                                        theme: selectedTheme,
+                                                        slide: slides[i],
+                                                        slideIndex: i,
+                                                        totalSlides:
+                                                            slides.length,
+                                                        customReflection:
+                                                            customReflection,
+                                                        includeQrKey: false,
+                                                      ),
+                                                    ),
+                                                ],
                                               ),
                                             ),
                                           ),
                                         ),
-                                      ],
-                                    ],
-                                  ),
-                                ),
-                              // Immersive top bar
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  16,
-                                  8,
-                                  10,
-                                  6,
-                                ),
-                                child: Row(
-                                  children: [
-                                    Icon(
-                                      CupertinoIcons.rosette,
-                                      size: 18,
-                                      color: tp.primary,
-                                    ),
-                                    const SizedBox(width: 7),
-                                    Expanded(
-                                      child: Text(
-                                        tr(c, '年度身体总结'),
-                                        style: TextStyle(
-                                          fontSize: 16,
-                                          fontWeight: FontWeight.w700,
-                                          color: tp.text,
-                                        ),
-                                        overflow: TextOverflow.ellipsis,
                                       ),
                                     ),
-                                    if (aiService != null)
-                                      TextButton.icon(
-                                        key: const ValueKey(
-                                          'annual-ai-reflection-btn',
-                                        ),
-                                        style: TextButton.styleFrom(
-                                          foregroundColor: tp.primary,
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 8,
-                                            vertical: 4,
-                                          ),
-                                          minimumSize: Size.zero,
-                                          tapTargetSize:
-                                              MaterialTapTargetSize.shrinkWrap,
-                                        ),
-                                        onPressed:
-                                            generatingReflection || exporting
-                                                ? null
-                                                : generateAiReflection,
-                                        icon:
-                                            generatingReflection
-                                                ? SizedBox(
-                                                  width: 12,
-                                                  height: 12,
-                                                  child:
-                                                      CircularProgressIndicator(
-                                                        strokeWidth: 1.8,
-                                                        color: tp.primary,
-                                                      ),
-                                                )
-                                                : const Icon(
-                                                  CupertinoIcons.sparkles,
-                                                  size: 14,
-                                                ),
-                                        label: Text(
-                                          tr(
-                                            c,
-                                            generatingReflection
-                                                ? '撰写中…'
-                                                : 'AI 写寄语',
-                                          ),
-                                          style: const TextStyle(fontSize: 12),
-                                        ),
-                                      ),
-                                    IconButton(
+                                    PageView.builder(
                                       key: const ValueKey(
-                                        'annual-story-close-btn',
+                                        'annual-deck-pageview',
                                       ),
-                                      tooltip: tr(c, '关闭'),
-                                      color: tp.text.withValues(alpha: .85),
-                                      onPressed:
-                                          exporting
-                                              ? null
-                                              : () => Navigator.pop(c),
-                                      icon: const Icon(
-                                        CupertinoIcons.xmark,
-                                        size: 18,
-                                      ),
+                                      controller: pageController,
+                                      itemCount: slides.length,
+                                      onPageChanged: (idx) {
+                                        if (idx != currentSlideIndex) {
+                                          setModalState(
+                                            () => currentSlideIndex = idx,
+                                          );
+                                        }
+                                      },
+                                      itemBuilder:
+                                          (_, i) => Center(
+                                            child: FittedBox(
+                                              fit: BoxFit.contain,
+                                              child: PoiseAnnualDeckCard(
+                                                stats: stats,
+                                                theme: selectedTheme,
+                                                slide: slides[i],
+                                                slideIndex: i,
+                                                totalSlides: slides.length,
+                                                customReflection:
+                                                    customReflection,
+                                              ),
+                                            ),
+                                          ),
                                     ),
                                   ],
                                 ),
                               ),
-                              // Format switcher
-                              Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  16,
-                                  0,
-                                  16,
-                                  8,
+                            ),
+                          ),
+                        ),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(12, 2, 12, 4),
+                          child: Row(
+                            children: [
+                              IconButton(
+                                key: const ValueKey('annual-deck-prev-btn'),
+                                visualDensity: VisualDensity.compact,
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                  minWidth: 30,
+                                  minHeight: 30,
                                 ),
-                                child: SizedBox(
-                                  width: double.infinity,
-                                  child: SegmentedButton<AnnualPosterFormat>(
-                                    showSelectedIcon: false,
-                                    style: SegmentedButton.styleFrom(
-                                      visualDensity: VisualDensity.compact,
-                                      foregroundColor: tp.text.withValues(
-                                        alpha: .78,
-                                      ),
-                                      selectedForegroundColor: tp.primary,
-                                      selectedBackgroundColor: tp.primary
-                                          .withValues(
-                                            alpha: tp.dark ? .18 : .13,
-                                          ),
-                                      side: BorderSide(
-                                        color: tp.border,
-                                        width: .7,
-                                      ),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                      ),
-                                      textStyle: const TextStyle(
-                                        fontSize: 12,
-                                        fontWeight: FontWeight.w600,
-                                      ),
-                                    ),
-                                    segments: [
-                                      ButtonSegment<AnnualPosterFormat>(
-                                        value: AnnualPosterFormat.longPoster,
-                                        icon: const Icon(
-                                          CupertinoIcons.doc_text,
-                                          size: 14,
-                                        ),
-                                        label: Text(
-                                          tr(c, '长海报'),
-                                          key: const ValueKey(
-                                            'annual-format-long',
-                                          ),
-                                        ),
-                                      ),
-                                      ButtonSegment<AnnualPosterFormat>(
-                                        value: AnnualPosterFormat.cardDeck,
-                                        icon: const Icon(
-                                          CupertinoIcons
-                                              .square_stack_3d_down_right,
-                                          size: 14,
-                                        ),
-                                        label: Text(
-                                          tr(c, '短图套卡'),
-                                          key: const ValueKey(
-                                            'annual-format-deck',
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                    selected: {selectedFormat},
-                                    onSelectionChanged:
-                                        exporting
-                                            ? null
-                                            : (next) {
-                                              setModalState(() {
-                                                selectedFormat = next.first;
-                                                currentSlideIndex = 0;
-                                              });
-                                              if (selectedFormat ==
-                                                      AnnualPosterFormat
-                                                          .cardDeck &&
-                                                  pageController.hasClients) {
-                                                pageController.jumpToPage(0);
-                                              }
-                                            },
-                                  ),
+                                onPressed:
+                                    exporting || safeSlideIndex <= 0
+                                        ? null
+                                        : () => jumpSlide(safeSlideIndex - 1),
+                                icon: const Icon(
+                                  CupertinoIcons.chevron_left,
+                                  size: 16,
                                 ),
                               ),
-                              // Theme + year selector
-                              Padding(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 16,
-                                ),
-                                child: SingleChildScrollView(
-                                  scrollDirection: Axis.horizontal,
+                              Expanded(
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
                                   child: Row(
+                                    mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      for (final t in AnnualPosterTheme.values)
-                                        Padding(
-                                          padding: const EdgeInsets.only(
-                                            right: 6,
+                                      for (var i = 0; i < slides.length; i++)
+                                        Container(
+                                          width: i == safeSlideIndex ? 14 : 6,
+                                          height: 6,
+                                          margin: const EdgeInsets.symmetric(
+                                            horizontal: 2.5,
                                           ),
-                                          child: ChoiceChip(
-                                            key: ValueKey(
-                                              'annual-theme-${t.name}',
-                                            ),
-                                            visualDensity:
-                                                VisualDensity.compact,
-                                            showCheckmark: false,
-                                            backgroundColor: tp.cardSurface,
-                                            selectedColor: tp.primary
-                                                .withValues(
-                                                  alpha: tp.dark ? .22 : .14,
-                                                ),
-                                            side: BorderSide(
-                                              color:
-                                                  selectedTheme == t
-                                                      ? tp.primary.withValues(
-                                                        alpha: .6,
-                                                      )
-                                                      : tp.border.withValues(
-                                                        alpha: .6,
-                                                      ),
-                                              width: .7,
-                                            ),
-                                            label: Text(
-                                              tr(
-                                                c,
-                                                t ==
-                                                        AnnualPosterTheme
-                                                            .midnightTeal
-                                                    ? '极光典藏'
-                                                    : t ==
-                                                        AnnualPosterTheme
-                                                            .obsidianGold
-                                                    ? '黑金典藏'
-                                                    : '瓷白画报',
-                                              ),
-                                              style: TextStyle(
-                                                fontSize: 11.5,
-                                                fontWeight:
-                                                    selectedTheme == t
-                                                        ? FontWeight.w700
-                                                        : FontWeight.w500,
-                                                color:
-                                                    selectedTheme == t
-                                                        ? tp.primary
-                                                        : tp.text.withValues(
-                                                          alpha: .82,
-                                                        ),
-                                              ),
-                                            ),
-                                            selected: selectedTheme == t,
-                                            onSelected:
-                                                exporting
-                                                    ? null
-                                                    : (_) => setModalState(
-                                                      () => selectedTheme = t,
-                                                    ),
-                                          ),
-                                        ),
-                                      Padding(
-                                        padding: const EdgeInsets.only(
-                                          right: 6,
-                                        ),
-                                        child: ChoiceChip(
-                                          key: const ValueKey(
-                                            'annual-year-365',
-                                          ),
-                                          visualDensity: VisualDensity.compact,
-                                          showCheckmark: false,
-                                          backgroundColor: tp.cardSurface,
-                                          selectedColor: tp.primary.withValues(
-                                            alpha: tp.dark ? .22 : .14,
-                                          ),
-                                          side: BorderSide(
+                                          decoration: BoxDecoration(
                                             color:
-                                                selectedYear == null
-                                                    ? tp.primary.withValues(
-                                                      alpha: .6,
-                                                    )
-                                                    : tp.border.withValues(
-                                                      alpha: .6,
-                                                    ),
-                                            width: .7,
-                                          ),
-                                          label: Text(
-                                            tr(c, '近一年'),
-                                            style: TextStyle(
-                                              fontSize: 11.5,
-                                              fontWeight:
-                                                  selectedYear == null
-                                                      ? FontWeight.w700
-                                                      : FontWeight.w500,
-                                              color:
-                                                  selectedYear == null
-                                                      ? tp.primary
-                                                      : tp.text.withValues(
-                                                        alpha: .82,
-                                                      ),
+                                                i == safeSlideIndex
+                                                    ? p.accentColor
+                                                    : p.line,
+                                            borderRadius: BorderRadius.circular(
+                                              999,
                                             ),
                                           ),
-                                          selected: selectedYear == null,
-                                          onSelected:
-                                              exporting
-                                                  ? null
-                                                  : (_) => setModalState(() {
-                                                    selectedYear = null;
-                                                    currentSlideIndex = 0;
-                                                  }),
+                                        ),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        '${safeSlideIndex + 1}/${slides.length}',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                          color: p.secondary,
+                                          fontFeatures: const [
+                                            ui.FontFeature.tabularFigures(),
+                                          ],
                                         ),
                                       ),
-                                      for (final y in years.take(4))
-                                        Padding(
-                                          padding: const EdgeInsets.only(
-                                            right: 6,
-                                          ),
-                                          child: ChoiceChip(
-                                            key: ValueKey('annual-year-$y'),
-                                            visualDensity:
-                                                VisualDensity.compact,
-                                            showCheckmark: false,
-                                            backgroundColor: tp.cardSurface,
-                                            selectedColor: tp.primary
-                                                .withValues(
-                                                  alpha: tp.dark ? .22 : .14,
-                                                ),
-                                            side: BorderSide(
-                                              color:
-                                                  selectedYear == y
-                                                      ? tp.primary.withValues(
-                                                        alpha: .6,
-                                                      )
-                                                      : tp.border.withValues(
-                                                        alpha: .6,
-                                                      ),
-                                              width: .7,
-                                            ),
-                                            label: Text(
-                                              '$y',
-                                              style: TextStyle(
-                                                fontSize: 11.5,
-                                                fontWeight:
-                                                    selectedYear == y
-                                                        ? FontWeight.w700
-                                                        : FontWeight.w500,
-                                                color:
-                                                    selectedYear == y
-                                                        ? tp.primary
-                                                        : tp.text.withValues(
-                                                          alpha: .82,
-                                                        ),
-                                              ),
-                                            ),
-                                            selected: selectedYear == y,
-                                            onSelected:
-                                                exporting
-                                                    ? null
-                                                    : (_) => setModalState(() {
-                                                      selectedYear = y;
-                                                      currentSlideIndex = 0;
-                                                    }),
-                                          ),
-                                        ),
                                     ],
                                   ),
+                                ),
+                              ),
+                              IconButton(
+                                key: const ValueKey('annual-deck-next-btn'),
+                                visualDensity: VisualDensity.compact,
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints(
+                                  minWidth: 30,
+                                  minHeight: 30,
+                                ),
+                                onPressed:
+                                    exporting ||
+                                            safeSlideIndex >= slides.length - 1
+                                        ? null
+                                        : () => jumpSlide(safeSlideIndex + 1),
+                                icon: const Icon(
+                                  CupertinoIcons.chevron_right,
+                                  size: 16,
                                 ),
                               ),
-                              const SizedBox(height: 8),
-                              // Main immersive stage
-                              if (selectedFormat ==
-                                  AnnualPosterFormat.longPoster)
-                                Expanded(
-                                  child: SingleChildScrollView(
-                                    padding: const EdgeInsets.fromLTRB(
-                                      14,
-                                      4,
-                                      14,
-                                      16,
-                                    ),
-                                    child: Center(
-                                      child: FittedBox(
-                                        fit: BoxFit.scaleDown,
-                                        child: RepaintBoundary(
-                                          key: repaintKey,
-                                          child: PoiseAnnualLongPoster(
-                                            stats: stats,
-                                            theme: selectedTheme,
-                                            customReflection: customReflection,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                )
-                              else ...[
-                                Expanded(
-                                  child: Padding(
-                                    padding: const EdgeInsets.fromLTRB(
-                                      14,
-                                      6,
-                                      14,
-                                      6,
-                                    ),
-                                    child: Center(
-                                      child: AspectRatio(
-                                        aspectRatio: 3 / 4,
-                                        child: Stack(
-                                          children: [
-                                            Positioned.fill(
-                                              child: ExcludeSemantics(
-                                                child: IgnorePointer(
-                                                  child: Opacity(
-                                                    opacity: 0.004,
-                                                    child: FittedBox(
-                                                      fit: BoxFit.contain,
-                                                      child: Stack(
-                                                        children: [
-                                                          for (
-                                                            var i = 0;
-                                                            i < slides.length;
-                                                            i++
-                                                          )
-                                                            RepaintBoundary(
-                                                              key:
-                                                                  deckCaptureKeys[slides[i]],
-                                                              child: PoiseAnnualDeckCard(
-                                                                stats: stats,
-                                                                theme:
-                                                                    selectedTheme,
-                                                                slide:
-                                                                    slides[i],
-                                                                slideIndex: i,
-                                                                totalSlides:
-                                                                    slides
-                                                                        .length,
-                                                                customReflection:
-                                                                    customReflection,
-                                                                includeQrKey:
-                                                                    false,
-                                                              ),
-                                                            ),
-                                                        ],
-                                                      ),
-                                                    ),
-                                                  ),
-                                                ),
-                                              ),
-                                            ),
-                                            PageView.builder(
-                                              key: const ValueKey(
-                                                'annual-deck-pageview',
-                                              ),
-                                              controller: pageController,
-                                              itemCount: slides.length,
-                                              onPageChanged: (idx) {
-                                                if (idx != currentSlideIndex) {
-                                                  setModalState(
-                                                    () =>
-                                                        currentSlideIndex = idx,
-                                                  );
-                                                }
-                                              },
-                                              itemBuilder:
-                                                  (_, i) =>
-                                                      TweenAnimationBuilder<
-                                                        double
-                                                      >(
-                                                        key: ValueKey(
-                                                          'deck-anim-$i-${selectedTheme.name}',
-                                                        ),
-                                                        tween: Tween(
-                                                          begin: 0.94,
-                                                          end: 1.0,
-                                                        ),
-                                                        duration:
-                                                            const Duration(
-                                                              milliseconds: 300,
-                                                            ),
-                                                        curve:
-                                                            Curves.easeOutCubic,
-                                                        builder:
-                                                            (
-                                                              _,
-                                                              scale,
-                                                              child,
-                                                            ) => Transform.scale(
-                                                              scale: scale,
-                                                              child: Opacity(
-                                                                opacity: ((scale -
-                                                                            0.94) /
-                                                                        0.06)
-                                                                    .clamp(
-                                                                      0.0,
-                                                                      1.0,
-                                                                    ),
-                                                                child: child,
-                                                              ),
-                                                            ),
-                                                        child: Center(
-                                                          child: FittedBox(
-                                                            fit: BoxFit.contain,
-                                                            child: PoiseAnnualDeckCard(
-                                                              stats: stats,
-                                                              theme:
-                                                                  selectedTheme,
-                                                              slide: slides[i],
-                                                              slideIndex: i,
-                                                              totalSlides:
-                                                                  slides.length,
-                                                              customReflection:
-                                                                  customReflection,
-                                                            ),
-                                                          ),
-                                                        ),
-                                                      ),
-                                            ),
-                                          ],
-                                        ),
-                                      ),
-                                    ),
-                                  ),
+                              const SizedBox(width: 4),
+                              TextButton.icon(
+                                key: const ValueKey(
+                                  'annual-deck-save-single-btn',
                                 ),
-                                Padding(
-                                  padding: const EdgeInsets.fromLTRB(
-                                    12,
-                                    2,
-                                    12,
-                                    4,
+                                style: TextButton.styleFrom(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 8,
+                                    vertical: 4,
                                   ),
-                                  child: Row(
-                                    children: [
-                                      IconButton(
-                                        key: const ValueKey(
-                                          'annual-deck-prev-btn',
-                                        ),
-                                        color: tp.text,
-                                        visualDensity: VisualDensity.compact,
-                                        padding: EdgeInsets.zero,
-                                        constraints: const BoxConstraints(
-                                          minWidth: 30,
-                                          minHeight: 30,
-                                        ),
-                                        onPressed:
-                                            exporting || safeSlideIndex <= 0
-                                                ? null
-                                                : () => jumpSlide(
-                                                  safeSlideIndex - 1,
-                                                ),
-                                        icon: const Icon(
-                                          CupertinoIcons.chevron_left,
-                                          size: 16,
-                                        ),
-                                      ),
-                                      Expanded(
-                                        child: FittedBox(
-                                          fit: BoxFit.scaleDown,
-                                          child: Row(
-                                            mainAxisSize: MainAxisSize.min,
-                                            children: [
-                                              for (
-                                                var i = 0;
-                                                i < slides.length;
-                                                i++
-                                              )
-                                                Container(
-                                                  width:
-                                                      i == safeSlideIndex
-                                                          ? 14
-                                                          : 6,
-                                                  height: 6,
-                                                  margin:
-                                                      const EdgeInsets.symmetric(
-                                                        horizontal: 2.5,
-                                                      ),
-                                                  decoration: BoxDecoration(
-                                                    color:
-                                                        i == safeSlideIndex
-                                                            ? tp.primary
-                                                            : tp.text
-                                                                .withValues(
-                                                                  alpha: .22,
-                                                                ),
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          999,
-                                                        ),
-                                                  ),
-                                                ),
-                                              const SizedBox(width: 6),
-                                              Text(
-                                                '${safeSlideIndex + 1}/${slides.length}',
-                                                style: TextStyle(
-                                                  fontSize: 11.5,
-                                                  fontWeight: FontWeight.w700,
-                                                  color: tp.muted,
-                                                  fontFeatures: const [
-                                                    ui.FontFeature.tabularFigures(),
-                                                  ],
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                        ),
-                                      ),
-                                      IconButton(
-                                        key: const ValueKey(
-                                          'annual-deck-next-btn',
-                                        ),
-                                        color: tp.text,
-                                        visualDensity: VisualDensity.compact,
-                                        padding: EdgeInsets.zero,
-                                        constraints: const BoxConstraints(
-                                          minWidth: 30,
-                                          minHeight: 30,
-                                        ),
-                                        onPressed:
-                                            exporting ||
-                                                    safeSlideIndex >=
-                                                        slides.length - 1
-                                                ? null
-                                                : () => jumpSlide(
-                                                  safeSlideIndex + 1,
-                                                ),
-                                        icon: const Icon(
-                                          CupertinoIcons.chevron_right,
-                                          size: 16,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 4),
-                                      TextButton.icon(
-                                        key: const ValueKey(
-                                          'annual-deck-save-single-btn',
-                                        ),
-                                        style: TextButton.styleFrom(
-                                          foregroundColor: tp.primary,
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 8,
-                                            vertical: 4,
-                                          ),
-                                          minimumSize: Size.zero,
-                                          tapTargetSize:
-                                              MaterialTapTargetSize.shrinkWrap,
-                                        ),
-                                        onPressed:
-                                            exporting
-                                                ? null
-                                                : saveSingleDeckSlide,
-                                        icon: const Icon(
-                                          CupertinoIcons.arrow_down_circle,
-                                          size: 14,
-                                        ),
-                                        label: Text(
-                                          tr(c, '存此页'),
-                                          style: const TextStyle(
-                                            fontSize: 11.5,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                  ),
+                                  minimumSize: Size.zero,
+                                  tapTargetSize:
+                                      MaterialTapTargetSize.shrinkWrap,
                                 ),
-                              ],
-                              // Bottom glass action bar
-                              Container(
-                                padding: const EdgeInsets.fromLTRB(
-                                  16,
-                                  8,
-                                  16,
-                                  14,
+                                onPressed:
+                                    exporting ? null : saveSingleDeckSlide,
+                                icon: const Icon(
+                                  CupertinoIcons.arrow_down_circle,
+                                  size: 14,
                                 ),
-                                decoration: BoxDecoration(
-                                  border: Border(
-                                    top: BorderSide(
-                                      color: tp.border.withValues(alpha: .45),
-                                      width: .6,
-                                    ),
-                                  ),
-                                ),
-                                child: Row(
-                                  children:
-                                      onSharePng != null ||
-                                              onSharePngBatch != null
-                                          ? [
-                                            Expanded(
-                                              child: OutlinedButton.icon(
-                                                key: const ValueKey(
-                                                  'annual-poster-save-btn',
-                                                ),
-                                                style: OutlinedButton.styleFrom(
-                                                  foregroundColor: tp.text,
-                                                  side: BorderSide(
-                                                    color: tp.border,
-                                                  ),
-                                                  padding:
-                                                      const EdgeInsets.symmetric(
-                                                        horizontal: 10,
-                                                        vertical: 10,
-                                                      ),
-                                                  shape: RoundedRectangleBorder(
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          14,
-                                                        ),
-                                                  ),
-                                                ),
-                                                onPressed:
-                                                    exporting
-                                                        ? null
-                                                        : () =>
-                                                            selectedFormat ==
-                                                                    AnnualPosterFormat
-                                                                        .cardDeck
-                                                                ? exportDeckBatch(
-                                                                  share: false,
-                                                                )
-                                                                : exportLongPoster(
-                                                                  share: false,
-                                                                ),
-                                                icon:
-                                                    activeAction == 'save'
-                                                        ? SizedBox(
-                                                          width: 14,
-                                                          height: 14,
-                                                          child:
-                                                              CircularProgressIndicator(
-                                                                strokeWidth: 2,
-                                                                color:
-                                                                    tp.primary,
-                                                              ),
-                                                        )
-                                                        : const Icon(
-                                                          CupertinoIcons
-                                                              .arrow_down_to_line,
-                                                          size: 16,
-                                                        ),
-                                                label: FittedBox(
-                                                  fit: BoxFit.scaleDown,
-                                                  child: Text(saveLabelText),
-                                                ),
-                                              ),
-                                            ),
-                                            const SizedBox(width: 10),
-                                            Expanded(
-                                              child: FilledButton.icon(
-                                                key: const ValueKey(
-                                                  'annual-poster-share-btn',
-                                                ),
-                                                style: FilledButton.styleFrom(
-                                                  backgroundColor: tp.primary,
-                                                  foregroundColor:
-                                                      tp.dark
-                                                          ? const Color(
-                                                            0xFF0A1410,
-                                                          )
-                                                          : Colors.white,
-                                                  padding:
-                                                      const EdgeInsets.symmetric(
-                                                        horizontal: 10,
-                                                        vertical: 10,
-                                                      ),
-                                                  shape: RoundedRectangleBorder(
-                                                    borderRadius:
-                                                        BorderRadius.circular(
-                                                          14,
-                                                        ),
-                                                  ),
-                                                ),
-                                                onPressed:
-                                                    exporting
-                                                        ? null
-                                                        : () =>
-                                                            selectedFormat ==
-                                                                    AnnualPosterFormat
-                                                                        .cardDeck
-                                                                ? exportDeckBatch(
-                                                                  share: true,
-                                                                )
-                                                                : exportLongPoster(
-                                                                  share: true,
-                                                                ),
-                                                icon:
-                                                    activeAction == 'share'
-                                                        ? SizedBox(
-                                                          width: 14,
-                                                          height: 14,
-                                                          child:
-                                                              CircularProgressIndicator(
-                                                                strokeWidth: 2,
-                                                                color:
-                                                                    tp.dark
-                                                                        ? const Color(
-                                                                          0xFF0A1410,
-                                                                        )
-                                                                        : Colors
-                                                                            .white,
-                                                              ),
-                                                        )
-                                                        : const Icon(
-                                                          CupertinoIcons.share,
-                                                          size: 16,
-                                                        ),
-                                                label: FittedBox(
-                                                  fit: BoxFit.scaleDown,
-                                                  child: Text(shareLabelText),
-                                                ),
-                                              ),
-                                            ),
-                                          ]
-                                          : [
-                                            Expanded(
-                                              child: OutlinedButton(
-                                                style: OutlinedButton.styleFrom(
-                                                  foregroundColor: tp.text,
-                                                  side: BorderSide(
-                                                    color: tp.border,
-                                                  ),
-                                                ),
-                                                onPressed:
-                                                    exporting
-                                                        ? null
-                                                        : () =>
-                                                            Navigator.pop(c),
-                                                child: Text(tr(c, '关闭')),
-                                              ),
-                                            ),
-                                            const SizedBox(width: 10),
-                                            Expanded(
-                                              flex: 2,
-                                              child: FilledButton.icon(
-                                                key: const ValueKey(
-                                                  'annual-poster-save-btn',
-                                                ),
-                                                style: FilledButton.styleFrom(
-                                                  backgroundColor: tp.primary,
-                                                  foregroundColor:
-                                                      tp.dark
-                                                          ? const Color(
-                                                            0xFF0A1410,
-                                                          )
-                                                          : Colors.white,
-                                                ),
-                                                onPressed:
-                                                    exporting
-                                                        ? null
-                                                        : () =>
-                                                            selectedFormat ==
-                                                                    AnnualPosterFormat
-                                                                        .cardDeck
-                                                                ? exportDeckBatch(
-                                                                  share: false,
-                                                                )
-                                                                : exportLongPoster(
-                                                                  share: false,
-                                                                ),
-                                                icon:
-                                                    activeAction == 'save'
-                                                        ? SizedBox(
-                                                          width: 14,
-                                                          height: 14,
-                                                          child:
-                                                              CircularProgressIndicator(
-                                                                strokeWidth: 2,
-                                                                color:
-                                                                    tp.dark
-                                                                        ? const Color(
-                                                                          0xFF0A1410,
-                                                                        )
-                                                                        : Colors
-                                                                            .white,
-                                                              ),
-                                                        )
-                                                        : const Icon(
-                                                          CupertinoIcons
-                                                              .arrow_down_to_line,
-                                                          size: 16,
-                                                        ),
-                                                label: FittedBox(
-                                                  fit: BoxFit.scaleDown,
-                                                  child: Text(saveLabelText),
-                                                ),
-                                              ),
-                                            ),
-                                          ],
+                                label: Text(
+                                  tr(c, '存此页'),
+                                  style: const TextStyle(fontSize: 11.5),
                                 ),
                               ),
                             ],
                           ),
                         ),
+                      ],
+                      Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 6, 16, 14),
+                        child: Row(
+                          children:
+                              onSharePng != null || onSharePngBatch != null
+                                  ? [
+                                    Expanded(
+                                      child: OutlinedButton.icon(
+                                        key: const ValueKey(
+                                          'annual-poster-save-btn',
+                                        ),
+                                        style: OutlinedButton.styleFrom(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 7,
+                                          ),
+                                        ),
+                                        onPressed:
+                                            exporting
+                                                ? null
+                                                : () =>
+                                                    selectedFormat ==
+                                                            AnnualPosterFormat
+                                                                .cardDeck
+                                                        ? exportDeckBatch(
+                                                          share: false,
+                                                        )
+                                                        : exportLongPoster(
+                                                          share: false,
+                                                        ),
+                                        icon:
+                                            activeAction == 'save'
+                                                ? SizedBox(
+                                                  width: 14,
+                                                  height: 14,
+                                                  child:
+                                                      CircularProgressIndicator(
+                                                        strokeWidth: 2,
+                                                        color: p.accentColor,
+                                                      ),
+                                                )
+                                                : const Icon(
+                                                  CupertinoIcons
+                                                      .arrow_down_to_line,
+                                                  size: 16,
+                                                ),
+                                        label: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          child: Text(saveLabelText),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: FilledButton.icon(
+                                        key: const ValueKey(
+                                          'annual-poster-share-btn',
+                                        ),
+                                        style: FilledButton.styleFrom(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 7,
+                                          ),
+                                        ),
+                                        onPressed:
+                                            exporting
+                                                ? null
+                                                : () =>
+                                                    selectedFormat ==
+                                                            AnnualPosterFormat
+                                                                .cardDeck
+                                                        ? exportDeckBatch(
+                                                          share: true,
+                                                        )
+                                                        : exportLongPoster(
+                                                          share: true,
+                                                        ),
+                                        icon:
+                                            activeAction == 'share'
+                                                ? SizedBox(
+                                                  width: 14,
+                                                  height: 14,
+                                                  child:
+                                                      CircularProgressIndicator(
+                                                        strokeWidth: 2,
+                                                        color: p.onAccent,
+                                                      ),
+                                                )
+                                                : const Icon(
+                                                  CupertinoIcons.share,
+                                                  size: 16,
+                                                ),
+                                        label: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          child: Text(shareLabelText),
+                                        ),
+                                      ),
+                                    ),
+                                  ]
+                                  : [
+                                    Expanded(
+                                      child: OutlinedButton(
+                                        onPressed:
+                                            exporting
+                                                ? null
+                                                : () => Navigator.pop(c),
+                                        child: Text(tr(c, '关闭')),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      flex: 2,
+                                      child: FilledButton.icon(
+                                        key: const ValueKey(
+                                          'annual-poster-save-btn',
+                                        ),
+                                        onPressed:
+                                            exporting
+                                                ? null
+                                                : () =>
+                                                    selectedFormat ==
+                                                            AnnualPosterFormat
+                                                                .cardDeck
+                                                        ? exportDeckBatch(
+                                                          share: false,
+                                                        )
+                                                        : exportLongPoster(
+                                                          share: false,
+                                                        ),
+                                        icon:
+                                            activeAction == 'save'
+                                                ? SizedBox(
+                                                  width: 14,
+                                                  height: 14,
+                                                  child:
+                                                      CircularProgressIndicator(
+                                                        strokeWidth: 2,
+                                                        color: p.onAccent,
+                                                      ),
+                                                )
+                                                : const Icon(
+                                                  CupertinoIcons
+                                                      .arrow_down_to_line,
+                                                  size: 16,
+                                                ),
+                                        label: FittedBox(
+                                          fit: BoxFit.scaleDown,
+                                          child: Text(saveLabelText),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               );
             },

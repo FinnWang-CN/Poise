@@ -10,6 +10,7 @@ import 'package:bodylog/design.dart';
 import 'package:bodylog/main.dart' show Home, activeAnnualPromoYear;
 import 'package:bodylog/model.dart';
 import 'package:bodylog/poise_charts.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -816,7 +817,12 @@ void main() {
       );
       expect(find.text('1/6'), findsOneWidget);
 
-      await tester.tap(find.byKey(const ValueKey('annual-story-close-btn')));
+      await tester.tap(
+        find.descendant(
+          of: find.byType(Dialog),
+          matching: find.byIcon(CupertinoIcons.xmark),
+        ),
+      );
       await tester.pumpAndSettle();
 
       await tester.tap(find.byKey(const ValueKey('home-annual-report-dismiss')));
