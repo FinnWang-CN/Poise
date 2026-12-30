@@ -1331,7 +1331,7 @@ class _AiChatPageState extends State<AiChatPage> {
                 if (msg.text.isNotEmpty) const SizedBox(height: 6),
               ],
               if (msg.text.isNotEmpty)
-                Text(
+                SelectableText(
                   msg.text,
                   style: TextStyle(
                     fontSize: 14,
@@ -1394,12 +1394,14 @@ class _AiChatPageState extends State<AiChatPage> {
               )
             else ...[
               if (parsed.visibleText.isNotEmpty)
-                _SimpleMarkdownText(
-                  text: parsed.visibleText,
-                  color:
-                      msg.isError
-                          ? Theme.of(context).colorScheme.error
-                          : p.text,
+                SelectionArea(
+                  child: _SimpleMarkdownText(
+                    text: parsed.visibleText,
+                    color:
+                        msg.isError
+                            ? Theme.of(context).colorScheme.error
+                            : p.text,
+                  ),
                 ),
               if (isStreamingThis && parsed.hasPendingChartsBlock) ...[
                 if (parsed.visibleText.isNotEmpty) const SizedBox(height: 10),
