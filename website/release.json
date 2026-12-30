@@ -1,16 +1,16 @@
 {
-  "version": "0.9.22",
-  "size": "32.5 MB",
-  "sha256": "434e42b8a902b1eb102eca105561cdc84c0e08a5eb2eb36ce1592c73791c33d9",
-  "github": "https://github.com/FinnWang-CN/Poise/releases/download/v0.9.22/poise-0.9.22-arm64-v8a.apk",
-  "mirror": "https://gitcode.com/FinnWang/Poise/releases/download/v0.9.22/poise-0.9.22-arm64-v8a.apk",
+  "version": "0.9.23",
+  "size": "32.7 MB",
+  "sha256": "dec091dfdfe4082f7ec651d5de3a514df5b7356ad490cff4ee682a0dec05db08",
+  "github": "https://github.com/FinnWang-CN/Poise/releases/download/v0.9.23/poise-0.9.23-arm64-v8a.apk",
+  "mirror": "https://gitcode.com/FinnWang/Poise/releases/download/v0.9.23/poise-0.9.23-arm64-v8a.apk",
   "iosGithub": "https://github.com/FinnWang-CN/Poise/releases/download/v0.9.22/poise-0.9.22-unsigned.ipa",
   "iosMirror": "https://gitcode.com/FinnWang/Poise/releases/download/v0.9.22/poise-0.9.22-unsigned.ipa",
   "iosSize": "22.0 MB",
   "iosSha256": "38ef01e9b6bbd80264448fb34cf5ba2c4e54bd9622a4f59231572ad5c411de20",
-  "sizeV7": "30.5 MB",
-  "sha256V7": "def1ee5636de2a0043c5b69f6042f6e5b7e4f56180e471a04326ff35744fe7a2",
-  "githubV7": "https://github.com/FinnWang-CN/Poise/releases/download/v0.9.22/poise-0.9.22-armeabi-v7a.apk",
-  "mirrorV7": "https://gitcode.com/FinnWang/Poise/releases/download/v0.9.22/poise-0.9.22-armeabi-v7a.apk",
-  "notes": "- Release v0.9.22: full-screen annual report viewer, privacy mode, and YoY comparison (keeping v0.9.20 poster style)\n- Revert annual report UI to v0.9.20 while keeping Home promo banner"
+  "sizeV7": "30.7 MB",
+  "sha256V7": "5efaaaea11c453b8b2d98fb52665ff5b33b5859acf8441275bb63ab76e728f5a",
+  "githubV7": "https://github.com/FinnWang-CN/Poise/releases/download/v0.9.23/poise-0.9.23-armeabi-v7a.apk",
+  "mirrorV7": "https://gitcode.com/FinnWang/Poise/releases/download/v0.9.23/poise-0.9.23-armeabi-v7a.apk",
+  "notes": "- Release v0.9.23: enable free text selection and partial copy in AI chat"
 }
