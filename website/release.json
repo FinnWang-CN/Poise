@@ -1,16 +1,16 @@
 {
-  "version": "0.9.21",
+  "version": "0.9.22",
   "size": "32.5 MB",
-  "sha256": "908a33af3293efe2ea4c7da1d43f1a2fc52b683b971059c241e2a51154d387fc",
-  "github": "https://github.com/FinnWang-CN/Poise/releases/download/v0.9.21/poise-0.9.21-arm64-v8a.apk",
-  "mirror": "https://gitcode.com/FinnWang/Poise/releases/download/v0.9.21/poise-0.9.21-arm64-v8a.apk",
+  "sha256": "434e42b8a902b1eb102eca105561cdc84c0e08a5eb2eb36ce1592c73791c33d9",
+  "github": "https://github.com/FinnWang-CN/Poise/releases/download/v0.9.22/poise-0.9.22-arm64-v8a.apk",
+  "mirror": "https://gitcode.com/FinnWang/Poise/releases/download/v0.9.22/poise-0.9.22-arm64-v8a.apk",
   "iosGithub": "https://github.com/FinnWang-CN/Poise/releases/download/v0.9.21/poise-0.9.21-unsigned.ipa",
   "iosMirror": "https://gitcode.com/FinnWang/Poise/releases/download/v0.9.21/poise-0.9.21-unsigned.ipa",
   "iosSize": "22.0 MB",
   "iosSha256": "fda3f1c677afa7d3eab142a8048b17a85dd801a649213be7996d728c57081f0a",
   "sizeV7": "30.5 MB",
-  "sha256V7": "c618fad49b3aed4f329c0895596eff902fae6e7550cd8036f09caef0124b5cf7",
-  "githubV7": "https://github.com/FinnWang-CN/Poise/releases/download/v0.9.21/poise-0.9.21-armeabi-v7a.apk",
-  "mirrorV7": "https://gitcode.com/FinnWang/Poise/releases/download/v0.9.21/poise-0.9.21-armeabi-v7a.apk",
-  "notes": "- Release v0.9.21: add year-end annual report banner on Home and upgrade full-screen Story viewer\n- Update website screenshots for v0.9.20"
+  "sha256V7": "def1ee5636de2a0043c5b69f6042f6e5b7e4f56180e471a04326ff35744fe7a2",
+  "githubV7": "https://github.com/FinnWang-CN/Poise/releases/download/v0.9.22/poise-0.9.22-armeabi-v7a.apk",
+  "mirrorV7": "https://gitcode.com/FinnWang/Poise/releases/download/v0.9.22/poise-0.9.22-armeabi-v7a.apk",
+  "notes": "- Release v0.9.22: full-screen annual report viewer, privacy mode, and YoY comparison (keeping v0.9.20 poster style)\n- Revert annual report UI to v0.9.20 while keeping Home promo banner"
 }
